@@ -135,7 +135,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 }
                 if (animatable.getEntity().getVehicle() != null && !RenderContext.isGuiPreview()) {
                     Entity vehicle = animatable.getEntity().getVehicle();
-                    VehicleCapability.get(vehicle).ifPresent(cap -> {
+                    VehicleCapability.getIfPresent(vehicle).ifPresent(cap -> {
                         if (cap.isModelReady()) {
                             Vector3f offset = cap.getExpressionOffset();
                             if (offset != null) {
@@ -196,7 +196,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             float renderScale = model.recommendedMinecraftScale();
             poseStack.scale(renderScale, renderScale, renderScale);
             if (model.scenes().isEmpty() || model.defaultScene() < 0) return;
-            GltfSceneEvaluator evaluator = new GltfSceneEvaluator(model);
+            GltfSceneEvaluator evaluator = assembly.getOrCreateGltfEvaluator();
             float clock = GltfAnimationClock.fromMinecraftTicks(entity.tickCount, partialTick);
             GltfAnimationController controller = animatable.getGltfAnimationController();
             if (controller == null) controller = new GltfAnimationController(model);

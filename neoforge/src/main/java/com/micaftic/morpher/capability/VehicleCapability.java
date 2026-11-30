@@ -5,22 +5,55 @@ import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
 import com.micaftic.morpher.client.entity.SpmVehicleEntity;
 import it.unimi.dsi.fastutil.ints.Int2FloatMap;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
+
 public class VehicleCapability extends SpmVehicleEntity implements com.micaftic.morpher.client.entity.RoamingPropertyHolder {
 
-    private static final java.util.Map<Entity, java.lang.ref.WeakReference<VehicleCapability>> STORE = new java.util.WeakHashMap<>();
+    private static final ConcurrentMap<UUID, VehicleCapability> STORE = new ConcurrentHashMap<>();
+    private static final AtomicLong LAST_CLEANUP_NANOS = new AtomicLong();
 
-    public static synchronized Optional<VehicleCapability> get(Entity entity) {
-        if (!entity.level().isClientSide()) return Optional.empty();
-        var reference = STORE.get(entity);
-        var cap = reference == null ? null : reference.get();
-        if (cap == null) { cap = new VehicleCapability(entity); STORE.put(entity, new java.lang.ref.WeakReference<>(cap)); }
-        return Optional.of(cap);
+    public static Optional<VehicleCapability> get(Entity entity) {
+        if (entity == null || !entity.level().isClientSide()) return Optional.empty();
+        pruneStaleEntries();
+        return Optional.of(STORE.compute(entity.getUUID(), (uuid, existing) ->
+                existing != null && existing.entity == entity ? existing : new VehicleCapability(entity)));
+    }
+
+    public static Optional<VehicleCapability> getIfPresent(Entity entity) {
+        if (STORE.isEmpty() || entity == null || !entity.level().isClientSide()) return Optional.empty();
+        VehicleCapability existing = STORE.get(entity.getUUID());
+        return existing != null && existing.entity == entity ? Optional.of(existing) : Optional.empty();
+    }
+
+    public static boolean hasAny() {
+        return !STORE.isEmpty();
+    }
+
+    public static void clear() {
+        STORE.clear();
+    }
+
+    private static void pruneStaleEntries() {
+        if (STORE.isEmpty()) return;
+        long now = System.nanoTime();
+        long prev = LAST_CLEANUP_NANOS.get();
+        if (now - prev > 1_000_000_000L && LAST_CLEANUP_NANOS.compareAndSet(prev, now)) {
+            ClientLevel level = Minecraft.getInstance().level;
+            if (level != null) {
+                STORE.values().removeIf(cap -> cap.entity == null || level.getEntity(cap.entity.getId()) != cap.entity);
+            }
+        }
     }
 
     @Nullable

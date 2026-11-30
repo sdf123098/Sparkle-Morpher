@@ -38,6 +38,11 @@ public final class NeoForgeClientEventBridge {
             new ExtraPlayerOverlay(),
             AnimationDebugOverlay.createOverlay()
     );
+    private static Object lastMixinFallbackState;
+
+    public static void markMixinFallbackEvaluated(Object renderState) {
+        lastMixinFallbackState = renderState;
+    }
 
     private NeoForgeClientEventBridge() {
     }
@@ -124,6 +129,10 @@ public final class NeoForgeClientEventBridge {
 
     @SubscribeEvent
     public static void onRenderPlayerPre(RenderPlayerEvent.Pre<?> event) {
+        if (event.getRenderState() == lastMixinFallbackState) {
+            lastMixinFallbackState = null;
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             return;

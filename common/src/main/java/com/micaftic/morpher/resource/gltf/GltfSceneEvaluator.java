@@ -211,15 +211,182 @@ public final class GltfSceneEvaluator {
         return result;
     }
 
+    /** Reusable zero-allocation scratch workspace for {@link #transformInto}. */
+    public static final class TransformScratch {
+        public float[] positions = new float[0];
+        public float[] normals = new float[0];
+        public @Nullable float[] texCoords;
+        public @Nullable float[] colors;
+        public int vertexCount;
+        public boolean hasNormals;
+        public @Nullable Vertex[] coreVertices;
+
+        private final Matrix4f invMeshWorld = new Matrix4f();
+        private final Matrix4f tmpMat = new Matrix4f();
+        private Matrix4f[] jointMatrices = new Matrix4f[0];
+        private final Vector3f tmpPos = new Vector3f();
+        private final Vector3f tmpNorm = new Vector3f();
+        private final Vector3f accPos = new Vector3f();
+        private final Vector3f accNorm = new Vector3f();
+
+        void ensureVertexCapacity(int count) {
+            int needed = count * 3;
+            if (positions.length < needed) {
+                positions = new float[needed];
+            }
+            if (normals.length < needed) {
+                normals = new float[needed];
+            }
+        }
+
+        Matrix4f[] ensureJointMatrices(int count) {
+            if (jointMatrices.length < count) {
+                int old = jointMatrices.length;
+                jointMatrices = Arrays.copyOf(jointMatrices, count);
+                for (int i = old; i < count; i++) {
+                    jointMatrices[i] = new Matrix4f();
+                }
+            }
+            return jointMatrices;
+        }
+    }
+
+    /**
+     * Zero-allocation variant of {@link #transform(Pose, int, int)} writing world-space
+     * positions and normals into {@code out}.
+     */
+    public boolean transformInto(Pose pose, int nodeIndex, int primitiveIndex, TransformScratch out) {
+        GltfModel.Node node = model.nodes().get(nodeIndex);
+        if (node.meshIndex() < 0) {
+            out.vertexCount = 0;
+            out.coreVertices = null;
+            return false;
+        }
+        GltfModel.Primitive primitive = model.meshes().get(node.meshIndex()).primitives().get(primitiveIndex);
+        int vertexCount = primitive.vertexCount();
+        out.vertexCount = vertexCount;
+        if (pose.coreMorphVertices != null && model.coreBridge() != null) {
+            String coreMeshName = model.coreBridge().resolveNodeMeshName(nodeIndex, primitiveIndex);
+            Vertex[] coreVerts = coreMeshName == null ? null : pose.coreMorphVertices.get(coreMeshName);
+            if (coreVerts != null && coreVerts.length == vertexCount) {
+                out.coreVertices = coreVerts;
+                return true;
+            }
+        }
+        out.coreVertices = null;
+        out.ensureVertexCapacity(vertexCount);
+        float[] srcPos = primitive.positions();
+        float[] srcNorm = primitive.normals();
+        out.texCoords = primitive.texCoords();
+        out.colors = primitive.colors();
+        out.hasNormals = srcNorm != null;
+        int[] joints = primitive.joints();
+        float[] weights = primitive.weights();
+
+        GltfModel.Skin skin = node.skinIndex() < 0 ? null : model.skins().get(node.skinIndex());
+        Matrix4f[] jointMats = null;
+        int jointCount = 0;
+        if (skin != null) {
+            jointCount = skin.joints().size();
+            jointMats = out.ensureJointMatrices(jointCount);
+            out.invMeshWorld.set(pose.worldMatrices[meshNodeIndex(nodeIndex)]).invert();
+            float[] inverseBind = skin.inverseBindMatrices();
+            for (int i = 0; i < jointCount; i++) {
+                int jointNode = skin.joints().get(i);
+                out.tmpMat.set(inverseBind, i * 16);
+                jointMats[i].set(out.invMeshWorld).mul(pose.worldMatrices[jointNode]).mul(out.tmpMat);
+            }
+        }
+
+        Matrix4f nodeWorld = pose.worldMatrices[nodeIndex];
+        float[] dstPos = out.positions;
+        float[] dstNorm = out.normals;
+        Vector3f tmpPos = out.tmpPos;
+        Vector3f tmpNorm = out.tmpNorm;
+        Vector3f accPos = out.accPos;
+        Vector3f accNorm = out.accNorm;
+
+        if (jointMats == null) {
+            for (int v = 0; v < vertexCount; v++) {
+                int p = v * 3;
+                tmpPos.set(srcPos[p], srcPos[p + 1], srcPos[p + 2]);
+                nodeWorld.transformPosition(tmpPos);
+                dstPos[p] = tmpPos.x;
+                dstPos[p + 1] = tmpPos.y;
+                dstPos[p + 2] = tmpPos.z;
+                if (srcNorm != null) {
+                    tmpNorm.set(srcNorm[p], srcNorm[p + 1], srcNorm[p + 2]);
+                    nodeWorld.transformDirection(tmpNorm).normalize();
+                    dstNorm[p] = tmpNorm.x;
+                    dstNorm[p + 1] = tmpNorm.y;
+                    dstNorm[p + 2] = tmpNorm.z;
+                }
+            }
+        } else {
+            for (int v = 0; v < vertexCount; v++) {
+                int p = v * 3;
+                int jOff = v * 4;
+                float sx = srcPos[p], sy = srcPos[p + 1], sz = srcPos[p + 2];
+                accPos.set(0.0f, 0.0f, 0.0f);
+                if (srcNorm != null) {
+                    float snx = srcNorm[p], sny = srcNorm[p + 1], snz = srcNorm[p + 2];
+                    accNorm.set(0.0f, 0.0f, 0.0f);
+                    for (int inf = 0; inf < 4; inf++) {
+                        float w = weights[jOff + inf];
+                        if (w == 0.0f) continue;
+                        int joint = joints[jOff + inf];
+                        if (joint < 0 || joint >= jointCount) continue;
+                        Matrix4f jm = jointMats[joint];
+                        tmpPos.set(sx, sy, sz);
+                        jm.transformPosition(tmpPos);
+                        accPos.fma(w, tmpPos);
+                        tmpNorm.set(snx, sny, snz);
+                        jm.transformDirection(tmpNorm);
+                        accNorm.fma(w, tmpNorm);
+                    }
+                    nodeWorld.transformPosition(accPos);
+                    nodeWorld.transformDirection(accNorm).normalize();
+                    dstPos[p] = accPos.x;
+                    dstPos[p + 1] = accPos.y;
+                    dstPos[p + 2] = accPos.z;
+                    dstNorm[p] = accNorm.x;
+                    dstNorm[p + 1] = accNorm.y;
+                    dstNorm[p + 2] = accNorm.z;
+                } else {
+                    for (int inf = 0; inf < 4; inf++) {
+                        float w = weights[jOff + inf];
+                        if (w == 0.0f) continue;
+                        int joint = joints[jOff + inf];
+                        if (joint < 0 || joint >= jointCount) continue;
+                        tmpPos.set(sx, sy, sz);
+                        jointMats[joint].transformPosition(tmpPos);
+                        accPos.fma(w, tmpPos);
+                    }
+                    nodeWorld.transformPosition(accPos);
+                    dstPos[p] = accPos.x;
+                    dstPos[p + 1] = accPos.y;
+                    dstPos[p + 2] = accPos.z;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static int meshNodeIndex(int nodeIndex) {
+        return nodeIndex;
+    }
+
     private Matrix4f[] jointMatrices(Pose pose, int meshNodeIndex, GltfModel.Skin skin) {
         Matrix4f inverseMeshWorld = new Matrix4f(pose.worldMatrices[meshNodeIndex]).invert();
         float[] inverseBind = skin.inverseBindMatrices();
         Matrix4f[] result = new Matrix4f[skin.joints().size()];
+        Matrix4f invBindMat = new Matrix4f();
         for (int i = 0; i < result.length; i++) {
             int jointNode = skin.joints().get(i);
+            invBindMat.set(inverseBind, i * 16);
             result[i] = new Matrix4f(inverseMeshWorld)
                     .mul(pose.worldMatrices[jointNode])
-                    .mul(new Matrix4f().set(Arrays.copyOfRange(inverseBind, i * 16, i * 16 + 16)));
+                    .mul(invBindMat);
         }
         return result;
     }

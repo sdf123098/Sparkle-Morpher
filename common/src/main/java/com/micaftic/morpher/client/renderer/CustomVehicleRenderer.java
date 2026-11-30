@@ -16,7 +16,7 @@ public class CustomVehicleRenderer {
         if (SpmVehicleEntity.usesVanillaRenderer(entity)) {
             return true;
         }
-        return VehicleCapability.get(entity).map(cap -> {
+        return VehicleCapability.getIfPresent(entity).map(cap -> {
             if (cap.isModelInitialized() && cap.isModelReady()) {
                 RendererManager.getVehicleRenderer().renderEntity(cap, getBodyRotation(entity, entityYaw, partialTick), partialTick, poseStack, bufferSource, packedLight);
                 return false;

@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentMap;
 /** Soft-link access to the official Touhou Little Maid build. */
 public final class TouhouLittleMaidAccess {
     static final String MOD_ID = "touhou_little_maid";
+    private static final boolean LOADED = detectLoaded();
 
     private static final ConcurrentMap<MemberKey, Optional<Method>> METHODS = new ConcurrentHashMap<>();
     private static final ConcurrentMap<MemberKey, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
@@ -27,8 +28,16 @@ public final class TouhouLittleMaidAccess {
     private TouhouLittleMaidAccess() {
     }
 
+    private static boolean detectLoaded() {
+        try {
+            return ModList.get().isLoaded(MOD_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean isLoaded() {
-        return ModList.get().isLoaded(MOD_ID);
+        return LOADED;
     }
 
     public static boolean isMaid(Entity entity) {

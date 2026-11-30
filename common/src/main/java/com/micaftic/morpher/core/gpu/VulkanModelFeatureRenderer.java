@@ -55,13 +55,46 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     }
 
     @Override public void executeGroup(FeatureFrameContext context, int group, List<Draw> submits, boolean ordered) {
-        for (Draw draw : submits) {
-            draw.prepared.draw(draw.renderType.outputTarget().getRenderTarget());
+        int n = submits.size();
+        if (n == 0) return;
+        if (n == 1) {
+            Draw single = submits.get(0);
+            single.prepared.draw(single.renderType.outputTarget().getRenderTarget());
+            return;
+        }
+        int i = 0;
+        while (i < n) {
+            var target = submits.get(i).renderType.outputTarget().getRenderTarget();
+            var color = com.mojang.blaze3d.systems.RenderSystem.outputColorTextureOverride != null
+                    ? com.mojang.blaze3d.systems.RenderSystem.outputColorTextureOverride : target.getColorTextureView();
+            var depth = !target.useDepth ? null : com.mojang.blaze3d.systems.RenderSystem.outputDepthTextureOverride != null
+                    ? com.mojang.blaze3d.systems.RenderSystem.outputDepthTextureOverride : target.getDepthTextureView();
+            try (var pass = com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                    () -> "sparkle_morpher_vulkan_ssbo_feature", color, java.util.Optional.empty(), depth, java.util.OptionalDouble.empty())) {
+                while (i < n) {
+                    Draw draw = submits.get(i);
+                    var nextTarget = draw.renderType.outputTarget().getRenderTarget();
+                    var nextColor = com.mojang.blaze3d.systems.RenderSystem.outputColorTextureOverride != null
+                            ? com.mojang.blaze3d.systems.RenderSystem.outputColorTextureOverride : nextTarget.getColorTextureView();
+                    var nextDepth = !nextTarget.useDepth ? null : com.mojang.blaze3d.systems.RenderSystem.outputDepthTextureOverride != null
+                            ? com.mojang.blaze3d.systems.RenderSystem.outputDepthTextureOverride : nextTarget.getDepthTextureView();
+                    if (nextColor != color || nextDepth != depth) {
+                        break;
+                    }
+                    draw.prepared.drawInto(pass);
+                    i++;
+                }
+            }
         }
     }
 
     @Override public void finishExecute(FeatureFrameContext context) {
-        for (Draw draw : prepared) draw.prepared.close();
+        int count = prepared.size();
+        if (count == 0) return;
+        VulkanBoneBufferPool.SharedFence sharedFence = VulkanBoneBufferPool.createSharedFence(count);
+        for (int i = 0; i < count; i++) {
+            prepared.get(i).prepared.closeWithSharedFence(sharedFence);
+        }
         prepared.clear();
     }
 }

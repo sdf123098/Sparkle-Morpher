@@ -18,7 +18,7 @@ import com.micaftic.morpher.core.api.item.ToolActionBridge;
 
 public class CustomFishingHookRenderer {
     public static boolean tryRenderCustomHook(FishingHook fishingHook, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
-        return ProjectileCapability.get(fishingHook).map(cap -> {
+        return ProjectileCapability.getIfPresent(fishingHook).map(cap -> {
             if (cap.isModelInitialized() && cap.isModelReady()) {
                 fishingHook.setXRot(0.0f);
                 fishingHook.xRotO = 0.0f;

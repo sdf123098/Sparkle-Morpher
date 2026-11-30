@@ -28,7 +28,13 @@ public final class WeaponActionBridgeImpl {
             return WeaponActionState.EMPTY;
         }
         ItemStack stack = entity.getMainHandItem();
+        if (stack.isEmpty()) {
+            return WeaponActionState.EMPTY;
+        }
         WeaponKind kind = InnerClassify.getWeaponKind(stack);
+        if (kind == WeaponKind.NONE) {
+            return WeaponActionState.EMPTY;
+        }
         Vec3 movement = entity.getDeltaMovement();
         float speed = horizontalSpeed(movement);
         float verticalSpeed = (float) movement.y;

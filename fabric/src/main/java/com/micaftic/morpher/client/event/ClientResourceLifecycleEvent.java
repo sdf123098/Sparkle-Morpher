@@ -51,6 +51,7 @@ public final class ClientResourceLifecycleEvent {
         PlayerCapabilityClientStore.clear(reason);
         ProjectileCapabilityClientStore.clear(reason);
         VehicleCapabilityClientStore.clear(reason);
+        com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
         ENTITY_RENDER_DISPATCHER_CAPTURED_ENTITIES.clear();
     }
 
@@ -58,6 +59,7 @@ public final class ClientResourceLifecycleEvent {
         PlayerCapabilityClientStore.clear(reason);
         ProjectileCapabilityClientStore.clear(reason);
         VehicleCapabilityClientStore.clear(reason);
+        com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
         ClientModelManager.restorePersistedModelSelection();
         ENTITY_RENDER_DISPATCHER_CAPTURED_ENTITIES.clear();
     }

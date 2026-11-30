@@ -19,4 +19,16 @@ public final class VehicleCapabilityImpl {
         }
         return VehicleCapabilityClientStore.get(entity);
     }
+
+    public static Optional<VehicleCapability> getIfPresent(Entity entity) {
+        if (FabricLoader.getInstance().getEnvironmentType() != EnvType.CLIENT || entity == null || !entity.level().isClientSide()) {
+            return Optional.empty();
+        }
+        return VehicleCapabilityClientStore.getIfPresent(entity);
+    }
+
+    public static boolean hasAny() {
+        return FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT
+                && VehicleCapabilityClientStore.hasAny();
+    }
 }
