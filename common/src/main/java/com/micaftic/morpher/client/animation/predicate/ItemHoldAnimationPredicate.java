@@ -94,12 +94,16 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
                 || (hasLocalSwingPulse && InputStateKey.getLocalSwingPulseAge() <= 1);
         boolean vanillaRestarted = tracker.consumeVanillaSwingRestart(
                 vanillaSwinging, vanillaProgress, suppressVanillaInitialStart);
-        if (pulseJustStarted || vanillaRestarted) {
-            return tracker.markProcessed(SWING_START_MARKER);
+        boolean started = pulseJustStarted
+                || vanillaRestarted
+                || (!hasLocalSwingPulse && InputStateKey.getSwingTicks(entity, event.getPartialTick()) < 1.0f);
+        if (!started || !tracker.markProcessed(SWING_START_MARKER)) {
+            return false;
         }
-        return !hasLocalSwingPulse
-                && InputStateKey.getSwingTicks(entity, event.getPartialTick()) < 1.0f
-                && tracker.markProcessed(SWING_START_MARKER);
+        // A single swing can report several starts (click pulse, vanilla swing start, one wrap per held swing).
+        // Replaying the slot more than once per swing re-fires the authored timeline@0 `v.swing_sword=1`,
+        // which walks the model attack chain two stages inside one swing.
+        return tracker.claimSwingReplay();
     }
 
     private static boolean isLocalSwingTarget(HostActionEvent<LivingAnimatable<?>> event, LivingEntity entity) {

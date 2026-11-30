@@ -35,7 +35,7 @@ class AnimationRegisterConvergenceTest {
         TRIGGERS.put(PlayerActionState.FLY, snap(s -> s.flying(true)));
         TRIGGERS.put(PlayerActionState.SWIM_STAND, snap(s -> s.inWater(true)));
         TRIGGERS.put(PlayerActionState.ATTACKED, snap(s -> s.attacked(true)));
-        TRIGGERS.put(PlayerActionState.JUMP, snap(s -> s.moving(true)));
+        TRIGGERS.put(PlayerActionState.JUMP, snap(s -> s.moving(true).verticalSpeed(0.42f)));
         TRIGGERS.put(PlayerActionState.SNEAK, snap(s -> s.onGround(true).crouching(true).moving(true)));
         TRIGGERS.put(PlayerActionState.SNEAKING, snap(s -> s.onGround(true).crouching(true)));
         TRIGGERS.put(PlayerActionState.RUN, snap(s -> s.onGround(true).sprinting(true).moving(true)));

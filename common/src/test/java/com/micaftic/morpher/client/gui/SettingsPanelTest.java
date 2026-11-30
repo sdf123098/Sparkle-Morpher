@@ -3,6 +3,7 @@ package com.micaftic.morpher.client.gui;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SettingsPanelTest {
     @Test
@@ -17,8 +18,12 @@ class SettingsPanelTest {
         assertEquals(0, panel.scroll());
         panel.scrollBy(20);
         SettingsPanelLayout.Window window = panel.layout(10, 110, 40, 20, 8);
-        assertEquals(5, window.maxScroll());
-        assertEquals(5, panel.scroll());
+        // 60 px of usable height, minus the 8 px bottom gap every row window now reserves -> two rows.
+        assertEquals(6, window.maxScroll());
+        assertEquals(6, panel.scroll());
+        assertTrue(window.visibleRows() * 20 + SettingsPanelLayout.BOTTOM_PADDING
+                        <= 110 - 10 - 40,
+                "the visible rows must keep a bottom gap below the last one");
     }
 
     @Test

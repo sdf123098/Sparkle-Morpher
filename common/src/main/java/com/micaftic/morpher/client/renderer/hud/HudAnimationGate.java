@@ -48,6 +48,12 @@ public final class HudAnimationGate {
         }
         ModelScenePose currentModel = animatable.getCurrentModel();
         float partialTick = event.getPartialTick();
+        // First-person frames carry camera-only visibility expressions, so the world pose is unusable and
+        // the HUD must evaluate itself. Sampling a first-person pose and holding it alternates hidden and
+        // visible head flags every frame (the doll's head flickers), so evaluate fully instead.
+        if (HudPoseCache.isFirstPersonFrame()) {
+            return Decision.FULL_EVAL;
+        }
         if (REUSE_WORLD_POSE_ENABLED && HudPoseCache.canReuse(animatable, partialTick)) {
             return Decision.REUSE_WORLD_POSE;
         }
