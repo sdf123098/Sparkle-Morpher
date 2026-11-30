@@ -192,8 +192,18 @@ public class CustomPlayerRenderer extends SpmReplacedEntityRenderer<Player, Cust
 
     @Override
     public void preRenderCallback(Player player, PoseStack poseStack, float partialTick) {
-        // Match vanilla AvatarRenderer scale so replaced players keep the same mount anchor as the original model.
-        poseStack.scale(0.9375f, 0.9375f, 0.9375f);
+        // Match vanilla AvatarRenderer scale so replaced players keep the same mount anchor as the
+        // original model, and apply the entity scale on top of it. Vanilla applies the attribute
+        // scale inside LivingEntityRenderer.submit (state.scale); replacing that submit bypasses it,
+        // which is why changing minecraft:scale never resized an SPM model.
+        float entityScale = 1.0f;
+        try {
+            entityScale = player.getScale();
+            if (!Float.isFinite(entityScale) || entityScale <= 0.0f) entityScale = 1.0f;
+        } catch (Throwable ignored) {
+            entityScale = 1.0f;
+        }
+        poseStack.scale(0.9375f * entityScale, 0.9375f * entityScale, 0.9375f * entityScale);
     }
 
     @Override

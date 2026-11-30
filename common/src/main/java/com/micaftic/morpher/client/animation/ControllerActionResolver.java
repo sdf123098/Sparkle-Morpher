@@ -47,6 +47,19 @@ public final class ControllerActionResolver {
     public static final float MIN_MOVEMENT_SPEED = 0.05f;
     private static final float LADDER_STILLNESS_SPEED = 0.01f;
 
+    /**
+     * Vertical speed below which an airborne, horizontally moving entity is treated as a real
+     * fall rather than a leaked {@code onGround=false} frame.
+     *
+     * <p>Stepping onto a slab or slope, or a server re-prediction, flips {@code entity.onGround()}
+     * to false for a single frame while the player still walks. That used to satisfy the airborne
+     * branch below and play the whole {@code jump} clip (0.75 s loop, 15 bones) plus set
+     * {@code v.anim_jump}, which then drove authored {@code parallel_5} jump-buffer states — the
+     * "walking randomly plays an unrelated animation" report. A genuine take-off climbs; a genuine
+     * fall reaches a clearly negative vertical speed. The gap between them keeps walking on WALK.</p>
+     */
+    private static final float FALL_VERTICAL_SPEED = 0.5f;
+
     private ControllerActionResolver() {
     }
 
@@ -153,7 +166,25 @@ public final class ControllerActionResolver {
             return PlayerActionState.ATTACKED;
         }
         if (!state.onGround() && !state.inWater()) {
-            return PlayerActionState.JUMP;
+            // Only a take-off (climbing) or a real fall may claim the JUMP state. A single leaked
+            // onGround=false frame while walking keeps WALK: returning IDLE here would be worse,
+            // because authored idle controllers then re-roll their random pose and lock a 10-16 s
+            // idle clip onto a walking player.
+            boolean takeOff = state.verticalSpeed() > 0.0f;
+            boolean falling = state.verticalSpeed() < -FALL_VERTICAL_SPEED;
+            if (takeOff || falling || !state.moving()) {
+                return PlayerActionState.JUMP;
+            }
+            // Leaked airborne frame while moving: keep the ground gait the player is actually in.
+            // Falling through to the onGround-gated branches below would return IDLE, which makes
+            // authored idle controllers re-roll and lock a long idle clip onto a moving player.
+            if (state.crouching()) {
+                return PlayerActionState.SNEAK;
+            }
+            if (state.sprinting()) {
+                return PlayerActionState.RUN;
+            }
+            return PlayerActionState.WALK;
         }
         if (state.onGround() && state.crouching() && state.moving()) {
             return PlayerActionState.SNEAK;

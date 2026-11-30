@@ -100,10 +100,30 @@ class PlayerActionSnapshotResolutionTest {
     }
 
     @Test
-    void resolvesJumpAirborne() {
-        assertState(PlayerActionState.JUMP, PlayerActionSnapshot.builder().moving(true).build());
+    void resolvesJumpAirborneOnlyWhenLeavingTheGround() {
+        // A real take-off climbs.
         assertState(PlayerActionState.JUMP, PlayerActionSnapshot.builder()
-                .sprinting(true).moving(true).build());
+                .moving(true).verticalSpeed(0.42f).build());
+        assertState(PlayerActionState.JUMP, PlayerActionSnapshot.builder()
+                .sprinting(true).moving(true).verticalSpeed(0.42f).build());
+        // A real fall drops clearly below the leak threshold.
+        assertState(PlayerActionState.JUMP, PlayerActionSnapshot.builder()
+                .moving(true).verticalSpeed(-1.2f).build());
+        // Walking with one leaked onGround=false frame (slab, slope, server re-prediction) used to
+        // play the whole jump clip and set v.anim_jump. It must stay WALK — never JUMP, and never
+        // IDLE, because authored idle controllers re-roll and then lock a 10-16 s idle clip.
+        assertState(PlayerActionState.WALK, PlayerActionSnapshot.builder()
+                .moving(true).verticalSpeed(0.0f).build());
+        assertState(PlayerActionState.RUN, PlayerActionSnapshot.builder()
+                .sprinting(true).moving(true).verticalSpeed(-0.3f).build());
+        // The leaked frame must also keep the crouch/sprint gait, not degrade to WALK or IDLE.
+        assertState(PlayerActionState.SNEAK, PlayerActionSnapshot.builder()
+                .crouching(true).moving(true).verticalSpeed(-0.1f).build());
+        assertState(PlayerActionState.RUN, PlayerActionSnapshot.builder()
+                .sprinting(true).moving(true).verticalSpeed(0.0f).build());
+        // Falling straight down without horizontal input is still a jump state.
+        assertState(PlayerActionState.JUMP, PlayerActionSnapshot.builder()
+                .verticalSpeed(0.0f).build());
     }
 
     @Test
