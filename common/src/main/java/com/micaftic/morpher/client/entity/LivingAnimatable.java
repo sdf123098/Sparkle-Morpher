@@ -303,6 +303,17 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
         return assembly.getAnimationBundle().getMainAnimationLibrary();
     }
 
+    @Override
+    protected java.util.Collection<String> collectTrackedLocatorBones() {
+        ModelAssembly assembly = getModelAssembly();
+        if (assembly == null || assembly.getAnimationBundle() == null) {
+            return java.util.List.of();
+        }
+        PlayerModelBundle bundle = assembly.getAnimationBundle();
+        return com.micaftic.morpher.client.core.TrackedLocatorBones.collect(
+                bundle.getMainAnimations().values(), bundle.getAnimationEntries().values());
+    }
+
     public String getCurrentTextureName() {
         if (isModelReady() && this.currentTextureName != null) {
             return this.currentTextureName;
