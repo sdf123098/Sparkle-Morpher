@@ -55,9 +55,13 @@ class CiWorkflowMatrixConditionContractTest {
         for (var value : rows) {
             var row = value.getAsJsonObject();
             String branch = row.get("branch").getAsString();
-            String expectedJava = "1.21.1".equals(branch) ? "21.0.12" : "25.0.4";
-            assertEquals(expectedJava, row.get("java").getAsString(),
-                    "Java version must follow the MC version of the branch");
+            // A row may pin the exact patch release ("25.0.4") or just the feature version ("25"); the
+            // workflow hands the value to setup-java, which resolves "25" to the newest 25.x. Either
+            // form is accepted, but the major version must still follow the branch's MC version.
+            String requiredMajor = "1.21.1".equals(branch) ? "21" : "25";
+            String registeredJava = row.get("java").getAsString();
+            assertTrue(registeredJava.equals(requiredMajor) || registeredJava.startsWith(requiredMajor + "."),
+                    "Java version must follow the MC version of the branch, found " + registeredJava);
             String compileTask = row.get("compile_task").getAsString();
             assertTrue(compileTask.startsWith(":fabric:") || compileTask.startsWith(":neoforge:"),
                     "compile_task must target one loader subproject, found " + compileTask);
