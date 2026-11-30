@@ -108,7 +108,7 @@ public class UploadManager {
                 }
             }
         }
-        StopWatch stopWatchCreateStarted = StopWatch.createStarted();
+        long deadlineNanos = System.nanoTime() + UPLOAD_TIME_LIMIT_MS * 1_000_000L;
         do {
             Pair<TextureLocatable, AbstractTexture> pairPoll = pendingUploads.poll();
             if (pairPoll != null) {
@@ -123,10 +123,10 @@ public class UploadManager {
                     } else {
                         return;
                     }
-                } while (stopWatchCreateStarted.getTime() < UPLOAD_TIME_LIMIT_MS);
+                } while (System.nanoTime() < deadlineNanos);
                 return;
             }
-        } while (stopWatchCreateStarted.getTime() < UPLOAD_TIME_LIMIT_MS);
+        } while (System.nanoTime() < deadlineNanos);
     }
 
     private static void registerTexture(AbstractTexture texture, TextureLocatable locatable) {

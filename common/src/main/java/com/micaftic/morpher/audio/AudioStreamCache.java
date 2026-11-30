@@ -154,28 +154,37 @@ public class AudioStreamCache {
 
         private void trimToBudget() {
             long budget = maxCacheBytes();
-            while (globalCachedBytes.get() > budget) {
-                long now = System.currentTimeMillis();
-                // 收集全局候选（各 provider 的全部缓存条目投影）+ 驱逐目标定位
-                ArrayList<AudioEvictionPolicy.Candidate> candidates = new ArrayList<>();
-                ArrayList<Object[]> owners = new ArrayList<>(); // [provider, AudioTrackData]
-                synchronized (LOCK) {
-                    for (CachedAudioStreamProvider provider : providerCache.values()) {
-                        for (var entry : provider.cachedEntries.entrySet()) {
-                            candidates.add(new AudioEvictionPolicy.Candidate(entry.getValue().lastUsedAt, entry.getValue().byteSize));
-                            owners.add(new Object[]{provider, entry.getKey()});
-                        }
+            if (globalCachedBytes.get() <= budget) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            ArrayList<AudioEvictionPolicy.Candidate> candidates = new ArrayList<>();
+            ArrayList<CachedAudioStreamProvider> ownerProviders = new ArrayList<>();
+            ArrayList<AudioTrackData> ownerKeys = new ArrayList<>();
+            synchronized (LOCK) {
+                for (CachedAudioStreamProvider provider : providerCache.values()) {
+                    for (var entry : provider.cachedEntries.entrySet()) {
+                        candidates.add(new AudioEvictionPolicy.Candidate(entry.getValue().lastUsedAt, entry.getValue().byteSize));
+                        ownerProviders.add(provider);
+                        ownerKeys.add(entry.getKey());
                     }
                 }
-                // R10.3：weighted LRU——优先驱逐"又旧又大"的条目，每次释放更多字节
-                int victim = AudioEvictionPolicy.selectVictim(now, candidates);
-                if (victim < 0) {
-                    return;
-                }
-                Object[] owner = owners.get(victim);
-                CachedAudioStreamProvider provider = (CachedAudioStreamProvider) owner[0];
-                AudioTrackData key = (AudioTrackData) owner[1];
-                synchronized (LOCK) {
+                while (globalCachedBytes.get() > budget && !candidates.isEmpty()) {
+                    int victim = AudioEvictionPolicy.selectVictim(now, candidates);
+                    if (victim < 0) {
+                        return;
+                    }
+                    CachedAudioStreamProvider provider = ownerProviders.get(victim);
+                    AudioTrackData key = ownerKeys.get(victim);
+                    int last = candidates.size() - 1;
+                    if (victim != last) {
+                        candidates.set(victim, candidates.get(last));
+                        ownerProviders.set(victim, ownerProviders.get(last));
+                        ownerKeys.set(victim, ownerKeys.get(last));
+                    }
+                    candidates.remove(last);
+                    ownerProviders.remove(last);
+                    ownerKeys.remove(last);
                     CachedAudioEntry entry = provider.cachedEntries.get(key);
                     if (entry != null && provider.cachedEntries.remove(key, entry)) {
                         provider.cachedBytes.addAndGet(-entry.byteSize);

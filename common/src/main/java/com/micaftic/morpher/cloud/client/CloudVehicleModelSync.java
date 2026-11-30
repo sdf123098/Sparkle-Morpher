@@ -30,20 +30,38 @@ public final class CloudVehicleModelSync {
     private static EntityDisplayContext context;
     private static long generation,scopeGeneration,nextPoll;
     private static boolean polling;
+    private static final Map<net.minecraft.world.entity.EntityType<?>, Boolean> VANILLA_TYPE_CACHE = new IdentityHashMap<>();
+    private static String cachedOriginRaw;
+    private static String cachedOriginSha256;
     private CloudVehicleModelSync() {}
     private static String kind(Entity entity){return BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();}
-    private static boolean vanilla(Entity entity){String kind=kind(entity);return kind.endsWith("boat")||kind.endsWith("raft")||kind.endsWith("minecart");}
+    private static boolean vanilla(Entity entity){
+        net.minecraft.world.entity.EntityType<?> type = entity.getType();
+        Boolean cached = VANILLA_TYPE_CACHE.get(type);
+        if (cached != null) return cached;
+        String kind = kind(entity);
+        boolean isVanilla = kind.endsWith("boat") || kind.endsWith("raft") || kind.endsWith("minecart");
+        VANILLA_TYPE_CACHE.put(type, isVanilla);
+        return isVanilla;
+    }
     private static boolean candidate(Entity entity){return !(entity instanceof Player)
         && !(entity instanceof net.minecraft.world.entity.projectile.Projectile) && !vanilla(entity);}
     private static void reset(){
         APPLIED.values().forEach(applied->{if(applied.lease!=null)applied.lease.close();applied.cap.awaitAsyncResult();applied.cap.resetModel();applied.cap.setFloatMap(new Int2FloatOpenHashMap());});
         APPLIED.clear();BINDINGS.clear();IMPORTS.clear();RETRIES.clear();polling=false;nextPoll=0;generation++;
     }
+    private static String originSha256(String origin){
+        if (Objects.equals(cachedOriginRaw, origin) && cachedOriginSha256 != null) return cachedOriginSha256;
+        String hash = CloudAssetCache.sha256(origin.getBytes(StandardCharsets.UTF_8));
+        cachedOriginRaw = origin;
+        cachedOriginSha256 = hash;
+        return hash;
+    }
     private static EntityDisplayContext currentContext(Minecraft client,CloudClientRuntime.RuntimeState next){
         if(client.level==null||next==null||next.instanceInfo()==null||!next.instanceInfo().supports("vehicle_appearance_v1")||(!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() || PrivacyMode.isActive()))return null;
         String scope=next.scopeLifecycle().activeScopeId(),epoch=next.scopeLifecycle().activeWorldEpoch();
         if(scope==null||epoch==null)return null;
-        return new EntityDisplayContext(next.instance().instanceId(),CloudAssetCache.sha256(next.instance().origin().toString().getBytes(StandardCharsets.UTF_8)),
+        return new EntityDisplayContext(next.instance().instanceId(),originSha256(next.instance().origin().toString()),
             scope,epoch,client.level.dimension().location().toString(),generation);
     }
     private static boolean current(EntityDisplayContext expected,CloudClientRuntime.RuntimeState session){
@@ -59,6 +77,11 @@ public final class CloudVehicleModelSync {
         EntityDisplayContext nextContext=currentContext(client,next);
         if(!Objects.equals(context,nextContext)){reset();context=currentContext(client,next);}
         if(client.level==null)return;
+        if(context==null&&BINDINGS.isEmpty()&&APPLIED.isEmpty()&&(!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud()||PrivacyMode.isActive())){
+            Entity ridden=client.player==null?null:client.player.getVehicle();
+            if(ridden!=null&&candidate(ridden))apply(ridden,System.nanoTime(),client);
+            return;
+        }
         List<Entity> vehicles=new ArrayList<>();
         for(Entity entity:client.level.entitiesForRendering())if(candidate(entity))vehicles.add(entity);
         Set<UUID> loaded=new HashSet<>();vehicles.forEach(entity->loaded.add(entity.getUUID()));

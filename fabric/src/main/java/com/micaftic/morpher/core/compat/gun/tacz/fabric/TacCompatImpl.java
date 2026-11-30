@@ -29,12 +29,21 @@ import java.util.Optional;
 /** Compatibility with Sh1roCu's TaCZ: Refabricated 1.21.1 port. */
 public final class TacCompatImpl {
     private static final String MOD_ID = "tacz";
+    private static final boolean LOADED = detectLoaded();
 
     private TacCompatImpl() {
     }
 
+    private static boolean detectLoaded() {
+        try {
+            return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean isLoaded() {
-        return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        return LOADED;
     }
 
     public static void registerControllerFunctions(HostMolangSink binding) {

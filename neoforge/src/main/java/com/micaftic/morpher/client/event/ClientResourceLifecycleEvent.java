@@ -35,6 +35,11 @@ public final class ClientResourceLifecycleEvent {
 
     private static void cleanup(String reason) {
         com.micaftic.morpher.client.peer.ClientPeerRuntime.disconnect();
+        com.micaftic.morpher.capability.client.PlayerCapabilityClientStore.clear();
+        com.micaftic.morpher.capability.VehicleCapability.clear();
+        com.micaftic.morpher.capability.ProjectileCapability.clear();
+        com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
+        com.micaftic.morpher.core.compat.parcool.ParcoolCompatImpl.clear();
         ClientModelManager.releaseServerSyncedModels(reason);
         GpuRenderPath.disposeAllMeshes(reason);
         AudioStreamCache.clearAll(reason);

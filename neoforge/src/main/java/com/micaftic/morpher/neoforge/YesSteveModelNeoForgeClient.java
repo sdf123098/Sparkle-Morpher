@@ -12,7 +12,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import com.micaftic.morpher.core.api.client.HudOverlay;
 
 @Mod(value = com.micaftic.morpher.YesSteveModel.MOD_ID, dist = Dist.CLIENT)
@@ -41,11 +41,11 @@ public final class YesSteveModelNeoForgeClient {
 
     @EventBusSubscriber(modid = com.micaftic.morpher.YesSteveModel.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
     public static class GameBus {
-        @SubscribeEvent public static void onRenderGui(RenderGuiLayerEvent.Post event) {
+        @SubscribeEvent public static void onRenderGui(RenderGuiEvent.Post event) {
             Minecraft mc = Minecraft.getInstance(); float delta = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             int w = mc.getWindow().getGuiScaledWidth(); int h = mc.getWindow().getGuiScaledHeight();
-            debugOverlay.render(event.getGuiGraphics(), mc.font, delta, w, h);
-            loadingOverlay.render(event.getGuiGraphics(), mc.font, delta, w, h);
+            if (debugOverlay != null) debugOverlay.render(event.getGuiGraphics(), mc.font, delta, w, h);
+            if (loadingOverlay != null) loadingOverlay.render(event.getGuiGraphics(), mc.font, delta, w, h);
         }
     }
 }

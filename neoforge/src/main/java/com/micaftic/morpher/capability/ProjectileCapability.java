@@ -3,29 +3,64 @@ package com.micaftic.morpher.capability;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
 import com.micaftic.morpher.client.entity.SpmProjectileEntity;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
-import net.neoforged.api.distmarker.Dist;import net.neoforged.api.distmarker.OnlyIn;import net.minecraft.world.entity.Entity;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @OnlyIn(Dist.CLIENT)
 public class ProjectileCapability extends SpmProjectileEntity {
 
-    private static final java.util.Map<Entity, java.lang.ref.WeakReference<ProjectileCapability>> STORE = new java.util.WeakHashMap<>();
+    private static final ConcurrentMap<UUID, ProjectileCapability> STORE = new ConcurrentHashMap<>();
+    private static final AtomicLong LAST_CLEANUP_NANOS = new AtomicLong();
 
     public static Optional<ProjectileCapability> get(Entity entity) {
         if (!(entity instanceof Projectile p)) return Optional.empty();
         return get(p);
     }
 
-    public static synchronized Optional<ProjectileCapability> get(Projectile projectile) {
-        if (!projectile.level().isClientSide()) return Optional.empty();
-        var reference = STORE.get(projectile);
-        var cap = reference == null ? null : reference.get();
-        if (cap == null) { cap = new ProjectileCapability(projectile); STORE.put(projectile, new java.lang.ref.WeakReference<>(cap)); }
-        return Optional.of(cap);
+    public static Optional<ProjectileCapability> get(Projectile projectile) {
+        if (projectile == null || !projectile.level().isClientSide()) return Optional.empty();
+        pruneStaleEntries();
+        return Optional.of(STORE.compute(projectile.getUUID(), (uuid, existing) ->
+                existing != null && existing.entity == projectile ? existing : new ProjectileCapability(projectile)));
+    }
+
+    public static Optional<ProjectileCapability> getIfPresent(Entity entity) {
+        if (STORE.isEmpty() || !(entity instanceof Projectile p)) return Optional.empty();
+        return getIfPresent(p);
+    }
+
+    public static Optional<ProjectileCapability> getIfPresent(Projectile projectile) {
+        if (STORE.isEmpty() || projectile == null || !projectile.level().isClientSide()) return Optional.empty();
+        ProjectileCapability existing = STORE.get(projectile.getUUID());
+        return existing != null && existing.entity == projectile ? Optional.of(existing) : Optional.empty();
+    }
+
+    public static void clear() {
+        STORE.clear();
+    }
+
+    private static void pruneStaleEntries() {
+        if (STORE.isEmpty()) return;
+        long now = System.nanoTime();
+        long prev = LAST_CLEANUP_NANOS.get();
+        if (now - prev > 1_000_000_000L && LAST_CLEANUP_NANOS.compareAndSet(prev, now)) {
+            ClientLevel level = Minecraft.getInstance().level;
+            if (level != null) {
+                STORE.values().removeIf(cap -> cap.entity == null || level.getEntity(cap.entity.getId()) != cap.entity);
+            }
+        }
     }
 
     @Nullable

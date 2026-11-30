@@ -3,7 +3,6 @@ package com.micaftic.morpher.client.entity;
 import com.micaftic.morpher.capability.PlayerCapability;
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.core.config.ConfigPolicies;
-import it.unimi.dsi.fastutil.objects.ObjectListIterator;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -25,26 +24,32 @@ public class EntityRenderCache {
         if (Minecraft.getInstance().player == null) {
             return;
         }
-        ObjectListIterator<WeakReference<SpmEntity<?>>> it = weakRefs.iterator();
-        while (it.hasNext()) {
-            SpmEntity geoEntity = (SpmEntity) ((WeakReference<?>) it.next()).get();
-            if (geoEntity == null) {
-                it.remove();
-            } else if (!geoEntity.isDebugMode()) {
-                it.remove();
-            } else {
-                geoEntity.tickModel();
-                Entity entity = geoEntity.getEntity();
-                if (entity instanceof AbstractClientPlayer) {
-                    if (entity instanceof LocalPlayer) {
-                        if (!ConfigPolicies.render().disableSelfModel()) {
-                            capturePlayerState(geoEntity, (AbstractClientPlayer) entity, partialTick);
-                        }
-                    } else if (!ConfigPolicies.render().disableOtherModel()) {
+        int size = weakRefs.size();
+        int write = 0;
+        for (int read = 0; read < size; read++) {
+            WeakReference<SpmEntity<?>> ref = weakRefs.get(read);
+            SpmEntity<?> geoEntity = ref.get();
+            if (geoEntity == null || !geoEntity.isDebugMode()) {
+                continue;
+            }
+            if (write != read) {
+                weakRefs.set(write, ref);
+            }
+            write++;
+            geoEntity.tickModel();
+            Entity entity = geoEntity.getEntity();
+            if (entity instanceof AbstractClientPlayer) {
+                if (entity instanceof LocalPlayer) {
+                    if (!ConfigPolicies.render().disableSelfModel()) {
                         capturePlayerState(geoEntity, (AbstractClientPlayer) entity, partialTick);
                     }
+                } else if (!ConfigPolicies.render().disableOtherModel()) {
+                    capturePlayerState(geoEntity, (AbstractClientPlayer) entity, partialTick);
                 }
             }
+        }
+        if (write < size) {
+            weakRefs.removeElements(write, size);
         }
     }
 
@@ -62,15 +67,26 @@ public class EntityRenderCache {
 
     public static boolean isModelAssemblyInUse(ModelAssembly assembly) {
         if (assembly == null) return false;
-        ObjectListIterator<WeakReference<SpmEntity<?>>> it = weakRefs.iterator();
-        while (it.hasNext()) {
-            SpmEntity<?> geoEntity = it.next().get();
+        int size = weakRefs.size();
+        int write = 0;
+        boolean inUse = false;
+        for (int read = 0; read < size; read++) {
+            WeakReference<SpmEntity<?>> ref = weakRefs.get(read);
+            SpmEntity<?> geoEntity = ref.get();
             if (geoEntity == null) {
-                it.remove();
-            } else if (geoEntity.referencesModelAssembly(assembly)) {
-                return true;
+                continue;
+            }
+            if (write != read) {
+                weakRefs.set(write, ref);
+            }
+            write++;
+            if (!inUse && geoEntity.referencesModelAssembly(assembly)) {
+                inUse = true;
             }
         }
-        return false;
+        if (write < size) {
+            weakRefs.removeElements(write, size);
+        }
+        return inUse;
     }
 }

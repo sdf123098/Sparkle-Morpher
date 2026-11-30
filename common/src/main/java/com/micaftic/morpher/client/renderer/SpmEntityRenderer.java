@@ -50,7 +50,7 @@ public abstract class SpmEntityRenderer<TEntity extends Entity, T extends HostAn
                 if (t instanceof SpmEntity<?> geoEntity) {
                     ClientModelManager.markModelUsed(geoEntity.getModelId());
                 }
-                this.worldMatrix = new Matrix4f(poseStack.last().pose());
+                this.worldMatrix.set(poseStack.last().pose());
                 setCurrentModelRenderCycle(RenderCycle.INITIAL);
                 poseStack.pushPose();
                 poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - f));
@@ -64,7 +64,7 @@ public abstract class SpmEntityRenderer<TEntity extends Entity, T extends HostAn
 
     @Override
     public void renderEarly(T animatable, PoseStack poseStack, float partialTick, MultiBufferSource bufferSource, VertexConsumer buffer, int packedLight, int packedOverlayIn, float red, float green, float blue, float alpha) {
-        this.modelMatrix = new Matrix4f(poseStack.last().pose());
+        this.modelMatrix.set(poseStack.last().pose());
         ISpmRenderer.super.renderEarly(animatable, poseStack, partialTick, bufferSource, buffer, packedLight, packedOverlayIn, red, green, blue, alpha);
     }
 

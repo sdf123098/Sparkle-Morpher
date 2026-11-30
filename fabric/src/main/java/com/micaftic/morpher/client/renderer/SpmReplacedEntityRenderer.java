@@ -131,7 +131,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 this.fallFlyingPitchHandledByAnimation = previousFallFlyingPitchState;
             }
             if (t.getEntity().getVehicle() != null && !com.micaftic.morpher.client.render.RenderContext.isGuiPreview()) {
-                VehicleCapability.get(t.getEntity().getVehicle()).ifPresent(cap -> {
+                VehicleCapability.getIfPresent(t.getEntity().getVehicle()).ifPresent(cap -> {
                     Vector3f vector3f = cap.getExpressionOffset();
                     if (vector3f != null) {
                         poseStack.mulPose(new Quaternionf().rotateZYX(vector3f.z, 0.0f, vector3f.x).invert());
@@ -181,7 +181,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             float renderScale = model.recommendedMinecraftScale();
             poseStack.scale(renderScale, renderScale, renderScale);
             if (model.scenes().isEmpty() || model.defaultScene() < 0) return;
-            var evaluator = new com.micaftic.morpher.resource.gltf.GltfSceneEvaluator(model);
+            var evaluator = assembly.getOrCreateGltfEvaluator();
             float animationTimeSeconds = GltfAnimationClock.fromMinecraftTicks(entity.tickCount, partialTick);
             GltfAnimationController controller = t.getGltfAnimationController();
             if (controller == null) {

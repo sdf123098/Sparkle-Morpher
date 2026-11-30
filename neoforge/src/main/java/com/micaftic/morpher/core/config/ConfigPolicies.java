@@ -4,13 +4,50 @@ import com.micaftic.morpher.config.GeneralConfig;
 import com.micaftic.morpher.core.render.NativeSimdPolicy;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-import java.util.List;
-
 /** Stable policy boundary over legacy NeoForge ConfigSpec values. */
 public final class ConfigPolicies {
+    private static volatile RenderPolicy cachedRender;
+    private static volatile MemoryPolicy cachedMemory;
+    private static volatile DiagnosticsPolicy cachedDiagnostics;
+    private static volatile PrivacyPolicy cachedPrivacy;
+    private static volatile GraphicsPolicy cachedGraphics;
+    private static volatile AudioPolicy cachedAudio;
+    private static volatile FeaturePolicy cachedFeatures;
+
     private ConfigPolicies() { }
+
     public static Snapshot snapshot() { return new Snapshot(render(), memory(), diagnostics(), privacy()); }
-    public static RenderPolicy render() { return new RenderPolicy(bool(GeneralConfig.DISABLE_SELF_MODEL, false), bool(GeneralConfig.DISABLE_OTHER_MODEL, false), bool(GeneralConfig.DISABLE_SELF_HANDS, false), bool(GeneralConfig.DISABLE_PROJECTILE_MODEL, false), bool(GeneralConfig.DISABLE_VEHICLE_MODEL, false), bool(GeneralConfig.DISABLE_EXTERNAL_FP_ANIM, false), false, true, bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true), bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false)); }
+
+    public static RenderPolicy render() {
+        boolean disableSelf = bool(GeneralConfig.DISABLE_SELF_MODEL, false);
+        boolean disableOther = bool(GeneralConfig.DISABLE_OTHER_MODEL, false);
+        boolean disableHands = bool(GeneralConfig.DISABLE_SELF_HANDS, false);
+        boolean disableProj = bool(GeneralConfig.DISABLE_PROJECTILE_MODEL, false);
+        boolean disableVeh = bool(GeneralConfig.DISABLE_VEHICLE_MODEL, false);
+        boolean disableExtFp = bool(GeneralConfig.DISABLE_EXTERNAL_FP_ANIM, false);
+        boolean useCompat = bool(GeneralConfig.USE_COMPATIBILITY_RENDERER, false);
+        boolean useGpu = bool(GeneralConfig.USE_GPU_RENDERER, true);
+        boolean disableGlow = bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true);
+        boolean animLod = bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
+        RenderPolicy c = cachedRender;
+        if (c != null
+                && c.disableSelfModel == disableSelf
+                && c.disableOtherModel == disableOther
+                && c.disableSelfHands == disableHands
+                && c.disableProjectileModel == disableProj
+                && c.disableVehicleModel == disableVeh
+                && c.disableExternalFirstPersonAnimation == disableExtFp
+                && c.useCompatibilityRenderer == useCompat
+                && c.useGpuRenderer == useGpu
+                && c.disableModelGlowInShaderpack == disableGlow
+                && c.animationDistanceLod == animLod) {
+            return c;
+        }
+        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, useCompat, useGpu, disableGlow, animLod);
+        cachedRender = next;
+        return next;
+    }
+
     /** Face-cull escape hatch; default false keeps upstream bake semantics. */
     public static boolean disableModelFaceCulling() {
         return bool(GeneralConfig.DISABLE_MODEL_FACE_CULLING, false);
@@ -20,6 +57,7 @@ public final class ConfigPolicies {
     public static boolean developerStateWriteback() {
         return bool(GeneralConfig.DEVELOPER_STATE_WRITEBACK, false);
     }
+
     /**
      * Model picker presentation default. The model screen seeds its per-session style from this
      * once and afterwards remembers the user's in-screen override.
@@ -29,17 +67,119 @@ public final class ConfigPolicies {
         return style == null ? GeneralConfig.ModelPickerStyle.AUTO : style;
     }
 
-    public static MemoryPolicy memory() { return new MemoryPolicy(integer(GeneralConfig.AUDIO_CACHE_MAX_BYTES, 64 * 1024 * 1024), integer(GeneralConfig.MAX_CACHED_GPU_MODELS, 24), bool(GeneralConfig.LAZY_MODEL_LOADING, true), integer(GeneralConfig.MAX_RESIDENT_CPU_MODELS, 64), integer(GeneralConfig.UNUSED_MODEL_TTL_SECONDS, 300)); }
-    public static DiagnosticsPolicy diagnostics() { return new DiagnosticsPolicy(bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false), bool(GeneralConfig.ANIMATION_DEBUG_LOG, false), bool(GeneralConfig.WARN_REPEATED_ANIMATION_EVALUATION, true), bool(GeneralConfig.RESOURCE_STATION_MONITOR_LOG, false), bool(GeneralConfig.NETWORK_ONLINE_DEBUG_LOG, false), bool(GeneralConfig.MODEL_MEMORY_PROFILER, false), bool(GeneralConfig.MODEL_IMPORT_PERFORMANCE_LOG, false), bool(GeneralConfig.INPUT_STATE_DEBUG_LOG, false)); }
-    public static PrivacyPolicy privacy() { return new PrivacyPolicy(bool(GeneralConfig.PRIVACY_MODE, false)); }
-    public static GraphicsPolicy graphics() { return new GraphicsPolicy(nativeSimdPolicy(value(GeneralConfig.NATIVE_SIMD_POLICY, GeneralConfig.NativeSimdPolicy.OFF)), bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false)); }
-    public static AudioPolicy audio() { return new AudioPolicy(decimal(GeneralConfig.SOUND_VOLUME, 100.0)); }
-    public static FeaturePolicy features() { return new FeaturePolicy(false, false, false, true, bool(GeneralConfig.ANIMATION_ROULETTE_DEBUG_LOG, false)); }
+    public static boolean isAnimationDistanceLod() {
+        return bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
+    }
+
+    public static boolean isExperimentalJavaVectorRenderer() {
+        return bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
+    }
+
+    public static boolean isAnimationDebugLog() {
+        return bool(GeneralConfig.ANIMATION_DEBUG_LOG, false);
+    }
+
+    public static boolean isAnimationFrameProfiler() {
+        return bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false);
+    }
+
+    public static MemoryPolicy memory() {
+        int audioBytes = integer(GeneralConfig.AUDIO_CACHE_MAX_BYTES, 64 * 1024 * 1024);
+        int maxGpu = integer(GeneralConfig.MAX_CACHED_GPU_MODELS, 24);
+        boolean lazy = bool(GeneralConfig.LAZY_MODEL_LOADING, true);
+        int maxCpu = integer(GeneralConfig.MAX_RESIDENT_CPU_MODELS, 64);
+        int ttl = integer(GeneralConfig.UNUSED_MODEL_TTL_SECONDS, 300);
+        MemoryPolicy c = cachedMemory;
+        if (c != null
+                && c.audioCacheMaxBytes == audioBytes
+                && c.maxCachedGpuModels == maxGpu
+                && c.lazyModelLoading == lazy
+                && c.maxResidentCpuModels == maxCpu
+                && c.unusedModelTtlSeconds == ttl) {
+            return c;
+        }
+        MemoryPolicy next = new MemoryPolicy(audioBytes, maxGpu, lazy, maxCpu, ttl);
+        cachedMemory = next;
+        return next;
+    }
+
+    public static DiagnosticsPolicy diagnostics() {
+        boolean frameProf = bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false);
+        boolean animDebug = bool(GeneralConfig.ANIMATION_DEBUG_LOG, false);
+        boolean warnRepeat = bool(GeneralConfig.WARN_REPEATED_ANIMATION_EVALUATION, true);
+        boolean resStation = bool(GeneralConfig.RESOURCE_STATION_MONITOR_LOG, false);
+        boolean netOnline = bool(GeneralConfig.NETWORK_ONLINE_DEBUG_LOG, false);
+        boolean memProf = bool(GeneralConfig.MODEL_MEMORY_PROFILER, false);
+        boolean importPerf = bool(GeneralConfig.MODEL_IMPORT_PERFORMANCE_LOG, false);
+        boolean inputDebug = bool(GeneralConfig.INPUT_STATE_DEBUG_LOG, false);
+        DiagnosticsPolicy c = cachedDiagnostics;
+        if (c != null
+                && c.animationFrameProfiler == frameProf
+                && c.animationDebugLog == animDebug
+                && c.warnRepeatedAnimationEvaluation == warnRepeat
+                && c.resourceStationMonitorLog == resStation
+                && c.networkOnlineDebugLog == netOnline
+                && c.modelMemoryProfiler == memProf
+                && c.modelImportPerformanceLog == importPerf
+                && c.inputStateDebugLog == inputDebug) {
+            return c;
+        }
+        DiagnosticsPolicy next = new DiagnosticsPolicy(frameProf, animDebug, warnRepeat, resStation, netOnline, memProf, importPerf, inputDebug);
+        cachedDiagnostics = next;
+        return next;
+    }
+
+    public static PrivacyPolicy privacy() {
+        boolean enabled = bool(GeneralConfig.PRIVACY_MODE, false);
+        PrivacyPolicy c = cachedPrivacy;
+        if (c != null && c.enabled == enabled) {
+            return c;
+        }
+        PrivacyPolicy next = new PrivacyPolicy(enabled);
+        cachedPrivacy = next;
+        return next;
+    }
+
+    public static GraphicsPolicy graphics() {
+        NativeSimdPolicy simd = nativeSimdPolicy(value(GeneralConfig.NATIVE_SIMD_POLICY, GeneralConfig.NativeSimdPolicy.OFF));
+        boolean javaVec = bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
+        GraphicsPolicy c = cachedGraphics;
+        if (c != null && c.nativeSimdPolicy == simd && c.experimentalJavaVectorRenderer == javaVec) {
+            return c;
+        }
+        GraphicsPolicy next = new GraphicsPolicy(simd, javaVec);
+        cachedGraphics = next;
+        return next;
+    }
+
+    public static AudioPolicy audio() {
+        double vol = decimal(GeneralConfig.SOUND_VOLUME, 100.0);
+        AudioPolicy c = cachedAudio;
+        if (c != null && Double.compare(c.soundVolumePercent, vol) == 0) {
+            return c;
+        }
+        AudioPolicy next = new AudioPolicy(vol);
+        cachedAudio = next;
+        return next;
+    }
+
+    public static FeaturePolicy features() {
+        boolean rouletteLog = bool(GeneralConfig.ANIMATION_ROULETTE_DEBUG_LOG, false);
+        FeaturePolicy c = cachedFeatures;
+        if (c != null && c.animationRouletteDebugLog == rouletteLog) {
+            return c;
+        }
+        FeaturePolicy next = new FeaturePolicy(false, false, false, true, rouletteLog);
+        cachedFeatures = next;
+        return next;
+    }
+
     private static NativeSimdPolicy nativeSimdPolicy(GeneralConfig.NativeSimdPolicy value) { return value == null ? NativeSimdPolicy.OFF : NativeSimdPolicy.valueOf(value.name()); }
-    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static int integer(ModConfigSpec.IntValue value, int fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { try { T result = value == null ? null : value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static int integer(ModConfigSpec.IntValue value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+
     /** [FP-COMPAT] first-person arm diagnostics; default false keeps release builds silent. */
     public static boolean firstPersonRenderDiagnostics() {
         return bool(GeneralConfig.FIRST_PERSON_RENDER_DIAGNOSTICS, false);

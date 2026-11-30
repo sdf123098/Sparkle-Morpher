@@ -34,6 +34,7 @@ public class ModelAssembly {
     private volatile List<String> textureNames;
 
     private volatile GltfModel gltfModel;
+    private volatile com.micaftic.morpher.resource.gltf.GltfSceneEvaluator gltfEvaluator;
     private volatile boolean gltfBackend;
     private volatile ModelPresentationCapabilities presentationCapabilities;
     private com.micaftic.morpher.peer.PeerResidentReservation peerReservation;
@@ -110,6 +111,19 @@ public class ModelAssembly {
         return this.gltfModel;
     }
 
+    public com.micaftic.morpher.resource.gltf.GltfSceneEvaluator getOrCreateGltfEvaluator() {
+        GltfModel model = this.gltfModel;
+        if (model == null) return null;
+        com.micaftic.morpher.resource.gltf.GltfSceneEvaluator existing = this.gltfEvaluator;
+        if (existing != null && existing.model() == model) {
+            return existing;
+        }
+        com.micaftic.morpher.resource.gltf.GltfSceneEvaluator created =
+                new com.micaftic.morpher.resource.gltf.GltfSceneEvaluator(model);
+        this.gltfEvaluator = created;
+        return created;
+    }
+
     public boolean isGltf() {
         return this.gltfModel != null;
     }
@@ -164,6 +178,7 @@ public class ModelAssembly {
         expressionCache = null;
         textures = List.of();
         gltfModel = null;
+        gltfEvaluator = null;
         textureRegistry.clearTextureReferences();
         refreshPresentationCapabilities();
         if(peerReservation!=null){peerReservation.close();peerReservation=null;}

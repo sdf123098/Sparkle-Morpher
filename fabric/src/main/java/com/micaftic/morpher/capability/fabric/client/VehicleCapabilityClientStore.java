@@ -34,6 +34,14 @@ public final class VehicleCapabilityClientStore {
                 existing != null && existing.entity == entity ? existing : new VehicleCapability(entity)));
     }
 
+    public static Optional<VehicleCapability> getIfPresent(Entity entity) {
+        if (STORE.isEmpty() || entity == null) {
+            return Optional.empty();
+        }
+        VehicleCapability existing = STORE.get(entity.getUUID());
+        return existing != null && existing.entity == entity ? Optional.of(existing) : Optional.empty();
+    }
+
     public static void clear() {
         clear("manual");
     }

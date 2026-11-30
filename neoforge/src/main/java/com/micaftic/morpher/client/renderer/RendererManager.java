@@ -8,18 +8,17 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import com.micaftic.morpher.core.compat.sbackpack.SBackpackCompat;
 
-@EventBusSubscriber(modid = YesSteveModel.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = YesSteveModel.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public class RendererManager {
     private static CustomPlayerRenderer pr; private static ProjectileRenderer pjr; private static HandItemRenderer hr; private static VehicleRenderer vr; private static MaidEntityRenderer mr;
     private RendererManager() {}
     public static void register() {}
-    @SubscribeEvent public static void onReload(AddReloadListenerEvent event) {
-        event.addListener(new net.minecraft.server.packs.resources.ResourceManagerReloadListener() {
-            
-            @Override public void onResourceManagerReload(ResourceManager rm) { pr = null; pjr = null; hr = null; vr = null; mr = null; }
+    @SubscribeEvent public static void onReload(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) rm -> {
+            pr = null; pjr = null; hr = null; vr = null; mr = null;
         });
     }
     private static void init(ResourceManager rm) {

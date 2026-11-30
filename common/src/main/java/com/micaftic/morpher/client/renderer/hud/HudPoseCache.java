@@ -48,7 +48,8 @@ public final class HudPoseCache {
                 || entity != Minecraft.getInstance().player
                 || RenderContext.isGuiPreview()
                 || RenderContext.isModelPreview()
-                || !(animatable instanceof LivingAnimatable<?> living)) {
+                || !(animatable instanceof LivingAnimatable<?> living)
+                || isHudDisabled()) {
             return;
         }
         // First-person body mods render a world pose with camera-only visibility
@@ -149,5 +150,14 @@ public final class HudPoseCache {
 
     private static String modelIdOf(HostAnimatable<?> animatable) {
         return animatable instanceof SpmEntity<?> geo ? geo.getModelId() : null;
+    }
+
+    private static boolean isHudDisabled() {
+        try {
+            return com.micaftic.morpher.config.ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER != null
+                    && com.micaftic.morpher.config.ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }

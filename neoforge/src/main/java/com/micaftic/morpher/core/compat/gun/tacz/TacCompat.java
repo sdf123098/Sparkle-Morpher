@@ -28,12 +28,21 @@ import java.util.Optional;
 /** Compatibility with MUKSC's TaCZ 1.21.1 NeoForge port. */
 public final class TacCompat {
     private static final String MOD_ID = "tacz";
+    private static final boolean LOADED = detectLoaded();
 
     private TacCompat() {
     }
 
+    private static boolean detectLoaded() {
+        try {
+            return ModList.get().isLoaded(MOD_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean isLoaded() {
-        return ModList.get().isLoaded(MOD_ID);
+        return LOADED;
     }
 
     public static void registerControllerFunctions(HostMolangSink binding) {

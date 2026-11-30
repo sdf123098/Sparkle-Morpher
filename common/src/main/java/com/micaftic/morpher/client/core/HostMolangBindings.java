@@ -160,26 +160,23 @@ public final class HostMolangBindings {
     );
 
     private static final Map<String, HostMolangSink.VarSampler> EXTRA_VARS = new ConcurrentHashMap<>();
+    private static final Map<String, HostMolangSink.VarSampler> DYNAMIC_EXTRA_VARS = new ConcurrentHashMap<>();
+    private static final Map<String, MolangValue> STATIC_EXTRA_VALUES = new ConcurrentHashMap<>();
     private static final Map<String, HostMolangSink.FunctionHandler> EXTRA_FUNCTIONS = new ConcurrentHashMap<>();
     private static final List<Consumer<HostMolangSink>> PENDING_REGISTRARS = new CopyOnWriteArrayList<>();
     private static volatile boolean extensionsInitialized = false;
+    private static final MolangValue VAL_TRUE = MolangValue.bool(true);
+    private static final MolangValue VAL_FALSE = MolangValue.bool(false);
+    private static final MolangValue VAL_ZERO = MolangValue.number(0.0);
+    private static final MolangValue VAL_ONE = MolangValue.number(1.0);
+    private static final MolangValue VAL_EMPTY_TEXT = MolangValue.text("");
 
     private HostMolangBindings() {
     }
 
     public static void registerNamespace(String namespace, Consumer<HostMolangSink> registrar) {
         String prefix = namespace.endsWith(".") ? namespace : namespace + ".";
-        HostMolangSink sink = new HostMolangSink() {
-            @Override
-            public void var(String name, VarSampler sampler) {
-                EXTRA_VARS.put(prefix + name.toLowerCase(Locale.ROOT), sampler);
-            }
-
-            @Override
-            public void function(String name, FunctionHandler handler) {
-                EXTRA_FUNCTIONS.put(prefix + name.toLowerCase(Locale.ROOT), handler);
-            }
-        };
+        HostMolangSink sink = namespaceSink(prefix);
         registrar.accept(sink);
     }
 
@@ -191,7 +188,10 @@ public final class HostMolangBindings {
         return new HostMolangSink() {
             @Override
             public void var(String name, VarSampler sampler) {
-                EXTRA_VARS.put(prefix + name.toLowerCase(Locale.ROOT), sampler);
+                String key = prefix + name.toLowerCase(Locale.ROOT);
+                EXTRA_VARS.put(key, sampler);
+                STATIC_EXTRA_VALUES.remove(key);
+                DYNAMIC_EXTRA_VARS.put(key, sampler);
             }
 
             @Override
@@ -201,13 +201,45 @@ public final class HostMolangBindings {
         };
     }
 
+    private static HostMolangSink compatSink(String prefix, boolean modLoaded) {
+        if (modLoaded) {
+            return namespaceSink(prefix);
+        }
+        return new HostMolangSink() {
+            @Override
+            public void var(String name, VarSampler sampler) {
+                String key = prefix + name.toLowerCase(Locale.ROOT);
+                EXTRA_VARS.put(key, sampler);
+                try {
+                    MolangValue constant = sampler.sample(null);
+                    if (constant != null && constant != MolangValue.missing()) {
+                        STATIC_EXTRA_VALUES.put(key, constant);
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                }
+                DYNAMIC_EXTRA_VARS.put(key, sampler);
+            }
+
+            @Override
+            public void function(String name, FunctionHandler handler) {
+                EXTRA_FUNCTIONS.put(prefix + name.toLowerCase(Locale.ROOT), handler);
+            }
+        };
+    }
+
+    private static void registerConstantVar(String fullKey, MolangValue value) {
+        EXTRA_VARS.put(fullKey, event -> value);
+        STATIC_EXTRA_VALUES.put(fullKey, value);
+    }
+
     private static void ensureExtensionsInitialized() {
         if (!extensionsInitialized) {
             synchronized (HostMolangBindings.class) {
                 if (!extensionsInitialized) {
                     HostMolangSink ctrlSink = namespaceSink("ctrl.");
-                    HostMolangSink tlmSink = namespaceSink("tlm.");
-                    HostMolangSink ysmSink = namespaceSink("ysm.");
+                    HostMolangSink tlmSink = compatSink("tlm.", TouhouLittleMaidCompat.isLoaded());
+                    HostMolangSink ysmSink = compatSink("ysm.", CuriosCompat.isLoaded());
 
                     registerBuiltinCompatExtensions(ctrlSink, tlmSink, ysmSink);
 
@@ -226,29 +258,30 @@ public final class HostMolangBindings {
             HostMolangSink ysmSink) {
         ctrlSink.var("playing_extra_animation", event -> {
             if (event.getAnimatable() instanceof CustomPlayerEntity cpe) {
-                return MolangValue.bool(cpe.isModelSwitching()
-                        && cpe.getAnimationState(UnifiedPlayerActionController.CAP_CONTROLLER_KEY) != HostPlayState.State.IDLE);
+                return (cpe.isModelSwitching()
+                        && cpe.getAnimationState(UnifiedPlayerActionController.CAP_CONTROLLER_KEY) != HostPlayState.State.IDLE)
+                        ? VAL_TRUE : VAL_FALSE;
             }
-            return MolangValue.bool(false);
+            return VAL_FALSE;
         });
-        ctrlSink.var("state_continue", event -> MolangValue.number(2.0));
-        ctrlSink.var("state_stop", event -> MolangValue.number(3.0));
-        ctrlSink.var("state_pause", event -> MolangValue.number(4.0));
-        ctrlSink.var("state_bypass", event -> MolangValue.number(5.0));
-        ctrlSink.var("loop", event -> MolangValue.number(10.0));
-        ctrlSink.var("play_once", event -> MolangValue.number(11.0));
-        ctrlSink.var("hold_on_last_frame", event -> MolangValue.number(12.0));
+        registerConstantVar("ctrl.state_continue", MolangValue.number(2.0));
+        registerConstantVar("ctrl.state_stop", MolangValue.number(3.0));
+        registerConstantVar("ctrl.state_pause", MolangValue.number(4.0));
+        registerConstantVar("ctrl.state_bypass", MolangValue.number(5.0));
+        registerConstantVar("ctrl.loop", MolangValue.number(10.0));
+        registerConstantVar("ctrl.play_once", MolangValue.number(11.0));
+        registerConstantVar("ctrl.hold_on_last_frame", MolangValue.number(12.0));
 
-        CarryOnCompat.registerBindings(ctrlSink);
-        TacCompat.registerControllerFunctions(ctrlSink);
-        SWEMCompat.registerControllerFunctions(ctrlSink);
-        ParcoolCompat.registerBindings(ctrlSink);
-        SlashBladeCompat.registerControllerFunctions(ctrlSink);
-        SBackpackCompat.registerControllerFunctions(ctrlSink);
-        CreateCompat.registerCreateFunctions(ctrlSink);
-        BetterCombatCompat.registerBindings(ctrlSink);
-        ImmersiveMelodiesCompat.registerBindings(ctrlSink);
-        SpellbooksCompat.registerBindings(ctrlSink);
+        CarryOnCompat.registerBindings(compatSink("ctrl.", CarryOnCompat.isLoaded()));
+        TacCompat.registerControllerFunctions(compatSink("ctrl.", TacCompat.isLoaded()));
+        SWEMCompat.registerControllerFunctions(compatSink("ctrl.", SWEMCompat.isLoaded()));
+        ParcoolCompat.registerBindings(compatSink("ctrl.", ParcoolCompat.isLoaded()));
+        SlashBladeCompat.registerControllerFunctions(compatSink("ctrl.", SlashBladeCompat.isLoaded()));
+        SBackpackCompat.registerControllerFunctions(compatSink("ctrl.", SBackpackCompat.isLoaded()));
+        CreateCompat.registerCreateFunctions(compatSink("ctrl.", CreateCompat.isLoaded()));
+        BetterCombatCompat.registerBindings(compatSink("ctrl.", BetterCombatCompat.isLoaded()));
+        ImmersiveMelodiesCompat.registerBindings(compatSink("ctrl.", ImmersiveMelodiesCompat.isLoaded()));
+        SpellbooksCompat.registerBindings(compatSink("ctrl.", SpellbooksCompat.isLoaded()));
 
         TouhouLittleMaidClientCompat.registerMaidAnimStates(tlmSink);
         CuriosCompat.registerCuriosItems(ysmSink);
@@ -344,15 +377,40 @@ public final class HostMolangBindings {
         HostEntityFrameState<?> tracker = event.getAnimatable().getPositionTracker();
         HostEntityModelData modelData = event.getModelData();
 
-        Map<String, Double> queries = new LinkedHashMap<>(64);
-        Map<String, MolangValue> values = new LinkedHashMap<>(128);
+        Map<String, Double> queries = new java.util.HashMap<>(64);
+        Map<String, MolangValue> values = new java.util.HashMap<>(256);
 
         boolean preview = CameraUtil.isThirdPersonModel(event.getAnimatable());
         Vec3 pos = entity.getPosition(partial);
-        Vec3 vel = entity.getDeltaMovement();
         float groundSpeed = tracker.getGroundSpeed(entity, event);
         float verticalSpeed = tracker.getVerticalSpeed(entity);
         long dayTime = entity.level().getDayTime();
+
+        HostEntityFrameState.MolangTickCache tickCache = tracker.molangTickCache;
+        BlockPos blockPos = entity.blockPosition();
+        int entityTick = entity.tickCount;
+        Object entityLevel = entity.level();
+        if (tickCache.worldTick != entityTick
+                || tickCache.worldLevel != entityLevel
+                || tickCache.blockX != blockPos.getX()
+                || tickCache.blockY != blockPos.getY()
+                || tickCache.blockZ != blockPos.getZ()) {
+            tickCache.worldTick = entityTick;
+            tickCache.worldLevel = entityLevel;
+            tickCache.blockX = blockPos.getX();
+            tickCache.blockY = blockPos.getY();
+            tickCache.blockZ = blockPos.getZ();
+            tickCache.rainingAt = entity.level().isRainingAt(blockPos);
+            tickCache.blockLight = entity.level().getBrightness(LightLayer.BLOCK, blockPos);
+            tickCache.skyLight = entity.level().getBrightness(LightLayer.SKY, blockPos);
+            tickCache.openAir = isOpenAir(entity);
+            tickCache.ladderFacing = living != null ? getLadderFacing(living) : 0;
+        }
+        Object dimKey = entity.level().dimension();
+        if (tickCache.cachedDimension != dimKey || tickCache.dimensionNameVal == null) {
+            tickCache.cachedDimension = dimKey;
+            tickCache.dimensionNameVal = MolangValue.text(entity.level().dimension().location().toString());
+        }
 
         queries.put("actor_count", (double) (client.level != null ? client.level.getEntityCount() : 1));
         queries.put("life_time", (double) (event.getAnimatable().getSeekTime() / 20.0));
@@ -376,7 +434,7 @@ public final class HostMolangBindings {
         int cameraType = CameraUtil.getCameraType(event.getAnimatable());
         queries.put("is_first_person", cameraType == CameraType.FIRST_PERSON.ordinal() ? 1.0 : 0.0);
         queries.put("is_in_water", entity.isInWater() ? 1.0 : 0.0);
-        queries.put("is_in_water_or_rain", (entity.isInWater() || entity.level().isRainingAt(entity.blockPosition())) ? 1.0 : 0.0);
+        queries.put("is_in_water_or_rain", (entity.isInWater() || tickCache.rainingAt) ? 1.0 : 0.0);
         queries.put("is_on_fire", entity.isOnFire() ? 1.0 : 0.0);
         queries.put("is_on_ground", entity.onGround() ? 1.0 : 0.0);
         queries.put("is_riding", entity.isPassenger() ? 1.0 : 0.0);
@@ -385,6 +443,13 @@ public final class HostMolangBindings {
         queries.put("is_sprinting", entity.isSprinting() ? 1.0 : 0.0);
         queries.put("is_swimming", entity.isSwimming() ? 1.0 : 0.0);
 
+        boolean livingSwinging = false;
+        float livingSwingTime = 0.0f;
+        float livingAttackTime = 0.0f;
+        boolean hasHelmet = false;
+        boolean hasChest = false;
+        boolean hasLegs = false;
+        boolean hasBoots = false;
         if (living != null) {
             queries.put("body_x_rotation", RenderContext.isOldHud() ? 0.0 : (double) Mth.lerp(event.getFrameTime(), living.xRotO, living.getXRot()));
             queries.put("body_y_rotation", RenderContext.isOldHud() ? 0.0 : (double) Mth.wrapDegrees(Mth.lerp(partial, living.yBodyRotO, living.yBodyRot)));
@@ -412,14 +477,17 @@ public final class HostMolangBindings {
             queries.put("item_in_use_duration", inUseSeconds);
             queries.put("item_max_use_duration", maxUseSeconds);
             queries.put("item_remaining_use_duration", remainingUseSeconds);
-            boolean swinging = isSwinging(event, living);
-            queries.put("is_swinging", swinging ? 1.0 : 0.0);
-            queries.put("swing_time", swinging ? getSwingTime(event, living) / 20.0 : 0.0);
-            queries.put("attack_time", (double) getAttackTime(event, living));
-            int armorCount = 0;
-            for (EquipmentSlot slot : ARMOR_SLOTS) {
-                if (!CosmeticArmorHelper.getArmorItem(living, slot).isEmpty()) armorCount++;
-            }
+            livingSwinging = isSwinging(event, living);
+            livingSwingTime = getSwingTime(event, living);
+            livingAttackTime = getAttackTime(event, living);
+            queries.put("is_swinging", livingSwinging ? 1.0 : 0.0);
+            queries.put("swing_time", livingSwinging ? livingSwingTime / 20.0 : 0.0);
+            queries.put("attack_time", (double) livingAttackTime);
+            hasHelmet = !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.HEAD).isEmpty();
+            hasChest = !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.CHEST).isEmpty();
+            hasLegs = !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.LEGS).isEmpty();
+            hasBoots = !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.FEET).isEmpty();
+            int armorCount = (hasHelmet ? 1 : 0) + (hasChest ? 1 : 0) + (hasLegs ? 1 : 0) + (hasBoots ? 1 : 0);
             queries.put("equipment_count", (double) armorCount);
         }
 
@@ -467,21 +535,21 @@ public final class HostMolangBindings {
         values.put("ysm.sleep_rotation", MolangValue.number(0.0));
         values.put("ysm.modified_move_speed", MolangValue.number(moveSpeedFactor * 20.0));
         values.put("ysm.weather", MolangValue.number(entity.level().isThundering() ? 2 : entity.level().isRaining() ? 1 : 0));
-        values.put("ysm.dimension_name", MolangValue.text(entity.level().dimension().location().toString()));
+        values.put("ysm.dimension_name", tickCache.dimensionNameVal);
         values.put("ysm.fps", MolangValue.number(client.getFps()));
         values.put("ysm.time_delta", MolangValue.number(tracker.getTimeDeltaSeconds()));
         values.put("ysm.ground_speed2", MolangValue.number(groundSpeed));
         values.put("ysm.input_vertical", MolangValue.number(getYawInterpolation(entity, resolvedDelta, event.getFrameTime())));
         values.put("ysm.input_horizontal", MolangValue.number(getPitchInterpolation(entity, resolvedDelta, event.getFrameTime())));
         values.put("ysm.person_view", MolangValue.number(cameraType));
-        values.put("ysm.rendering_in_paperdoll", MolangValue.bool(RenderContext.isGuiPreview()));
-        values.put("ysm.rendering_in_inventory", MolangValue.bool(preview));
-        values.put("ysm.block_light", MolangValue.number(entity.level().getBrightness(LightLayer.BLOCK, entity.blockPosition())));
-        values.put("ysm.sky_light", MolangValue.number(entity.level().getBrightness(LightLayer.SKY, entity.blockPosition())));
-        values.put("ysm.is_passenger", MolangValue.bool(entity.isPassenger()));
-        values.put("ysm.is_sleep", MolangValue.bool(entity.getPose() == Pose.SLEEPING));
-        values.put("ysm.is_sneak", MolangValue.bool(entity.onGround() && entity.getPose() == Pose.CROUCHING));
-        values.put("ysm.is_open_air", MolangValue.bool(isOpenAir(entity)));
+        values.put("ysm.rendering_in_paperdoll", RenderContext.isGuiPreview() ? VAL_TRUE : VAL_FALSE);
+        values.put("ysm.rendering_in_inventory", preview ? VAL_TRUE : VAL_FALSE);
+        values.put("ysm.block_light", MolangValue.number(tickCache.blockLight));
+        values.put("ysm.sky_light", MolangValue.number(tickCache.skyLight));
+        values.put("ysm.is_passenger", entity.isPassenger() ? VAL_TRUE : VAL_FALSE);
+        values.put("ysm.is_sleep", entity.getPose() == Pose.SLEEPING ? VAL_TRUE : VAL_FALSE);
+        values.put("ysm.is_sneak", (entity.onGround() && entity.getPose() == Pose.CROUCHING) ? VAL_TRUE : VAL_FALSE);
+        values.put("ysm.is_open_air", tickCache.openAir ? VAL_TRUE : VAL_FALSE);
         values.put("ysm.eye_in_water", MolangValue.bool(entity.isUnderWater()));
         values.put("ysm.frozen_ticks", MolangValue.number(entity.getTicksFrozen()));
         values.put("ysm.air_supply", MolangValue.number(entity.getAirSupply()));
@@ -502,26 +570,32 @@ public final class HostMolangBindings {
         values.put("ysm.boat_chest_passenger_offset", MolangValue.number(-bodyOffsetZ));
 
         if (living != null) {
-            values.put("ysm.has_helmet", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.HEAD).isEmpty()));
-            values.put("ysm.has_chest_plate", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.CHEST).isEmpty()));
-            values.put("ysm.has_leggings", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.LEGS).isEmpty()));
-            values.put("ysm.has_boots", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.FEET).isEmpty()));
-            values.put("ysm.has_mainhand", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.MAINHAND).isEmpty()));
-            values.put("ysm.has_offhand", MolangValue.bool(!CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.OFFHAND).isEmpty()));
-            values.put("ysm.has_elytra", MolangValue.bool(!CosmeticArmorHelper.getElytraItem(living).isEmpty()));
-            values.put("ysm.is_riptide", MolangValue.bool(living.isAutoSpinAttack()));
+            values.put("ysm.has_helmet", hasHelmet ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_chest_plate", hasChest ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_leggings", hasLegs ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_boots", hasBoots ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_mainhand", !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.MAINHAND).isEmpty() ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_offhand", !CosmeticArmorHelper.getArmorItem(living, EquipmentSlot.OFFHAND).isEmpty() ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_elytra", !CosmeticArmorHelper.getElytraItem(living).isEmpty() ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.is_riptide", living.isAutoSpinAttack() ? VAL_TRUE : VAL_FALSE);
             values.put("ysm.armor_value", MolangValue.number(living.getArmorValue()));
             values.put("ysm.hurt_time", MolangValue.number(living.hurtTime));
             float blinkPhase = (event.currentTick + (Math.abs(living.getUUID().getLeastSignificantBits()) % 10)) % 90.0f;
-            values.put("ysm.is_close_eyes", MolangValue.bool(living.isSleeping() || (blinkPhase > 85.0f && blinkPhase < 90.0f)));
-            values.put("ysm.on_ladder", MolangValue.bool(living.onClimbable()));
-            values.put("ysm.ladder_facing", MolangValue.number(getLadderFacing(living)));
+            values.put("ysm.is_close_eyes", (living.isSleeping() || (blinkPhase > 85.0f && blinkPhase < 90.0f)) ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.on_ladder", living.onClimbable() ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.ladder_facing", MolangValue.number(tickCache.ladderFacing));
             values.put("ysm.arrow_count", MolangValue.number(living.getArrowCount()));
             values.put("ysm.stinger_count", MolangValue.number(living.getStingerCount()));
-            String entityTypeName = getEntityTypeName(living);
-            values.put("ysm.entity_type", MolangValue.text(entityTypeName));
-            values.put("ysm.is_player", MolangValue.bool("player".equals(entityTypeName)));
-            values.put("ysm.is_maid", MolangValue.bool("maid".equals(entityTypeName)));
+            if (tickCache.entityTypeVal == null) {
+                String entityTypeName = getEntityTypeName(living);
+                tickCache.entityTypeName = entityTypeName;
+                tickCache.entityTypeVal = MolangValue.text(entityTypeName);
+                tickCache.isPlayerType = "player".equals(entityTypeName);
+                tickCache.isMaidType = "maid".equals(entityTypeName);
+            }
+            values.put("ysm.entity_type", tickCache.entityTypeVal);
+            values.put("ysm.is_player", tickCache.isPlayerType ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.is_maid", tickCache.isMaidType ? VAL_TRUE : VAL_FALSE);
 
             boolean isRemotePlayer = (event.getAnimatable() instanceof PlayerCapability cap) && !cap.isLocalPlayerModel();
             values.put("ysm.food_level", MolangValue.number(isRemotePlayer
@@ -588,36 +662,51 @@ public final class HostMolangBindings {
             values.put("ysm.mace_attack_ticks", MolangValue.number(mace.attackTicks()));
             values.put("ysm.mace_smash_progress", MolangValue.number(mace.smashProgress()));
 
-            values.put("ysm.is_fishing", MolangValue.bool(player != null ? player.fishing != null : TouhouLittleMaidCompat.isMaidSitting(living)));
-            values.put("ysm.swinging", MolangValue.bool(isSwinging(event, living)));
-            values.put("ysm.swing_time", MolangValue.number(getSwingTime(event, living)));
-            values.put("ysm.swinging_arm", MolangValue.number(getSwingingHand(event, living) == InteractionHand.MAIN_HAND ? 0 : 1));
-            values.put("ysm.attack_time", MolangValue.number(getAttackTime(event, living)));
+            values.put("ysm.is_fishing", (player != null ? player.fishing != null : TouhouLittleMaidCompat.isMaidSitting(living)) ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.swinging", livingSwinging ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.swing_time", MolangValue.number(livingSwingTime));
+            values.put("ysm.swinging_arm", getSwingingHand(event, living) == InteractionHand.MAIN_HAND ? VAL_ZERO : VAL_ONE);
+            values.put("ysm.attack_time", MolangValue.number(livingAttackTime));
             values.put("ysm.elytra_rot_x", MolangValue.number(living instanceof AbstractClientPlayer cp ? Math.toDegrees(cp.elytraRotX) : 0.0));
             values.put("ysm.elytra_rot_y", MolangValue.number(living instanceof AbstractClientPlayer cp ? Math.toDegrees(cp.elytraRotY) : 0.0));
             values.put("ysm.elytra_rot_z", MolangValue.number(living instanceof AbstractClientPlayer cp ? Math.toDegrees(cp.elytraRotZ) : 0.0));
         }
 
         if (player != null) {
-            values.put("ysm.item_is_charged", MolangValue.bool(player.getOffhandItem().getItem() instanceof CrossbowItem && CrossbowItem.isCharged(player.getOffhandItem())));
-            values.put("ysm.has_left_shoulder_parrot", MolangValue.bool(!player.getShoulderEntityLeft().isEmpty()));
-            values.put("ysm.has_right_shoulder_parrot", MolangValue.bool(!player.getShoulderEntityRight().isEmpty()));
+            values.put("ysm.item_is_charged", (player.getOffhandItem().getItem() instanceof CrossbowItem && CrossbowItem.isCharged(player.getOffhandItem())) ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_left_shoulder_parrot", !player.getShoulderEntityLeft().isEmpty() ? VAL_TRUE : VAL_FALSE);
+            values.put("ysm.has_right_shoulder_parrot", !player.getShoulderEntityRight().isEmpty() ? VAL_TRUE : VAL_FALSE);
             values.put("ysm.left_shoulder_parrot_variant", MolangValue.text(parrotVariant(player.getShoulderEntityLeft())));
             values.put("ysm.right_shoulder_parrot_variant", MolangValue.text(parrotVariant(player.getShoulderEntityRight())));
-            values.put("ysm.attack_damage", MolangValue.number(player.getAttributeValue(Attributes.ATTACK_DAMAGE)));
-            values.put("ysm.attack_speed", MolangValue.number(player.getAttributeValue(Attributes.ATTACK_SPEED)));
-            values.put("ysm.attack_knockback", MolangValue.number(player.getAttributeValue(Attributes.ATTACK_KNOCKBACK)));
-            values.put("ysm.movement_speed", MolangValue.number(player.getAttributeValue(Attributes.MOVEMENT_SPEED)));
-            values.put("ysm.knockback_resistance", MolangValue.number(player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE)));
-            values.put("ysm.luck", MolangValue.number(player.getAttributeValue(Attributes.LUCK)));
-            values.put("ysm.block_reach", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.blockReach(), 4.5D)));
-            values.put("ysm.entity_reach", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.entityReach(), 3.0D)));
-            values.put("ysm.swim_speed", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.swimSpeed(), 1.0D)));
-            values.put("ysm.entity_gravity", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.entityGravity(), 0.08D)));
-            values.put("ysm.step_height_addition", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.stepHeightAddition(), 0.0D)));
-            values.put("ysm.nametag_distance", MolangValue.number(ForgeAttributes.getValue(player, ForgeAttributes.nametagDistance(), 64.0D)));
+            if (tickCache.attrTick != entityTick) {
+                tickCache.attrTick = entityTick;
+                tickCache.attackDamage = player.getAttributeValue(Attributes.ATTACK_DAMAGE);
+                tickCache.attackSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
+                tickCache.attackKnockback = player.getAttributeValue(Attributes.ATTACK_KNOCKBACK);
+                tickCache.movementSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+                tickCache.knockbackResistance = player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
+                tickCache.luck = player.getAttributeValue(Attributes.LUCK);
+                tickCache.blockReach = ForgeAttributes.getValue(player, ForgeAttributes.blockReach(), 4.5D);
+                tickCache.entityReach = ForgeAttributes.getValue(player, ForgeAttributes.entityReach(), 3.0D);
+                tickCache.swimSpeed = ForgeAttributes.getValue(player, ForgeAttributes.swimSpeed(), 1.0D);
+                tickCache.entityGravity = ForgeAttributes.getValue(player, ForgeAttributes.entityGravity(), 0.08D);
+                tickCache.stepHeightAddition = ForgeAttributes.getValue(player, ForgeAttributes.stepHeightAddition(), 0.0D);
+                tickCache.nametagDistance = ForgeAttributes.getValue(player, ForgeAttributes.nametagDistance(), 64.0D);
+            }
+            values.put("ysm.attack_damage", MolangValue.number(tickCache.attackDamage));
+            values.put("ysm.attack_speed", MolangValue.number(tickCache.attackSpeed));
+            values.put("ysm.attack_knockback", MolangValue.number(tickCache.attackKnockback));
+            values.put("ysm.movement_speed", MolangValue.number(tickCache.movementSpeed));
+            values.put("ysm.knockback_resistance", MolangValue.number(tickCache.knockbackResistance));
+            values.put("ysm.luck", MolangValue.number(tickCache.luck));
+            values.put("ysm.block_reach", MolangValue.number(tickCache.blockReach));
+            values.put("ysm.entity_reach", MolangValue.number(tickCache.entityReach));
+            values.put("ysm.swim_speed", MolangValue.number(tickCache.swimSpeed));
+            values.put("ysm.entity_gravity", MolangValue.number(tickCache.entityGravity));
+            values.put("ysm.step_height_addition", MolangValue.number(tickCache.stepHeightAddition));
+            values.put("ysm.nametag_distance", MolangValue.number(tickCache.nametagDistance));
             boolean shieldCooldown = event.getAnimatable() instanceof PlayerCapability cap && cap.getPositionTracker().isShieldBlocking();
-            values.put("ysm.in_shield_block_cooldown", MolangValue.bool(shieldCooldown));
+            values.put("ysm.in_shield_block_cooldown", shieldCooldown ? VAL_TRUE : VAL_FALSE);
         }
 
         if (event.getAnimatable() instanceof CustomPlayerEntity customPlayer) {
@@ -627,12 +716,17 @@ public final class HostMolangBindings {
             }
             boolean playingExtra = customPlayer.isModelSwitching()
                     && customPlayer.getAnimationState(HostControllerSlot.PLAYER_CAP_CONTROLLER) != HostPlayState.State.IDLE;
-            values.put("ctrl.playing_extra_animation", MolangValue.bool(playingExtra));
+            values.put("ctrl.playing_extra_animation", playingExtra ? VAL_TRUE : VAL_FALSE);
         }
-        values.put("ysm.first_person_mod_hide", MolangValue.bool(cameraType == CameraType.FIRST_PERSON.ordinal()));
+        values.put("ysm.first_person_mod_hide", cameraType == CameraType.FIRST_PERSON.ordinal() ? VAL_TRUE : VAL_FALSE);
         if (entity == client.player) {
-            values.put("ysm.hit_target_id", MolangValue.text(getHitTargetId(client)));
-            values.put("ysm.hit_target_type", MolangValue.text(""));
+            if (tickCache.hitTick != entityTick || tickCache.hitTargetIdVal == null) {
+                tickCache.hitTick = entityTick;
+                String hitId = getHitTargetId(client);
+                tickCache.hitTargetIdVal = hitId.isEmpty() ? VAL_EMPTY_TEXT : MolangValue.text(hitId);
+            }
+            values.put("ysm.hit_target_id", tickCache.hitTargetIdVal);
+            values.put("ysm.hit_target_type", VAL_EMPTY_TEXT);
         }
         if (entity instanceof ThrowableItemProjectile tip && tip instanceof ThrowableItemProjectileAccessor accessor) {
             ResourceLocation key = BuiltInRegistries.ITEM.getKey(accessor.invokeGetDefaultItem());
@@ -660,11 +754,14 @@ public final class HostMolangBindings {
         // ctrl.* state predicates from authoritative ControllerActionResolver
         String currentCtrlState = ControllerActionResolver.resolve(event);
         for (String[] entry : CTRL_STATE_ENTRIES) {
-            values.put(entry[1], MolangValue.bool(entry[0].equals(currentCtrlState)));
+            values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
 
-        // External compat vars (ParCool, TaCZ, BetterCombat, CarryOn, SlashBlade, SWEM, Create, IM, ISS, TLM, Curios, SBackpack)
-        for (Map.Entry<String, HostMolangSink.VarSampler> entry : EXTRA_VARS.entrySet()) {
+        // External compat vars: bulk-copy static constants from unloaded mods, only sample dynamic vars
+        if (!STATIC_EXTRA_VALUES.isEmpty()) {
+            values.putAll(STATIC_EXTRA_VALUES);
+        }
+        for (Map.Entry<String, HostMolangSink.VarSampler> entry : DYNAMIC_EXTRA_VARS.entrySet()) {
             try {
                 MolangValue v = entry.getValue().sample(event);
                 if (v != null && v != MolangValue.missing()) {

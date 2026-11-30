@@ -12,7 +12,7 @@ import com.micaftic.morpher.core.api.entity.EntityDataBridge;
 
 public class CustomVehicleRenderer {
     public static boolean renderVehicle(Entity entity, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
-        return VehicleCapability.get(entity).map(cap -> {
+        return VehicleCapability.getIfPresent(entity).map(cap -> {
             if (cap.isModelInitialized() && cap.isModelReady()) {
                 RendererManager.getVehicleRenderer().renderEntity(cap, getBodyRotation(entity, entityYaw, partialTick), partialTick, poseStack, bufferSource, packedLight);
                 return false;

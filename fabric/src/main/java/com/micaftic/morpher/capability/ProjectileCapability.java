@@ -23,6 +23,14 @@ public class ProjectileCapability extends SpmProjectileEntity {
         return com.micaftic.morpher.capability.fabric.ProjectileCapabilityImpl.get(projectile);
     }
 
+    public static Optional<ProjectileCapability> getIfPresent(Entity entity) {
+        return com.micaftic.morpher.capability.fabric.ProjectileCapabilityImpl.getIfPresent(entity);
+    }
+
+    public static Optional<ProjectileCapability> getIfPresent(Projectile projectile) {
+        return com.micaftic.morpher.capability.fabric.ProjectileCapabilityImpl.getIfPresent(projectile);
+    }
+
     @Nullable
     private RoamingStruct floatProperties;
 

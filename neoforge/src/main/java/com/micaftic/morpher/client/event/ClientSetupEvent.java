@@ -31,6 +31,9 @@ public final class ClientSetupEvent {
             public boolean firePre(net.minecraft.world.entity.LivingEntity entity, LivingEntityRenderer<?, ?> renderer,
                                    float partialTick, com.mojang.blaze3d.vertex.PoseStack poseStack,
                                    net.minecraft.client.renderer.MultiBufferSource bufferSource, int packedLight) {
+                if (com.micaftic.morpher.client.render.RenderContext.isAnyPreview()) {
+                    return false;
+                }
                 RenderLivingEvent.Pre pre = new RenderLivingEvent.Pre(entity, (LivingEntityRenderer) renderer,
                         partialTick, poseStack, bufferSource, packedLight);
                 NeoForge.EVENT_BUS.post(pre);
@@ -42,6 +45,9 @@ public final class ClientSetupEvent {
             public void firePost(net.minecraft.world.entity.LivingEntity entity, LivingEntityRenderer<?, ?> renderer,
                                  float partialTick, com.mojang.blaze3d.vertex.PoseStack poseStack,
                                  net.minecraft.client.renderer.MultiBufferSource bufferSource, int packedLight) {
+                if (com.micaftic.morpher.client.render.RenderContext.isAnyPreview()) {
+                    return;
+                }
                 NeoForge.EVENT_BUS.post(new RenderLivingEvent.Post(entity, (LivingEntityRenderer) renderer,
                         partialTick, poseStack, bufferSource, packedLight));
             }

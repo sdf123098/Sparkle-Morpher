@@ -22,6 +22,9 @@ public final class LocalModelSelectionStore {
 
     private static final String MODEL_ID = "model_id";
     private static final String TEXTURE_ID = "texture_id";
+    private static volatile boolean cacheLoaded;
+    @Nullable
+    private static volatile Pair<String, String> cachedSelection;
 
     private LocalModelSelectionStore() {}
 
@@ -32,6 +35,13 @@ public final class LocalModelSelectionStore {
     public static void save(@Nullable String modelId, @Nullable String textureId) {
         try {
             save(file(), modelId, textureId);
+            if (modelId == null || modelId.equals("default") || modelId.isBlank()) {
+                cachedSelection = null;
+            } else {
+                String savedTexture = textureId == null || textureId.isBlank() ? "default" : textureId;
+                cachedSelection = Pair.of(modelId, savedTexture);
+            }
+            cacheLoaded = true;
         } catch (IOException e) {
             YesSteveModel.LOGGER.warn("[SM] Failed to save local model selection; existing data was preserved: {}", e.getMessage());
         }
@@ -57,10 +67,18 @@ public final class LocalModelSelectionStore {
      */
     @Nullable
     public static Pair<String, String> load() {
+        if (cacheLoaded) {
+            return cachedSelection;
+        }
         try {
-            return load(file());
+            Pair<String, String> loaded = load(file());
+            cachedSelection = loaded;
+            cacheLoaded = true;
+            return loaded;
         } catch (IOException e) {
             YesSteveModel.LOGGER.warn("[SM] Failed to load local model selection; original file retained: {}", e.getMessage());
+            cachedSelection = null;
+            cacheLoaded = true;
             return null;
         }
     }
@@ -83,6 +101,8 @@ public final class LocalModelSelectionStore {
      * 清除存储的模型选择。
      */
     public static void clear() {
+        cachedSelection = null;
+        cacheLoaded = true;
         try {
             Files.deleteIfExists(file());
         } catch (IOException e) {

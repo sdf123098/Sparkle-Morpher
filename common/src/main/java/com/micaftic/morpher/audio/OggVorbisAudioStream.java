@@ -96,8 +96,6 @@ public class OggVorbisAudioStream implements IAudioStreamSupport {
             ShortBuffer readView = shortBuffer.duplicate();
             readView.limit(samplesRead * channels);
 
-            ByteBuffer byteBuf = BufferUtils.createByteBuffer(samplesRead * channels * 2).order(ByteOrder.LITTLE_ENDIAN);
-
             if (channels == 2) {
                 ByteBuffer monoBuf = BufferUtils.createByteBuffer(samplesRead * 2).order(ByteOrder.LITTLE_ENDIAN);
                 for (int i = 0; i < samplesRead; i++) {
@@ -111,6 +109,7 @@ public class OggVorbisAudioStream implements IAudioStreamSupport {
                 }
                 return monoBuf;
             } else {
+                ByteBuffer byteBuf = BufferUtils.createByteBuffer(samplesRead * 2).order(ByteOrder.LITTLE_ENDIAN);
                 for (int i = 0; i < samplesRead; i++) {
                     byteBuf.putShort(readView.get());
                 }

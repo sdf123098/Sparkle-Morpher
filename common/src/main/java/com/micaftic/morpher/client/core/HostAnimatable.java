@@ -225,7 +225,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     public int getRefreshRate() {
-        if (!ConfigPolicies.render().animationDistanceLod()) {
+        if (!ConfigPolicies.isAnimationDistanceLod()) {
             return ClientTickEvent.getRefreshRate();
         }
         var player = Minecraft.getInstance().player;
@@ -233,9 +233,9 @@ public abstract class HostAnimatable<TEntity extends Entity> {
             Vec3 pos = player.position();
             if (pos.x != 0.0 || pos.y != 0.0 || pos.z != 0.0) {
                 if (!this.isFirstFrameAfterReset) {
-                    float dist = player.distanceTo(this.entity);
-                    if (dist > 64.0f) return 15;
-                    if (dist > 32.0f) return 30;
+                    double distSq = player.distanceToSqr(this.entity);
+                    if (distSq > 4096.0) return 15;
+                    if (distSq > 1024.0) return 30;
                 }
                 return ClientTickEvent.getRefreshRate();
             }

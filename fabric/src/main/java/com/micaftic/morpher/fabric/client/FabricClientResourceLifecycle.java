@@ -15,6 +15,7 @@ public final class FabricClientResourceLifecycle {
             PlayerCapabilityClientStore.clear(reason);
             ProjectileCapabilityClientStore.clear(reason);
             VehicleCapabilityClientStore.clear(reason);
+            com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
         });
     }
 }

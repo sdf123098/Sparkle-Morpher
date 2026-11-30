@@ -46,6 +46,10 @@ public final class MaidCapability extends LivingAnimatable<LivingEntity> impleme
                 current == null || current.getEntity() != living ? new MaidCapability(living) : current));
     }
 
+    public static void clear() {
+        CACHE.clear();
+    }
+
     /** Cloud bindings have priority over the optional legacy maid synchronization. */
     public void syncOfficialYsmState() {
     }

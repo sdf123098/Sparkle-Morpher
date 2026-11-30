@@ -46,6 +46,7 @@ public class ModelRendererBridge {
     private static final ThreadLocal<int[]> PREVIEW_BACKEND_COUNTS = ThreadLocal.withInitial(() -> new int[2]);
     private static final AtomicBoolean SIMD_PREVIEW_FALLBACK_LOGGED = new AtomicBoolean(false);
     private static final AtomicBoolean NATIVE_CACHE_FAIL_LOGGED = new AtomicBoolean(false);
+    private static final AtomicBoolean GPU_UNAVAILABLE_LOGGED = new AtomicBoolean(false);
 
     public static void beginPreviewFrame() {
         int[] counts = PREVIEW_BACKEND_COUNTS.get();
@@ -139,11 +140,16 @@ public class ModelRendererBridge {
                 isPreview, OptiFineDetector.isOptifinePresent(), boneRenderPass);
         if (useGpuRenderer) {
             if (!GpuCapability.isAvailable()) {
-                ChatLogger.INSTANCE.logFormatted("Disabled GPU renderer for: " + GpuCapability.getReason());
-                GeneralConfig.USE_GPU_RENDERER.set(false);
-                return;
-            }
-            if (RenderBackends.gpu().tryRender(request)) {
+                if (GPU_UNAVAILABLE_LOGGED.compareAndSet(false, true)) {
+                    ChatLogger.INSTANCE.logFormatted("Disabled GPU renderer for: " + GpuCapability.getReason());
+                }
+                try {
+                    if (GeneralConfig.USE_GPU_RENDERER != null) {
+                        GeneralConfig.USE_GPU_RENDERER.set(false);
+                    }
+                } catch (Exception ignored) {
+                }
+            } else if (RenderBackends.gpu().tryRender(request)) {
                 return;
             }
         }
@@ -177,7 +183,7 @@ public class ModelRendererBridge {
         if (mesh.bakedBones == null || mesh.bakedBones.isEmpty()) return;
         int boneCount = mesh.bakedBones.size();
         RenderScratch scratch = FALLBACK_SCRATCH.get();
-        boolean javaVectorRequested = ConfigPolicies.graphics().experimentalJavaVectorRenderer();
+        boolean javaVectorRequested = ConfigPolicies.isExperimentalJavaVectorRenderer();
         VectorApiCapability.warnIfRequested(javaVectorRequested);
         boolean useJavaVector = javaVectorRequested && VectorApiCapability.isAvailable();
 

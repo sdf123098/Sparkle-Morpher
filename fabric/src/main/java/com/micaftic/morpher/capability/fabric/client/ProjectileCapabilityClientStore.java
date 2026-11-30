@@ -34,6 +34,14 @@ public final class ProjectileCapabilityClientStore {
                 existing != null && existing.entity == projectile ? existing : new ProjectileCapability(projectile)));
     }
 
+    public static Optional<ProjectileCapability> getIfPresent(Projectile projectile) {
+        if (STORE.isEmpty() || projectile == null) {
+            return Optional.empty();
+        }
+        ProjectileCapability existing = STORE.get(projectile.getUUID());
+        return existing != null && existing.entity == projectile ? Optional.of(existing) : Optional.empty();
+    }
+
     public static void clear() {
         clear("manual");
     }
