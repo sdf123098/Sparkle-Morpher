@@ -81,15 +81,17 @@ public class ModelRendererBridge {
         // VertexConsumer-backed SIMD/Java path while a pack is active.
         boolean allowDirectGpu = allowDirectGpuRenderer && !shaderPackInUse;
         RenderBackendDecision backend = RenderBackendDecision.choose(model, allowDirectGpu, translucentTexture, disableGlow, textureLocation, nativePolicy);
-        GpuDebugLog.verbose("entry texture={} allowGpu={} backend={} reason={} translucent={} disableGlow={} shaderPack={} preview={} firstPerson={} submitContext={} worldRender={} compat={} gpuCfg={} nativeSimdPolicy={} validationMode={} nativeLoaded={} nativeReason={} negFaces={} optStats={} consvOnly={}",
-                textureLocation, allowDirectGpu, backend.backend, backend.reason, translucentTexture, disableGlow, shaderPackInUse,
-                ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer(), ModelPreviewRenderer.isFirstPerson(), SubmitRenderContext.get() != null, ModelPreviewRenderer.isWorldRender(),
-                ConfigPolicies.render().useCompatibilityRenderer(), ConfigPolicies.render().useGpuRenderer(), nativePolicy,
-                ConfigPolicies.graphics().nativeSimdValidationMode(),
-                AccelerationCapability.isLoaded(), AccelerationCapability.getReason(),
-                model.optimizationStats == null ? -1 : model.optimizationStats.negativeSizedFaces,
-                model.optimizationStats != null,
-                model.conservativeRenderOnly);
+        if (GpuDebugLog.verbose()) {
+            GpuDebugLog.verbose("entry texture={} allowGpu={} backend={} reason={} translucent={} disableGlow={} shaderPack={} preview={} firstPerson={} submitContext={} worldRender={} compat={} gpuCfg={} nativeSimdPolicy={} validationMode={} nativeLoaded={} nativeReason={} negFaces={} optStats={} consvOnly={}",
+                    textureLocation, allowDirectGpu, backend.backend, backend.reason, translucentTexture, disableGlow, shaderPackInUse,
+                    ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer(), ModelPreviewRenderer.isFirstPerson(), SubmitRenderContext.get() != null, ModelPreviewRenderer.isWorldRender(),
+                    ConfigPolicies.render().useCompatibilityRenderer(), ConfigPolicies.render().useGpuRenderer(), nativePolicy,
+                    ConfigPolicies.graphics().nativeSimdValidationMode(),
+                    AccelerationCapability.isLoaded(), AccelerationCapability.getReason(),
+                    model.optimizationStats == null ? -1 : model.optimizationStats.negativeSizedFaces,
+                    model.optimizationStats != null,
+                    model.conservativeRenderOnly);
+        }
         // R10.1：后端通过 RenderBackend 接口隔离（决策 RenderBackendDecision + 实现 RenderBackends）
         RenderBackend.RenderRequest request = new RenderBackend.RenderRequest(
                 buffer, pose, projectionModelViewMatrix, model, boneParams, stateBuffer,
@@ -191,7 +193,7 @@ public class ModelRendererBridge {
         int boneCount = mesh.bakedBones.size();
 
         RenderScratch scratch = FALLBACK_SCRATCH.get();
-        boolean javaVectorRequested = ConfigPolicies.graphics().experimentalJavaVectorRenderer();
+        boolean javaVectorRequested = ConfigPolicies.isExperimentalJavaVectorRenderer();
         VectorApiCapability.warnIfRequested(javaVectorRequested);
         boolean useJavaVector = javaVectorRequested && VectorApiCapability.isAvailable();
 

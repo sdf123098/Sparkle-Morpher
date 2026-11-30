@@ -20,6 +20,56 @@ public class HostEntityFrameState<T extends Entity> {
     public float timeDelta;
     private Vec3 positionDelta = Vec3.ZERO;
     private final IntOpenHashSet animatedEntities = new IntOpenHashSet();
+    public final MolangTickCache molangTickCache = new MolangTickCache();
+
+    public static final class MolangTickCache {
+        public int worldTick = Integer.MIN_VALUE;
+        public Object worldLevel;
+        public int blockX = Integer.MIN_VALUE;
+        public int blockY = Integer.MIN_VALUE;
+        public int blockZ = Integer.MIN_VALUE;
+        public boolean rainingAt;
+        public int blockLight;
+        public int skyLight;
+        public boolean openAir;
+        public int ladderFacing;
+        public Object cachedDimension;
+        public dev.spm.core.scene.MolangValue dimensionNameVal;
+        public String entityTypeName;
+        public dev.spm.core.scene.MolangValue entityTypeVal;
+        public boolean isPlayerType;
+        public boolean isMaidType;
+        public int attrTick = Integer.MIN_VALUE;
+        public double attackDamage;
+        public double attackSpeed;
+        public double attackKnockback;
+        public double movementSpeed;
+        public double knockbackResistance;
+        public double luck;
+        public double blockReach;
+        public double entityReach;
+        public double swimSpeed;
+        public double entityGravity;
+        public double stepHeightAddition;
+        public double nametagDistance;
+        public int hitTick = Integer.MIN_VALUE;
+        public dev.spm.core.scene.MolangValue hitTargetIdVal;
+
+        public void reset() {
+            this.worldTick = Integer.MIN_VALUE;
+            this.worldLevel = null;
+            this.blockX = Integer.MIN_VALUE;
+            this.blockY = Integer.MIN_VALUE;
+            this.blockZ = Integer.MIN_VALUE;
+            this.cachedDimension = null;
+            this.dimensionNameVal = null;
+            this.entityTypeName = null;
+            this.entityTypeVal = null;
+            this.attrTick = Integer.MIN_VALUE;
+            this.hitTick = Integer.MIN_VALUE;
+            this.hitTargetIdVal = null;
+        }
+    }
 
     public HostEntityFrameState(T entity) {
         this.entity = entity;
@@ -27,6 +77,7 @@ public class HostEntityFrameState<T extends Entity> {
 
     public void reset() {
         this.animatedEntities.clear();
+        this.molangTickCache.reset();
         this.currentTick = 0;
         this.lastPosition = null;
         this.positionDelta = Vec3.ZERO;

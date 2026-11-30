@@ -58,6 +58,7 @@ public final class LocalMaidModelSync {
     }
 
     public static void tick(String worldKey) {
+        if (!TouhouLittleMaidCompat.isLoaded()) return;
         context(worldKey);
         var client = Minecraft.getInstance();
         if (worldKey == null || client.level == null) return;

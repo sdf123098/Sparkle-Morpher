@@ -1,6 +1,8 @@
 package com.micaftic.morpher.mixin.client;
 
 import com.micaftic.morpher.YesSteveModel;
+import com.micaftic.morpher.capability.ProjectileCapability;
+import com.micaftic.morpher.capability.VehicleCapability;
 import com.micaftic.morpher.client.event.ClientResourceLifecycleEvent;
 import com.micaftic.morpher.client.renderer.CustomFishingHookRenderer;
 import com.micaftic.morpher.client.renderer.CustomVehicleRenderer;
@@ -33,9 +35,14 @@ public class EntityRenderDispatcherMixin {
     @Inject(method = "extractEntity", at = @At("RETURN"))
     private <E extends Entity> void ysm$captureEntity(E entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
         EntityRenderState state = cir.getReturnValue();
-        if (state != null) {
-            int packedLight = ((EntityRenderDispatcher) (Object) this).getPackedLightCoords(entity, partialTick);
-            ClientResourceLifecycleEvent.captureEntity(state, entity, partialTick, packedLight);
+        if (state == null || !YesSteveModel.isAvailable()) {
+            return;
+        }
+        boolean candidate = (entity instanceof Projectile && ProjectileCapability.hasAny())
+                || TouhouMaidCompat.isMaidEntity(entity)
+                || (VehicleCapability.hasAny() && (entity.isPassenger() || VehicleCapability.getIfPresent(entity).isPresent()));
+        if (candidate) {
+            ClientResourceLifecycleEvent.captureEntity(state, entity, partialTick, state.lightCoords);
         }
     }
 

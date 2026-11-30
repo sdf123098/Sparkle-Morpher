@@ -34,6 +34,12 @@ public class RoamingStruct {
 
     private boolean dirty = false;
 
+    private int revision = 0;
+
+    public int revision() {
+        return this.revision;
+    }
+
     public RoamingStruct(int modelHashId, Int2FloatOpenHashMap floatVars) {
         this(modelHashId, floatVars, true);
     }
@@ -67,6 +73,7 @@ public class RoamingStruct {
             return;
         }
         this.varNames.add(nameId);
+        this.revision++;
         if (!this.trackChanges || this.varNames.size() > MAX_VARS) {
             return;
         }
@@ -96,6 +103,7 @@ public class RoamingStruct {
             this.floatVars.put(entry.getIntKey(), entry.getFloatValue());
             this.varNames.add(entry.getIntKey());
         }
+        this.revision++;
     }
 
     public boolean hasPendingChanges() {

@@ -15,11 +15,11 @@ public final class GpuDebugLog {
     }
 
     public static boolean enabled() {
-        return ENABLED || ConfigPolicies.graphics().gpuDebugLog();
+        return ENABLED || ConfigPolicies.isGpuDebugLog();
     }
 
     public static boolean verbose() {
-        return enabled() && (VERBOSE || ConfigPolicies.graphics().gpuDebugVerboseLog());
+        return enabled() && (VERBOSE || ConfigPolicies.isGpuDebugVerboseLog());
     }
 
     public static long nextFrame() {

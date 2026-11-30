@@ -34,13 +34,23 @@ final class TouhouLittleMaidAccess {
     private static final ConcurrentMap<MemberKey, Optional<Method>> ZERO_ARG_METHODS = new ConcurrentHashMap<>();
     private static final ConcurrentMap<MemberKey, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
 
+    private static final boolean LOADED = detectLoaded();
+
     private static volatile Optional<Method> gomokuRankMethod;
 
     private TouhouLittleMaidAccess() {
     }
 
+    private static boolean detectLoaded() {
+        try {
+            return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     static boolean isLoaded() {
-        return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        return LOADED;
     }
 
     static boolean isMaid(Entity entity) {

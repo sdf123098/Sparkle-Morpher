@@ -6,23 +6,44 @@ import com.micaftic.morpher.core.render.NativeSimdValidationMode;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import com.micaftic.morpher.core.render.SmRenderBackendMode;
 
-import java.util.List;
-
 /** Stable policy boundary over legacy NeoForge ConfigSpec values. */
 public final class ConfigPolicies {
-    private ConfigPolicies() {
-    }
+    private static volatile RenderPolicy cachedRender;
+    private static volatile MemoryPolicy cachedMemory;
+    private static volatile DiagnosticsPolicy cachedDiagnostics;
+    private static volatile PrivacyPolicy cachedPrivacy;
+    private static volatile GraphicsPolicy cachedGraphics;
+    private static volatile AudioPolicy cachedAudio;
+    private static volatile FeaturePolicy cachedFeatures;
 
-    public static Snapshot snapshot() {
-        return new Snapshot(render(), memory(), diagnostics(), privacy());
-    }
+    private ConfigPolicies() { }
+
+    public static Snapshot snapshot() { return new Snapshot(render(), memory(), diagnostics(), privacy()); }
 
     public static RenderPolicy render() {
-        return new RenderPolicy(bool(GeneralConfig.DISABLE_SELF_MODEL, false), bool(GeneralConfig.DISABLE_OTHER_MODEL, false),
-                bool(GeneralConfig.DISABLE_SELF_HANDS, false), bool(GeneralConfig.DISABLE_PROJECTILE_MODEL, false),
-                bool(GeneralConfig.DISABLE_VEHICLE_MODEL, false), bool(GeneralConfig.DISABLE_EXTERNAL_FP_ANIM, false),
-                false, true,
-                bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true), bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false));
+        boolean disableSelf = bool(GeneralConfig.DISABLE_SELF_MODEL, false);
+        boolean disableOther = bool(GeneralConfig.DISABLE_OTHER_MODEL, false);
+        boolean disableHands = bool(GeneralConfig.DISABLE_SELF_HANDS, false);
+        boolean disableProj = bool(GeneralConfig.DISABLE_PROJECTILE_MODEL, false);
+        boolean disableVeh = bool(GeneralConfig.DISABLE_VEHICLE_MODEL, false);
+        boolean disableExtFp = bool(GeneralConfig.DISABLE_EXTERNAL_FP_ANIM, false);
+        boolean disableGlow = bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true);
+        boolean animLod = bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
+        RenderPolicy c = cachedRender;
+        if (c != null
+                && c.disableSelfModel == disableSelf
+                && c.disableOtherModel == disableOther
+                && c.disableSelfHands == disableHands
+                && c.disableProjectileModel == disableProj
+                && c.disableVehicleModel == disableVeh
+                && c.disableExternalFirstPersonAnimation == disableExtFp
+                && c.disableModelGlowInShaderpack == disableGlow
+                && c.animationDistanceLod == animLod) {
+            return c;
+        }
+        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, false, true, disableGlow, animLod);
+        cachedRender = next;
+        return next;
     }
 
     /** Face-cull escape hatch; default false keeps upstream bake semantics. */
@@ -34,6 +55,7 @@ public final class ConfigPolicies {
     public static boolean developerStateWriteback() {
         return bool(GeneralConfig.DEVELOPER_STATE_WRITEBACK, false);
     }
+
     /**
      * Model picker presentation default. The model screen seeds its per-session style from this
      * once and afterwards remembers the user's in-screen override.
@@ -43,60 +65,150 @@ public final class ConfigPolicies {
         return style == null ? GeneralConfig.ModelPickerStyle.AUTO : style;
     }
 
+    public static boolean isGpuDebugLog() {
+        return bool(GeneralConfig.GPU_DEBUG_LOG, false);
+    }
+
+    public static boolean isGpuDebugVerboseLog() {
+        return bool(GeneralConfig.GPU_DEBUG_VERBOSE_LOG, false);
+    }
+
+    public static boolean isAnimationDistanceLod() {
+        return bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
+    }
+
+    public static boolean isExperimentalJavaVectorRenderer() {
+        return bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
+    }
+
+    public static boolean isAnimationDebugLog() {
+        return bool(GeneralConfig.ANIMATION_DEBUG_LOG, false);
+    }
+
+    public static boolean isAnimationFrameProfiler() {
+        return bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false);
+    }
+
     public static MemoryPolicy memory() {
-        return new MemoryPolicy(integer(GeneralConfig.AUDIO_CACHE_MAX_BYTES, 64 * 1024 * 1024),
-                integer(GeneralConfig.MAX_CACHED_GPU_MODELS, 0), bool(GeneralConfig.LAZY_MODEL_LOADING, true),
-                integer(GeneralConfig.MAX_RESIDENT_CPU_MODELS, 64), integer(GeneralConfig.UNUSED_MODEL_TTL_SECONDS, 300));
+        int audioBytes = integer(GeneralConfig.AUDIO_CACHE_MAX_BYTES, 64 * 1024 * 1024);
+        int maxGpu = integer(GeneralConfig.MAX_CACHED_GPU_MODELS, 0);
+        boolean lazy = bool(GeneralConfig.LAZY_MODEL_LOADING, true);
+        int maxCpu = integer(GeneralConfig.MAX_RESIDENT_CPU_MODELS, 64);
+        int ttl = integer(GeneralConfig.UNUSED_MODEL_TTL_SECONDS, 300);
+        MemoryPolicy c = cachedMemory;
+        if (c != null
+                && c.audioCacheMaxBytes == audioBytes
+                && c.maxCachedGpuModels == maxGpu
+                && c.lazyModelLoading == lazy
+                && c.maxResidentCpuModels == maxCpu
+                && c.unusedModelTtlSeconds == ttl) {
+            return c;
+        }
+        MemoryPolicy next = new MemoryPolicy(audioBytes, maxGpu, lazy, maxCpu, ttl);
+        cachedMemory = next;
+        return next;
     }
 
     public static DiagnosticsPolicy diagnostics() {
-        return new DiagnosticsPolicy(bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false), bool(GeneralConfig.ANIMATION_DEBUG_LOG, false),
-                bool(GeneralConfig.WARN_REPEATED_ANIMATION_EVALUATION, true), bool(GeneralConfig.RESOURCE_STATION_MONITOR_LOG, false),
-                bool(GeneralConfig.NETWORK_ONLINE_DEBUG_LOG, false), bool(GeneralConfig.MODEL_MEMORY_PROFILER, false),
-                bool(GeneralConfig.MODEL_IMPORT_PERFORMANCE_LOG, false), bool(GeneralConfig.INPUT_STATE_DEBUG_LOG, false));
+        boolean frameProf = bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false);
+        boolean animDebug = bool(GeneralConfig.ANIMATION_DEBUG_LOG, false);
+        boolean warnRepeat = bool(GeneralConfig.WARN_REPEATED_ANIMATION_EVALUATION, true);
+        boolean resStation = bool(GeneralConfig.RESOURCE_STATION_MONITOR_LOG, false);
+        boolean netOnline = bool(GeneralConfig.NETWORK_ONLINE_DEBUG_LOG, false);
+        boolean memProf = bool(GeneralConfig.MODEL_MEMORY_PROFILER, false);
+        boolean importPerf = bool(GeneralConfig.MODEL_IMPORT_PERFORMANCE_LOG, false);
+        boolean inputDebug = bool(GeneralConfig.INPUT_STATE_DEBUG_LOG, false);
+        DiagnosticsPolicy c = cachedDiagnostics;
+        if (c != null
+                && c.animationFrameProfiler == frameProf
+                && c.animationDebugLog == animDebug
+                && c.warnRepeatedAnimationEvaluation == warnRepeat
+                && c.resourceStationMonitorLog == resStation
+                && c.networkOnlineDebugLog == netOnline
+                && c.modelMemoryProfiler == memProf
+                && c.modelImportPerformanceLog == importPerf
+                && c.inputStateDebugLog == inputDebug) {
+            return c;
+        }
+        DiagnosticsPolicy next = new DiagnosticsPolicy(frameProf, animDebug, warnRepeat, resStation, netOnline, memProf, importPerf, inputDebug);
+        cachedDiagnostics = next;
+        return next;
     }
 
     public static PrivacyPolicy privacy() {
-        return new PrivacyPolicy(bool(GeneralConfig.PRIVACY_MODE, false));
+        boolean enabled = bool(GeneralConfig.PRIVACY_MODE, false);
+        PrivacyPolicy c = cachedPrivacy;
+        if (c != null && c.enabled == enabled) {
+            return c;
+        }
+        PrivacyPolicy next = new PrivacyPolicy(enabled);
+        cachedPrivacy = next;
+        return next;
     }
 
     public static GraphicsPolicy graphics() {
-        return new GraphicsPolicy(
-                value(GeneralConfig.GRAPHICS_BACKEND_MODE, SmRenderBackendMode.AUTO),
-                bool(GeneralConfig.ENABLE_OPENGL_LEGACY_GPU_RENDERER, false),
-                bool(GeneralConfig.DISABLE_RAW_OPENGL_ON_NON_OPENGL, true),
-                bool(GeneralConfig.ENABLE_OPENGL_GUI_BLUR, false),
-                nativeSimdPolicy(value(GeneralConfig.NATIVE_SIMD_POLICY, GeneralConfig.NativeSimdPolicy.OFF)),
-                nativeSimdValidationMode(value(GeneralConfig.NATIVE_SIMD_VALIDATION_MODE, GeneralConfig.NativeSimdValidationMode.OFF)),
-                bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false),
-                bool(GeneralConfig.NATIVE_SIMD_COMPATIBILITY_LOG, false),
-                bool(GeneralConfig.GPU_DEBUG_LOG, false),
-                bool(GeneralConfig.GPU_DEBUG_VERBOSE_LOG, false));
+        SmRenderBackendMode mode = value(GeneralConfig.GRAPHICS_BACKEND_MODE, SmRenderBackendMode.AUTO);
+        boolean glLegacy = bool(GeneralConfig.ENABLE_OPENGL_LEGACY_GPU_RENDERER, false);
+        boolean disableRawGl = bool(GeneralConfig.DISABLE_RAW_OPENGL_ON_NON_OPENGL, true);
+        boolean glBlur = bool(GeneralConfig.ENABLE_OPENGL_GUI_BLUR, false);
+        NativeSimdPolicy simd = nativeSimdPolicy(value(GeneralConfig.NATIVE_SIMD_POLICY, GeneralConfig.NativeSimdPolicy.OFF));
+        NativeSimdValidationMode simdVal = nativeSimdValidationMode(value(GeneralConfig.NATIVE_SIMD_VALIDATION_MODE, GeneralConfig.NativeSimdValidationMode.OFF));
+        boolean javaVec = bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
+        boolean simdLog = bool(GeneralConfig.NATIVE_SIMD_COMPATIBILITY_LOG, false);
+        boolean gpuLog = bool(GeneralConfig.GPU_DEBUG_LOG, false);
+        boolean gpuVerbose = bool(GeneralConfig.GPU_DEBUG_VERBOSE_LOG, false);
+        GraphicsPolicy c = cachedGraphics;
+        if (c != null
+                && c.backendMode == mode
+                && c.openGlLegacyGpuRenderer == glLegacy
+                && c.disableRawOpenGlOnNonOpenGl == disableRawGl
+                && c.openGlGuiBlur == glBlur
+                && c.nativeSimdPolicy == simd
+                && c.nativeSimdValidationMode == simdVal
+                && c.experimentalJavaVectorRenderer == javaVec
+                && c.nativeSimdCompatibilityLog == simdLog
+                && c.gpuDebugLog == gpuLog
+                && c.gpuDebugVerboseLog == gpuVerbose) {
+            return c;
+        }
+        GraphicsPolicy next = new GraphicsPolicy(mode, glLegacy, disableRawGl, glBlur, simd, simdVal, javaVec, simdLog, gpuLog, gpuVerbose);
+        cachedGraphics = next;
+        return next;
     }
 
     public static AudioPolicy audio() {
-        return new AudioPolicy(decimal(GeneralConfig.SOUND_VOLUME, 100.0));
+        double vol = decimal(GeneralConfig.SOUND_VOLUME, 100.0);
+        AudioPolicy c = cachedAudio;
+        if (c != null && Double.compare(c.soundVolumePercent, vol) == 0) {
+            return c;
+        }
+        AudioPolicy next = new AudioPolicy(vol);
+        cachedAudio = next;
+        return next;
     }
 
     public static FeaturePolicy features() {
-        return new FeaturePolicy(
-                bool(GeneralConfig.EXPERIMENTAL_FALLBACK_ELYTRA_WITHOUT_LOCATOR, false),
-                bool(GeneralConfig.EXPERIMENTAL_ENABLE_ELYTRA_FOR_DEFAULT_AND_MISC_MODELS, false),
-                false, true, bool(GeneralConfig.ANIMATION_ROULETTE_DEBUG_LOG, false));
+        boolean fbElytra = bool(GeneralConfig.EXPERIMENTAL_FALLBACK_ELYTRA_WITHOUT_LOCATOR, false);
+        boolean enElytra = bool(GeneralConfig.EXPERIMENTAL_ENABLE_ELYTRA_FOR_DEFAULT_AND_MISC_MODELS, false);
+        boolean rouletteLog = bool(GeneralConfig.ANIMATION_ROULETTE_DEBUG_LOG, false);
+        FeaturePolicy c = cachedFeatures;
+        if (c != null
+                && c.experimentalFallbackElytraWithoutLocator == fbElytra
+                && c.experimentalEnableElytraForDefaultAndMiscModels == enElytra
+                && c.animationRouletteDebugLog == rouletteLog) {
+            return c;
+        }
+        FeaturePolicy next = new FeaturePolicy(fbElytra, enElytra, false, true, rouletteLog);
+        cachedFeatures = next;
+        return next;
     }
 
-    private static NativeSimdPolicy nativeSimdPolicy(GeneralConfig.NativeSimdPolicy value) {
-        return value == null ? NativeSimdPolicy.OFF : NativeSimdPolicy.valueOf(value.name());
-    }
-
-    private static NativeSimdValidationMode nativeSimdValidationMode(GeneralConfig.NativeSimdValidationMode value) {
-        return value == null ? NativeSimdValidationMode.OFF : NativeSimdValidationMode.valueOf(value.name());
-    }
-
-    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static int integer(ModConfigSpec.IntValue value, int fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { try { return value == null ? fallback : value.get(); } catch (Exception ignored) { return fallback; } }
-    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { try { T result = value == null ? null : value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+    private static NativeSimdPolicy nativeSimdPolicy(GeneralConfig.NativeSimdPolicy value) { return value == null ? NativeSimdPolicy.OFF : NativeSimdPolicy.valueOf(value.name()); }
+    private static NativeSimdValidationMode nativeSimdValidationMode(GeneralConfig.NativeSimdValidationMode value) { return value == null ? NativeSimdValidationMode.OFF : NativeSimdValidationMode.valueOf(value.name()); }
+    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static int integer(ModConfigSpec.IntValue value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
 
     /** [FP-COMPAT] first-person arm diagnostics; default false keeps release builds silent. */
     public static boolean firstPersonRenderDiagnostics() {
@@ -108,14 +220,7 @@ public final class ConfigPolicies {
     public record MemoryPolicy(int audioCacheMaxBytes, int maxCachedGpuModels, boolean lazyModelLoading, int maxResidentCpuModels, int unusedModelTtlSeconds) { }
     public record DiagnosticsPolicy(boolean animationFrameProfiler, boolean animationDebugLog, boolean warnRepeatedAnimationEvaluation, boolean resourceStationMonitorLog, boolean networkOnlineDebugLog, boolean modelMemoryProfiler, boolean modelImportPerformanceLog, boolean inputStateDebugLog) { }
     public record PrivacyPolicy(boolean enabled) { }
-    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur,
-                                 NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode,
-                                 boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog,
-                                 boolean gpuDebugLog, boolean gpuDebugVerboseLog) { }
+    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur, NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode, boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog, boolean gpuDebugLog, boolean gpuDebugVerboseLog) { }
     public record AudioPolicy(double soundVolumePercent) { }
-    public record FeaturePolicy(boolean experimentalFallbackElytraWithoutLocator,
-                                boolean experimentalEnableElytraForDefaultAndMiscModels,
-                                boolean vulkanExperimentalCapabilityProbe,
-                                boolean worldRendererHook,
-                                boolean animationRouletteDebugLog) { }
+    public record FeaturePolicy(boolean experimentalFallbackElytraWithoutLocator, boolean experimentalEnableElytraForDefaultAndMiscModels, boolean vulkanExperimentalCapabilityProbe, boolean worldRendererHook, boolean animationRouletteDebugLog) { }
 }
