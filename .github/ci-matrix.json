@@ -2,7 +2,7 @@
   {
     "branch": "26.1.2",
     "diagnostic_branch": "fa26.1.2",
-    "java": "25.0.4",
+    "java": "25",
     "build_root": "fabric",
     "compile_task": ":fabric:compileJava",
     "gradle_task": "build",
@@ -13,7 +13,7 @@
   {
     "branch": "26.1.2",
     "diagnostic_branch": "neo26.1.2",
-    "java": "25.0.4",
+    "java": "25",
     "build_root": "neoforge",
     "compile_task": ":neoforge:compileJava",
     "gradle_task": "build",
