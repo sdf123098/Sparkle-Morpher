@@ -4,8 +4,8 @@ import com.micaftic.morpher.client.gui.HudLayoutScreen;
 import com.micaftic.morpher.client.entity.LivingAnimatable;
 import com.micaftic.morpher.client.render.RenderContext;
 import com.micaftic.morpher.config.ExtraPlayerRenderConfig;
-import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.core.HostActionEvent;
+import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import net.minecraft.client.Minecraft;
 
@@ -47,6 +47,12 @@ public final class HudAnimationGate {
         }
         ModelScenePose currentModel = animatable.getCurrentModel();
         float partialTick = event.getPartialTick();
+        // First-person frames carry camera-only visibility expressions, so the world pose is unusable and
+        // the HUD must evaluate itself. Sampling a first-person pose and holding it alternates hidden and
+        // visible head flags every frame (the doll's head flickers), so evaluate fully instead.
+        if (HudPoseCache.isFirstPersonFrame()) {
+            return Decision.FULL_EVAL;
+        }
         if (REUSE_WORLD_POSE_ENABLED && HudPoseCache.canReuse(animatable, partialTick)) {
             return Decision.REUSE_WORLD_POSE;
         }

@@ -38,7 +38,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Clean SPM animation owner replacing legacy {@code HostAnimatable}.
+ * Clean SPM animation owner replacing legacy {@code AnimatableEntity}.
  */
 public abstract class HostAnimatable<TEntity extends Entity> {
 
@@ -184,6 +184,14 @@ public abstract class HostAnimatable<TEntity extends Entity> {
 
     protected Map<String, HostMolangScript> resolveExtraFunctions() {
         return Map.of();
+    }
+
+    /**
+     * Bones whose absolute pivot the animation pack reads through {@code ysm.bone_pivot_abs('<bone>')}.
+     * Collected once when the model is installed; empty for animatables without authored follow logic.
+     */
+    protected java.util.Collection<String> collectTrackedLocatorBones() {
+        return java.util.List.of();
     }
 
     public Optional<IAudioStreamFactory> getAudioStreamFactory(String name) {
@@ -381,9 +389,12 @@ public abstract class HostAnimatable<TEntity extends Entity> {
                 HudAnimationGate.captureSample(this, HudPoseCache.headBaseX(), HudPoseCache.headBaseY());
                 this.wasEvaluatedLastFrame = false;
             } else {
+                // Restore the sampled pose AFTER resetHeadTracking: the reset recomputes the head bones'
+                // hidden flags from the current camera state, and on a held frame that write must not
+                // override the visibility captured with the sampled pose (it flickers the doll's head).
+                resetHeadTracking(this.wasEvaluatedLastFrame);
                 boolean restoredHudSample = hudDecision == HudAnimationGate.Decision.HOLD_SAMPLED_POSE
                         && HudAnimationGate.restoreSample(this);
-                resetHeadTracking(this.wasEvaluatedLastFrame);
                 if (restoredHudSample) {
                     applyHudHeadTracking(event, HudAnimationGate.sampleHeadBaseX(), HudAnimationGate.sampleHeadBaseY());
                     this.wasEvaluatedLastFrame = false;
@@ -476,6 +487,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     public void initAnimationControllers(@NotNull BuiltModel model, Map<String, List<HostMolangScript>> eventScripts) {
         reset();
         this.currentModel = new ModelScenePose(model);
+        this.currentModel.markTrackedLocators(collectTrackedLocatorBones());
         this.animationMap = eventScripts == null ? Map.of() : eventScripts;
         registerAnimationControllers();
         this.animationProcessor.initModel(this.currentModel, resolveAnimationLibrary(), resolveExtraFunctions(), this.animationMap);

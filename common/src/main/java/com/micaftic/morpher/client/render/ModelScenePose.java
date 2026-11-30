@@ -16,7 +16,7 @@ import java.util.List;
 
 /**
  * Per-entity evaluated pose & locator view for a {@link BuiltModel}, replacing legacy
- * {@code ModelScenePose}.
+ * {@code AnimatedGeoModel}.
  */
 public final class ModelScenePose {
     public static final int MATRIX_STRIDE = 12;
@@ -55,6 +55,8 @@ public final class ModelScenePose {
     private final List<List<ModelBoneView>> rightHandGroupChains = new ReferenceArrayList<>();
     private final List<List<ModelBoneView>> passengerGroupChains = new ReferenceArrayList<>();
     private final java.util.Set<String> drivenRotationBones = new java.util.HashSet<>();
+    /** Bone ids whose absolute pivot ({@code absPivotData}) is read by model expressions. */
+    private final it.unimi.dsi.fastutil.ints.IntOpenHashSet trackedLocatorBoneIds = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
 
     private @Nullable Object touhouMaidData;
 
@@ -128,6 +130,7 @@ public final class ModelScenePose {
             for (ModelBoneView view : this.orderedBones) {
                 view.resetToBind();
             }
+            reapplyTrackedLocators();
             return;
         }
         int count = Math.min(this.orderedBones.size(), pose.boneCount());
@@ -227,6 +230,55 @@ public final class ModelScenePose {
     public void markDrivenRotationBones(java.util.Collection<String> boneNames) {
         if (boneNames != null) {
             this.drivenRotationBones.addAll(boneNames);
+        }
+    }
+
+    /**
+     * One-shot registration of the bones whose absolute pivot model expressions read
+     * ({@code ysm.bone_pivot_abs('<bone>')}).
+     *
+     * <p>{@code absPivotData} is only filled for bones carrying the locator flag in
+     * {@code matrixData[i*12+11]}, and {@link #writeBonePose(BonePose)} never writes that slot, so the
+     * marks survive frame to frame. Call this once when the model is installed, not per frame. Names
+     * that do not exist in this skeleton are ignored.
+     */
+    public void markTrackedLocators(@Nullable java.util.Collection<String> boneNames) {
+        if (boneNames == null || boneNames.isEmpty()) {
+            return;
+        }
+        for (String name : boneNames) {
+            if (name == null || name.isBlank()) {
+                continue;
+            }
+            int id = BoneIds.id(name);
+            ModelBoneView view = this.boneById.get(id);
+            if (view == null) {
+                continue;
+            }
+            this.trackedLocatorBoneIds.add(id);
+            view.markTrackedLocator(true);
+        }
+    }
+
+    /** Bone ids currently registered through {@link #markTrackedLocators}. */
+    public int trackedLocatorCount() {
+        return this.trackedLocatorBoneIds.size();
+    }
+
+    public boolean isTrackedLocator(int boneId) {
+        return this.trackedLocatorBoneIds.contains(boneId);
+    }
+
+    /** {@code resetToBind()} clears the locator flag, so re-apply the registered marks afterwards. */
+    private void reapplyTrackedLocators() {
+        if (this.trackedLocatorBoneIds.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < this.orderedBones.size(); i++) {
+            ModelBoneView view = this.orderedBones.get(i);
+            if (this.trackedLocatorBoneIds.contains(view.getBoneId())) {
+                view.markTrackedLocator(true);
+            }
         }
     }
 
