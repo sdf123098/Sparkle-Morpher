@@ -42,11 +42,18 @@ public final class ClientResourceLifecycleEvent {
         AudioStreamCache.clearAll(reason);
         BlurStack.disposeAll(reason);
         PlayerCapabilityClientStore.clear();
+        com.micaftic.morpher.capability.VehicleCapability.clear();
+        com.micaftic.morpher.capability.ProjectileCapability.clear();
+        com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
+        com.micaftic.morpher.core.compat.parcool.ParcoolCompatImpl.clear();
         ENTITY_RENDER_DISPATCHER_CAPTURED_ENTITIES.clear();
     }
 
     private static void cleanupAfterWorldChange(String reason) {
         PlayerCapabilityClientStore.clear();
+        com.micaftic.morpher.capability.VehicleCapability.clear();
+        com.micaftic.morpher.capability.ProjectileCapability.clear();
+        com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.clear();
         ClientModelManager.restorePersistedModelSelection();
         ENTITY_RENDER_DISPATCHER_CAPTURED_ENTITIES.clear();
     }

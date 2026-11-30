@@ -21,6 +21,14 @@ public class VehicleCapability extends SpmVehicleEntity implements com.micaftic.
         return com.micaftic.morpher.capability.fabric.VehicleCapabilityImpl.get(entity);
     }
 
+    public static Optional<VehicleCapability> getIfPresent(Entity entity) {
+        return com.micaftic.morpher.capability.fabric.VehicleCapabilityImpl.getIfPresent(entity);
+    }
+
+    public static boolean hasAny() {
+        return com.micaftic.morpher.capability.fabric.VehicleCapabilityImpl.hasAny();
+    }
+
     @Nullable
     private RoamingStruct floatProperties;
 

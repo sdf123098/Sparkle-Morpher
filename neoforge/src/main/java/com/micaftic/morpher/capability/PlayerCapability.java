@@ -296,18 +296,26 @@ public final class PlayerCapability extends CustomPlayerEntity {
         processAnimationImpl(0, false);
     }
 
+    private int lastMotionRoamingRevision = -1;
+    private java.util.Map<String, Float> cachedMotionRoamingMap = java.util.Map.of();
+
     public void tickAnimations() {
         if (isLocalPlayerModel() && this.currentModelHashId != 0) {
             RoamingStruct roamingStruct = this.serverVarContainer;
             if (roamingStruct != null && roamingStruct.isWritable()) {
-                java.util.Map<String, Float> current = new java.util.HashMap<>();
-                roamingStruct.forEachVar(name -> {
-                    Object value = roamingStruct.getProperty(BoneIds.id(name));
-                    if (current.size() < RoamingStruct.MAX_VARS && !name.isBlank()
-                            && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH && value instanceof Number number
-                            && Float.isFinite(number.floatValue())) current.put(name, number.floatValue());
-                });
-                ClientMotionSources.roaming(this, current);
+                int rev = roamingStruct.revision();
+                if (rev != this.lastMotionRoamingRevision) {
+                    java.util.Map<String, Float> current = new java.util.HashMap<>();
+                    roamingStruct.forEachVar(name -> {
+                        Object value = roamingStruct.getProperty(BoneIds.id(name));
+                        if (current.size() < RoamingStruct.MAX_VARS && !name.isBlank()
+                                && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH && value instanceof Number number
+                                && Float.isFinite(number.floatValue())) current.put(name, number.floatValue());
+                    });
+                    this.cachedMotionRoamingMap = current.isEmpty() ? java.util.Map.of() : java.util.Collections.unmodifiableMap(current);
+                    this.lastMotionRoamingRevision = rev;
+                }
+                ClientMotionSources.roaming(this, this.cachedMotionRoamingMap);
                 if (roamingStruct.hasPendingChanges()) {
                     RoamingSyncBatch syncBatch = roamingStruct.consumePendingBoneData();
                     LocalModelSettingsStore.save(this.localSettingsModelId, syncBatch.changedVariables());

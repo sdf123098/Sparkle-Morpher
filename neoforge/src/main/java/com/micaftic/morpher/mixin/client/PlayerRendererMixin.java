@@ -22,12 +22,12 @@ public abstract class PlayerRendererMixin {
 
     @Inject(method = "submit", at = @At("HEAD"), cancellable = true)
     private void ysm$onSubmit(LivingEntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState cameraState, CallbackInfo ci) {
-        // PAL renders a vanilla arm/item-only avatar during first-person attacks.
-        // Replacing it with an authored full-body model bypasses PAL's part filtering and blocks the camera.
-        if (com.micaftic.morpher.core.compat.playeranimator.PlayerAnimatorCompat.isFirstPersonPass(state)) {
+        if (!(state instanceof AvatarRenderState avatarState) || Minecraft.getInstance().level == null) {
             return;
         }
-        if (!(state instanceof AvatarRenderState avatarState) || Minecraft.getInstance().level == null) {
+        // PAL renders a vanilla arm/item-only avatar during first-person attacks.
+        // Replacing it with an authored full-body model bypasses PAL's part filtering and blocks the camera.
+        if (com.micaftic.morpher.core.compat.playeranimator.PlayerAnimatorCompat.isFirstPersonPass(avatarState)) {
             return;
         }
         if (!(Minecraft.getInstance().level.getEntity(avatarState.id) instanceof Player player)) {
@@ -36,7 +36,7 @@ public abstract class PlayerRendererMixin {
 
         Minecraft minecraft = Minecraft.getInstance();
         float partialTick = ((MinecraftAccessor) minecraft).ysm$getDeltaTracker().getGameTimeDeltaPartialTick(false);
-        int packedLight = ((MinecraftAccessor) minecraft).ysm$getEntityRenderDispatcher().getPackedLightCoords(player, partialTick);
+        int packedLight = avatarState.lightCoords;
         boolean preview = ModelPreviewRenderer.isPreview();
         float yaw = preview ? state.bodyRot : state.yRot;
 
@@ -70,6 +70,8 @@ public abstract class PlayerRendererMixin {
             if (ReplacePlayerRenderEvent.onRenderPlayerPre(player, yaw, partialTick, poseStack, bufferSource, collector, packedLight)) {
                 bufferSource.endBatch();
                 ci.cancel();
+            } else {
+                com.micaftic.morpher.neoforge.NeoForgeClientEventBridge.markMixinFallbackEvaluated(avatarState);
             }
         } finally {
             if (capability != null) {

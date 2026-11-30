@@ -56,8 +56,8 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel());
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
-            float[] matrixData = Arrays.copyOf(model.getMatrixData(), model.getMatrixData().length);
-            float[] absPivotData = Arrays.copyOf(model.getAbsPivotData(), model.getAbsPivotData().length);
+            float[] rawMatrixData = model.getMatrixData();
+            float[] rawAbsPivotData = model.getAbsPivotData();
             boolean previewMode = ModelPreviewRenderer.isPreview();
             boolean extraPlayerMode = ModelPreviewRenderer.isExtraPlayer();
             boolean worldRenderMode = ModelPreviewRenderer.isWorldRender();
@@ -65,15 +65,17 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                     ? ModelRendererBridge.BoneRenderPass.NON_GLOW
                     : ModelRendererBridge.BoneRenderPass.ALL;
             if (VulkanModelFeatureRenderer.trySubmit(
-                    collector, renderType, poseStack.last(), model.getGeoModel(), matrixData, absPivotData,
+                    collector, renderType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
                     packedLight, packedOverlay, red, green, blue, alpha, textureLocation, basePass)) {
                 if (splitEmissiveBones) {
                     RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
                     if (!VulkanModelFeatureRenderer.trySubmit(
-                            collector, emissiveType, poseStack.last(), model.getGeoModel(), matrixData, absPivotData,
+                            collector, emissiveType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, ModelRendererBridge.BoneRenderPass.GLOW)) {
+                        float[] matrixDataCopy = Arrays.copyOf(rawMatrixData, rawMatrixData.length);
+                        float[] absPivotDataCopy = Arrays.copyOf(rawAbsPivotData, rawAbsPivotData.length);
                         collector.submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
-                                renderSubmittedGeometry(collector, buffer, pose, model, matrixData, absPivotData,
+                                renderSubmittedGeometry(collector, buffer, pose, model, matrixDataCopy, absPivotDataCopy,
                                         textureIndex, packedLight, packedOverlay, red, green, blue, alpha,
                                         textureLocation, previewMode, extraPlayerMode, worldRenderMode,
                                         false, ModelRendererBridge.BoneRenderPass.GLOW));
@@ -84,7 +86,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                     renderType.outline().ifPresent(outline -> {
                         int color = entity.getTeamColor();
                         VulkanModelFeatureRenderer.trySubmit(
-                                collector, outline, poseStack.last(), model.getGeoModel(), matrixData, absPivotData,
+                                collector, outline, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
                                 packedLight, packedOverlay,
                                 ((color >> 16) & 255) / 255f,
                                 ((color >> 8) & 255) / 255f,
@@ -95,6 +97,8 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                 setCurrentModelRenderCycle(RenderCycle.REPEATED);
                 return;
             }
+            float[] matrixData = Arrays.copyOf(rawMatrixData, rawMatrixData.length);
+            float[] absPivotData = Arrays.copyOf(rawAbsPivotData, rawAbsPivotData.length);
             if (basePass == ModelRendererBridge.BoneRenderPass.ALL
                     && Blaze3DModelFramePass.tryDefer(
                             model.getGeoModel(), poseStack.last(), matrixData, absPivotData,

@@ -35,8 +35,21 @@ public final class ParcoolCompatImpl {
 
     private static final boolean LOADED = detectLoaded();
     private static final Optional<Class<?>> PARKOURABILITY_TYPE = loadClass(PARKOURABILITY_CLASS);
-    private static final ConcurrentMap<String, Optional<Method>> ZERO_ARG_METHODS = new ConcurrentHashMap<>();
+    private static final Optional<Method> PARKOURABILITY_GET = PARKOURABILITY_TYPE
+            .flatMap(type -> findMethod(type, "get", Player.class));
+    private static final Optional<Method> PARKOURABILITY_GET_LIST = PARKOURABILITY_TYPE
+            .flatMap(type -> findMethod(type, "getList"));
+    private static final Optional<Method> PARKOURABILITY_IS_DOING_NOTHING = PARKOURABILITY_TYPE
+            .flatMap(type -> findMethod(type, "isDoingNothing"));
+    private static final ConcurrentMap<MethodKey, Optional<Method>> ZERO_ARG_METHODS = new ConcurrentHashMap<>();
     private static final ConcurrentMap<Object, Direction> ACTION_DIRECTION_MEMORY = new ConcurrentHashMap<>();
+
+    private record MethodKey(Class<?> owner, String name) {
+    }
+
+    public static void clear() {
+        ACTION_DIRECTION_MEMORY.clear();
+    }
 
     private ParcoolCompatImpl() {
     }
@@ -71,17 +84,11 @@ public final class ParcoolCompatImpl {
 
     @Nullable
     private static Object parkourability(Player player) {
-        if (player == null || !isLoaded()) {
-            return null;
-        }
-        Optional<Method> getter = ZERO_ARG_METHODS.computeIfAbsent(
-                PARKOURABILITY_CLASS + "#get",
-                key -> findMethod(PARKOURABILITY_TYPE.get(), "get", Player.class));
-        if (getter.isEmpty()) {
+        if (player == null || !isLoaded() || PARKOURABILITY_GET.isEmpty()) {
             return null;
         }
         try {
-            return getter.get().invoke(null, player);
+            return PARKOURABILITY_GET.get().invoke(null, player);
         } catch (Throwable ignored) {
             return null;
         }
@@ -99,8 +106,9 @@ public final class ParcoolCompatImpl {
         if (target == null) {
             return false;
         }
+        Class<?> owner = target.getClass();
         Optional<Method> m = ZERO_ARG_METHODS.computeIfAbsent(
-                className + "#" + method, key -> findMethod(target.getClass(), method));
+                new MethodKey(owner, method), key -> findMethod(key.owner(), key.name()));
         if (m.isEmpty()) {
             return false;
         }
@@ -111,15 +119,23 @@ public final class ParcoolCompatImpl {
         }
     }
 
+    private static boolean isDoingNothing(Object parkourability) {
+        if (PARKOURABILITY_IS_DOING_NOTHING.isEmpty()) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(PARKOURABILITY_IS_DOING_NOTHING.get().invoke(parkourability));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static boolean anyDoing(Player player) {
         Object parkourability = parkourability(player);
         if (parkourability == null) {
             return false;
         }
-        if (booleanMethod(parkourability, PARKOURABILITY_CLASS, "isDoingNothing")) {
-            return false;
-        }
-        return true;
+        return !isDoingNothing(parkourability);
     }
 
     /* ---------------------------------------------------------------- */
@@ -144,8 +160,10 @@ public final class ParcoolCompatImpl {
         if (parkourability == null) {
             return null;
         }
-        Optional<Method> listMethod = ZERO_ARG_METHODS.computeIfAbsent(
-                PARKOURABILITY_CLASS + "#getList", key -> findMethod(parkourability.getClass(), "getList"));
+        if (isDoingNothing(parkourability) && !player.isShiftKeyDown()) {
+            return null;
+        }
+        Optional<Method> listMethod = PARKOURABILITY_GET_LIST;
         if (listMethod.isEmpty()) {
             return null;
         }
@@ -385,8 +403,9 @@ public final class ParcoolCompatImpl {
 
     @Nullable
     private static String enumName(Object action, String getter) {
+        Class<?> owner = action.getClass();
         Optional<Method> m = ZERO_ARG_METHODS.computeIfAbsent(
-                action.getClass().getName() + "#" + getter, key -> findMethod(action.getClass(), getter));
+                new MethodKey(owner, getter), key -> findMethod(key.owner(), key.name()));
         if (m.isEmpty()) {
             return null;
         }
@@ -403,8 +422,9 @@ public final class ParcoolCompatImpl {
 
     @Nullable
     private static String wallSide(Object action, String getter) {
+        Class<?> owner = action.getClass();
         Optional<Method> m = ZERO_ARG_METHODS.computeIfAbsent(
-                action.getClass().getName() + "#" + getter, key -> findMethod(action.getClass(), getter));
+                new MethodKey(owner, getter), key -> findMethod(key.owner(), key.name()));
         if (m.isEmpty()) {
             return null;
         }
@@ -413,11 +433,23 @@ public final class ParcoolCompatImpl {
             if (vec == null) {
                 return null;
             }
-            // Vec3 in 1.21.1: net.minecraft.world.phys.Vec3 with x()/z().
-            Method x = vec.getClass().getMethod("x");
-            Method z = vec.getClass().getMethod("z");
-            double dx = (double) x.invoke(vec);
-            double dz = (double) z.invoke(vec);
+            double dx;
+            double dz;
+            if (vec instanceof net.minecraft.world.phys.Vec3 v) {
+                dx = v.x;
+                dz = v.z;
+            } else {
+                Class<?> vecClass = vec.getClass();
+                Optional<Method> mx = ZERO_ARG_METHODS.computeIfAbsent(
+                        new MethodKey(vecClass, "x"), key -> findMethod(key.owner(), key.name()));
+                Optional<Method> mz = ZERO_ARG_METHODS.computeIfAbsent(
+                        new MethodKey(vecClass, "z"), key -> findMethod(key.owner(), key.name()));
+                if (mx.isEmpty() || mz.isEmpty()) {
+                    return null;
+                }
+                dx = (double) mx.get().invoke(vec);
+                dz = (double) mz.get().invoke(vec);
+            }
             if (dx == 0 && dz == 0) {
                 return null;
             }

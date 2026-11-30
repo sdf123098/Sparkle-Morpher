@@ -20,6 +20,7 @@ import com.mojang.math.Axis;
 public class CustomPlayerParrotLayer extends SpmLayerRenderer<CustomPlayerEntity> {
 
     private final ParrotModel parrotModel;
+    private final ParrotRenderState parrotState = new ParrotRenderState();
 
     public CustomPlayerParrotLayer(EntityRendererProvider.Context context) {
         this.parrotModel = new ParrotModel(context.bakeLayer(ModelLayers.PARROT));
@@ -45,7 +46,7 @@ public class CustomPlayerParrotLayer extends SpmLayerRenderer<CustomPlayerEntity
         if (variant == null) {
             return;
         }
-        ParrotRenderState state = new ParrotRenderState();
+        ParrotRenderState state = this.parrotState;
         state.variant = variant;
         state.pose = ParrotModel.Pose.ON_SHOULDER;
         state.flapAngle = player.tickCount + limbSwing;

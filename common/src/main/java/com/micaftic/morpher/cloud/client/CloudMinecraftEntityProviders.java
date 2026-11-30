@@ -274,29 +274,48 @@ public final class CloudMinecraftEntityProviders {
         }
 
 
+        private record LevelEntityLookup(Method byUuid, Method allEntities) {}
+
+        private static final ClassValue<LevelEntityLookup> LEVEL_ENTITY_LOOKUP = new ClassValue<>() {
+            @Override
+            protected LevelEntityLookup computeValue(Class<?> type) {
+                Method byUuid = null;
+                try {
+                    byUuid = type.getMethod("getEntity", UUID.class);
+                } catch (ReflectiveOperationException ignored) {
+                }
+                Method allEntities = null;
+                for (String methodName : new String[]{"entitiesForRendering", "getAllEntities"}) {
+                    try {
+                        allEntities = type.getMethod(methodName);
+                        break;
+                    } catch (ReflectiveOperationException ignored) {
+                    }
+                }
+                return new LevelEntityLookup(byUuid, allEntities);
+            }
+        };
+
         private static Entity entity(UUID entityUuid) {
             Minecraft client = Minecraft.getInstance();
             if (client.level == null) return null;
-            try {
-                Method byUuid = client.level.getClass().getMethod("getEntity", UUID.class);
-                Object resolved = byUuid.invoke(client.level, entityUuid);
-                if (resolved instanceof Entity entity) return entity;
-            } catch (ReflectiveOperationException ignored) {
-                // 1.21.1 exposes the integer-id overload instead; use the
-                // reflective iterable fallbacks below so this common source
-                // remains binary-safe across the supported client versions.
-            }
-            for (String methodName : new String[]{"entitiesForRendering", "getAllEntities"}) {
+            LevelEntityLookup lookup = LEVEL_ENTITY_LOOKUP.get(client.level.getClass());
+            if (lookup.byUuid() != null) {
                 try {
-                    Method all = client.level.getClass().getMethod(methodName);
-                    Object value = all.invoke(client.level);
+                    Object resolved = lookup.byUuid().invoke(client.level, entityUuid);
+                    if (resolved instanceof Entity entity) return entity;
+                } catch (ReflectiveOperationException ignored) {
+                }
+            }
+            if (lookup.allEntities() != null) {
+                try {
+                    Object value = lookup.allEntities().invoke(client.level);
                     if (value instanceof Iterable<?> iterable) {
                         for (Object candidate : iterable) {
                             if (candidate instanceof Entity entity && entityUuid.equals(entity.getUUID())) return entity;
                         }
                     }
                 } catch (ReflectiveOperationException ignored) {
-                    // Optional loader/version-specific lookup surface.
                 }
             }
             for (var player : client.level.players()) {

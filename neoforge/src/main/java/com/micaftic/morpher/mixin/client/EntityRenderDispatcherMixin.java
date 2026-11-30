@@ -1,6 +1,8 @@
 package com.micaftic.morpher.mixin.client;
 
 import com.micaftic.morpher.YesSteveModel;
+import com.micaftic.morpher.capability.ProjectileCapability;
+import com.micaftic.morpher.capability.VehicleCapability;
 import com.micaftic.morpher.client.event.ClientResourceLifecycleEvent;
 import com.micaftic.morpher.client.renderer.CustomFishingHookRenderer;
 import com.micaftic.morpher.client.renderer.CustomVehicleRenderer;
@@ -31,11 +33,20 @@ public class EntityRenderDispatcherMixin {
 
     @Inject(method = "extractEntity", at = @At("RETURN"))
     private <E extends Entity> void ysm$captureEntity(E entity, float partialTick, CallbackInfoReturnable<EntityRenderState> cir) {
-        EntityRenderState state = cir.getReturnValue();
-        if (state != null) {
-            int packedLight = ((EntityRenderDispatcher) (Object) this).getPackedLightCoords(entity, partialTick);
-            ClientResourceLifecycleEvent.captureEntity(state, entity, partialTick, packedLight);
+        if (!YesSteveModel.isAvailable()) {
+            return;
         }
+        EntityRenderState state = cir.getReturnValue();
+        if (state == null) {
+            return;
+        }
+        boolean maybeCustom = (entity instanceof Projectile && ProjectileCapability.hasAny())
+                || TouhouMaidCompat.isMaidEntity(entity)
+                || (VehicleCapability.hasAny() && (entity.isPassenger() || VehicleCapability.getIfPresent(entity).isPresent()));
+        if (!maybeCustom) {
+            return;
+        }
+        ClientResourceLifecycleEvent.captureEntity(state, entity, partialTick, state.lightCoords);
     }
 
     @WrapWithCondition(method = {"submit"}, at = {@At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")})
@@ -65,9 +76,10 @@ public class EntityRenderDispatcherMixin {
         float partialTick = captured.partialTick();
         float entityYaw = entity.getYRot();
         int packedLight = captured.packedLight();
-        MultiBufferSource.BufferSource bufferSource = MultiBufferSource.submit(collector, poseStack);
-        if (entity instanceof Projectile projectile) {
+        MultiBufferSource.BufferSource bufferSource = null;
+        if (entity instanceof Projectile projectile && ProjectileCapability.hasAny()) {
             if (!ConfigPolicies.render().disableProjectileModel()) {
+                bufferSource = MultiBufferSource.submit(collector, poseStack);
                 if (projectile instanceof FishingHook fishingHook) {
                     boolean shouldRenderVanilla = CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight);
                     if (!shouldRenderVanilla) {
@@ -82,18 +94,28 @@ public class EntityRenderDispatcherMixin {
                 return shouldRenderVanilla;
             }
         }
-        boolean maidVanilla = MaidEntityRenderer.tryRender(entity, entityYaw, partialTick, poseStack, bufferSource, collector, packedLight);
-        if (!maidVanilla) {
-            bufferSource.endBatch();
-            return false;
-        }
-        if (!ConfigPolicies.render().disableVehicleModel()) {
-            ModelPreviewRenderer.renderVehicleModel(entity, poseStack, partialTick);
-            boolean shouldRenderVanilla = CustomVehicleRenderer.renderVehicle(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
-            if (!shouldRenderVanilla) {
-                bufferSource.endBatch();
+        if (TouhouMaidCompat.isMaidEntity(entity)) {
+            if (bufferSource == null) {
+                bufferSource = MultiBufferSource.submit(collector, poseStack);
             }
-            return shouldRenderVanilla;
+            boolean maidVanilla = MaidEntityRenderer.tryRender(entity, entityYaw, partialTick, poseStack, bufferSource, collector, packedLight);
+            if (!maidVanilla) {
+                bufferSource.endBatch();
+                return false;
+            }
+        }
+        if (VehicleCapability.hasAny() && !ConfigPolicies.render().disableVehicleModel()) {
+            ModelPreviewRenderer.renderVehicleModel(entity, poseStack, partialTick);
+            if (VehicleCapability.getIfPresent(entity).isPresent()) {
+                if (bufferSource == null) {
+                    bufferSource = MultiBufferSource.submit(collector, poseStack);
+                }
+                boolean shouldRenderVanilla = CustomVehicleRenderer.renderVehicle(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                if (!shouldRenderVanilla) {
+                    bufferSource.endBatch();
+                }
+                return shouldRenderVanilla;
+            }
         }
         return true;
     }

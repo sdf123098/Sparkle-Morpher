@@ -36,6 +36,7 @@ public class CustomPlayerElytraLayer extends SpmLayerRenderer<CustomPlayerEntity
     private static final Identifier WINGS_LOCATION = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("minecraft", "textures/entity/equipment/wings/elytra.png");
 
     private final net.minecraft.client.model.object.equipment.ElytraModel elytraModel;
+    private final HumanoidRenderState elytraState = new HumanoidRenderState();
 
     public CustomPlayerElytraLayer(EntityRendererProvider.Context context) {
         @SuppressWarnings({"rawtypes", "unchecked"})
@@ -67,7 +68,7 @@ public class CustomPlayerElytraLayer extends SpmLayerRenderer<CustomPlayerEntity
     }
 
     private HumanoidRenderState createElytraState(LivingEntity entity, float partialTick, float ageInTicks) {
-        HumanoidRenderState state = new HumanoidRenderState();
+        HumanoidRenderState state = this.elytraState;
         state.ageInTicks = ageInTicks;
         state.isBaby = entity.isBaby();
         state.isCrouching = entity.isCrouching();

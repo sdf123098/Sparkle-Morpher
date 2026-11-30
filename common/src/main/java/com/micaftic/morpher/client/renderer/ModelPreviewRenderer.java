@@ -130,7 +130,7 @@ public final class ModelPreviewRenderer {
     public static void renderVehicleModel(Entity entity, PoseStack poseStack, float partialTick) {
         Entity vehicle = entity.getVehicle();
         if (vehicle != null && !SpmVehicleEntity.usesVanillaRenderer(vehicle)) {
-            VehicleCapability.get(vehicle).ifPresent(cap -> {
+            VehicleCapability.getIfPresent(vehicle).ifPresent(cap -> {
                 int index;
                 ModelScenePose model;
                 List<ModelBoneView> list;

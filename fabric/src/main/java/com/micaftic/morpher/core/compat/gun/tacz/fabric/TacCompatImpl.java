@@ -28,16 +28,21 @@ import java.util.Optional;
 /** Optional gameplay bridge for TaCZ Refabricated 26.1.2, 26.2 and 26.3; rendering stays with TaCZ. */
 public final class TacCompatImpl {
     private static final String MOD_ID = "tacz";
+    private static final boolean LOADED = detectLoaded();
 
     private TacCompatImpl() {
     }
 
-    public static boolean isLoaded() {
+    private static boolean detectLoaded() {
         try {
             return FabricLoader.getInstance().isModLoaded(MOD_ID);
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    public static boolean isLoaded() {
+        return LOADED;
     }
 
     public static void registerControllerFunctions(HostMolangSink binding) {

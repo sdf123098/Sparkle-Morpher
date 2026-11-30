@@ -62,7 +62,12 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     }
 
     @Override public void finishExecute(FeatureFrameContext context) {
-        for (Draw draw : prepared) draw.prepared.close();
+        int count = prepared.size();
+        if (count == 0) return;
+        VulkanBoneBufferPool.SharedFence sharedFence = VulkanBoneBufferPool.createSharedFence(count);
+        for (int i = 0; i < count; i++) {
+            prepared.get(i).prepared.closeWithSharedFence(sharedFence);
+        }
         prepared.clear();
     }
 }

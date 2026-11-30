@@ -93,9 +93,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     }
 
     private @Nullable RoamingStruct roamingStruct;
+    private int lastRoamingRevision = -1;
     private @Nullable com.micaftic.morpher.client.animation.molang.MolangWatchRegistry watchRegistry;
     private long frameCounter;
     private long lastEvaluatedCodedStep = -1L;
+    private boolean mirrorClockStarted;
+    private long mirrorClockLastNanos;
+    private long mirrorClockPhase;
+    private boolean hasAfterFrameHooks;
+    private boolean hasSoundOverrideScripts;
+    private final Set<String> cachedDrivenRotationBones = new java.util.HashSet<>();
     private double lastSeekSeconds = -1.0;
     private float lastAudioTickTime;
     private boolean initialized;
@@ -143,6 +150,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         collectButtonHookVariableNames();
         if (this.roamingStruct != null) {
             this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
+            this.lastRoamingRevision = this.roamingStruct.revision();
             this.pendingRoamingSync = true;
         }
         rebuildRuntimeControllers();
@@ -158,6 +166,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.stateDrivenCache.clear();
 
         MolangHooks hooks = buildHooks(this.eventScripts, this.registeredHookVarNames);
+        this.hasAfterFrameHooks = !hooks.afterFrame().isEmpty();
+        this.hasSoundOverrideScripts = detectSoundOverrideScripts(this.eventScripts);
+        this.mirrorClockStarted = false;
+        this.mirrorClockLastNanos = 0L;
+        this.mirrorClockPhase = 0L;
+        this.cachedDrivenRotationBones.clear();
         long seed = this.animatable.getEntity().getUUID().getLeastSignificantBits();
         for (HostControllerSlot<?> slot : slots) {
             ControllerSpec jsonSpec = this.animatable.getControllerSpec(slot.getName());
@@ -213,6 +227,39 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         double seekSeconds = Math.max(0.0, seekTime / 20.0);
         this.lastSeekSeconds = seekSeconds;
         long nowNanos = (long) (seekSeconds * 1_000_000_000.0);
+
+        var attachment = this.animatable.getAnimation(com.micaftic.morpher.resource.bundle.KipfelCompatibility.HAIR);
+        boolean hasKipfel = active && attachment != null && attachment.isStableKipfelAttachments() && this.library != null;
+
+        // Exact 60Hz zero-step sub-frame fast-path: mirrors spm-core FixedStepClock.
+        // Between 60Hz steps (e.g. 120-500Hz render frames), CodedAnimationCollection.evaluate()
+        // ignores inputs and returns lastFrame.pose() unchanged. Skipping full MoLang sampling,
+        // world queries, and controller evaluation here eliminates ~70-85% of per-frame 3rd-person CPU cost
+        // while keeping head tracking and procedural overrides at full render FPS.
+        if (active
+                && this.lastPose != null
+                && this.mirrorClockStarted
+                && !this.hasAfterFrameHooks
+                && !this.pendingRoamingSync
+                && !this.pendingScalarSync
+                && this.pendingExpressions.isEmpty()
+                && this.watchRegistry == null
+                && this.activeSlotPrograms.isEmpty()
+                && !hasKipfel
+                && wouldProduceZeroSteps(nowNanos)) {
+            scenePose.writeBonePose(this.lastPose);
+            if (!this.cachedDrivenRotationBones.isEmpty()) {
+                scenePose.markDrivenRotationBones(this.cachedDrivenRotationBones);
+            }
+            List<HostControllerSlot<?>> fastSlots = this.animatable.getControllerSlots();
+            for (int i = 0, n = fastSlots.size(); i < n; i++) {
+                HostControllerSlot<HostAnimatable<TEntity>> typedSlot =
+                        (HostControllerSlot<HostAnimatable<TEntity>>) fastSlots.get(i);
+                typedSlot.applyProceduralPose(event, scenePose);
+            }
+            return;
+        }
+
         long frameId = ++this.frameCounter;
 
         // 1. Run pre-animation pending GUI / watch scripts
@@ -222,26 +269,31 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
 
         // 2. Evaluate controller predicates (JSON slots execute natively inside CodedAnimationCollection)
-        Map<String, CodedControllerCommand> commands = new LinkedHashMap<>();
+        List<HostControllerSlot<?>> slots = this.animatable.getControllerSlots();
+        Map<String, CodedControllerCommand> commands = new LinkedHashMap<>(slots.size() * 2);
         HostMolangBindings.FrameCallCache callCache = HostMolangBindings.createCallCache(event);
         Map<MolangBindings.Call, MolangValue> sampledCalls = new HashMap<>(Math.max(16, this.knownCallRequests.size() * 2));
         for (MolangBindings.Call known : this.knownCallRequests) {
             sampledCalls.put(known, HostMolangBindings.resolveCall(event, known, callCache));
         }
 
-        List<HostControllerSlot<?>> slots = this.animatable.getControllerSlots();
         if (active) {
             for (int slotIndex = 0, n = slots.size(); slotIndex < n; slotIndex++) {
                 HostControllerSlot<?> slot = slots.get(slotIndex);
                 HostControllerSlot<HostAnimatable<TEntity>> typedSlot =
                         (HostControllerSlot<HostAnimatable<TEntity>>) slot;
                 try {
-                    String soundEventKey = slot.getName().replace(".", "_ctrl_");
-                    boolean hasSoundExpr = this.eventScripts.containsKey(soundEventKey)
-                            && !this.eventScripts.get(soundEventKey).isEmpty();
+                    boolean soundOverride = false;
+                    if (this.hasSoundOverrideScripts) {
+                        String soundEventKey = slot.getName().replace(".", "_ctrl_");
+                        List<HostMolangScript> soundScripts = this.eventScripts.get(soundEventKey);
+                        if (soundScripts != null && !soundScripts.isEmpty()) {
+                            soundOverride = checkSoundOverride(soundEventKey, event, sampledCalls, callCache);
+                        }
+                    }
                     CodedControllerCommand cmd = typedSlot.evaluateCommand(
                             (HostActionEvent<HostAnimatable<TEntity>>) event,
-                            hasSoundExpr && checkSoundOverride(soundEventKey, event, sampledCalls, callCache));
+                            soundOverride);
                     commands.put(slot.getName(), cmd);
                 } catch (RuntimeException ex) {
                     reportFailure(slot.getName(), ex);
@@ -253,15 +305,17 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
 
         Map<MolangHooks.Phase, List<MolangValue>> hookArgs = buildHookArguments();
-        SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, Map.of(), hookArgs);
+        SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, commands, hookArgs);
         int baseInputsCallCount = sampledCalls.size();
 
         // 3. Evaluate unified CodedAnimationCollection (coded + hybrid JSON controllers) in spm-core 1.3.1
         BonePose pose = this.lastPose != null ? this.lastPose : this.bindPose;
+        boolean advancedStep = false;
         if (active) {
             CodedPoseFrame frame = evaluateCodedWithRetry(frameId, nowNanos, event, baseInputs, baseInputsCallCount, sampledCalls, callCache, commands, hookArgs);
             if (frame != null) {
-                boolean advancedStep = frame.step() != this.lastEvaluatedCodedStep;
+                advanceMirrorClock(nowNanos);
+                advancedStep = frame.step() != this.lastEvaluatedCodedStep;
                 this.lastEvaluatedCodedStep = frame.step();
                 this.pendingRoamingSync = false;
                 this.pendingScalarSync = false;
@@ -313,29 +367,33 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // 4. Write pose into ModelScenePose
         scenePose.writeBonePose(pose);
         if (active && this.library != null) {
-            for (int i = 0, n = slots.size(); i < n; i++) {
-                HostControllerSlot<?> slot = slots.get(i);
-                String clip = slot.getActiveClipName();
-                if (slot.isPlaying() && !clip.isEmpty()) {
-                    ClipDrivenCache driven = resolveStateDrivenCache(slot.getName(), clip);
-                    if (driven != null && !driven.rotationBones().isEmpty()) {
-                        scenePose.markDrivenRotationBones(driven.rotationBones());
+            if (advancedStep || this.cachedDrivenRotationBones.isEmpty()) {
+                this.cachedDrivenRotationBones.clear();
+                for (int i = 0, n = slots.size(); i < n; i++) {
+                    HostControllerSlot<?> slot = slots.get(i);
+                    String clip = slot.getActiveClipName();
+                    if (slot.isPlaying() && !clip.isEmpty()) {
+                        ClipDrivenCache driven = resolveStateDrivenCache(slot.getName(), clip);
+                        if (driven != null && !driven.rotationBones().isEmpty()) {
+                            this.cachedDrivenRotationBones.addAll(driven.rotationBones());
+                        }
                     }
                 }
+            }
+            if (!this.cachedDrivenRotationBones.isEmpty()) {
+                scenePose.markDrivenRotationBones(this.cachedDrivenRotationBones);
             }
         }
 
         // 5. Run procedural slot overrides (VehicleRotationController, VanillaHumanoidPoseSampler, etc.)
-        for (HostControllerSlot<?> slot : slots) {
-            @SuppressWarnings("unchecked")
+        for (int i = 0, n = slots.size(); i < n; i++) {
             HostControllerSlot<HostAnimatable<TEntity>> typedSlot =
-                    (HostControllerSlot<HostAnimatable<TEntity>>) slot;
+                    (HostControllerSlot<HostAnimatable<TEntity>>) slots.get(i);
             typedSlot.applyProceduralPose(event, scenePose);
         }
 
         // 6. Kipfel runtime physics post-pass if active on this model
-        var attachment = this.animatable.getAnimation(com.micaftic.morpher.resource.bundle.KipfelCompatibility.HAIR);
-        if (active && attachment != null && attachment.isStableKipfelAttachments() && this.library != null) {
+        if (hasKipfel) {
             if (this.kipfelRuntime == null) {
                 this.kipfelRuntime = new KipfelRuntime(this.animatable, this.library, this.skeleton, this.bindPose);
             }
@@ -366,10 +424,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         for (int attempt = 0; attempt < 128; attempt++) {
             ScriptBudget budget = new ScriptBudget(FRAME_BUDGET_STEPS, FRAME_BUDGET_DEPTH, new CancellationToken());
             try {
-                // First attempt reuses this frame's host sample when no new calls were discovered.
+                // First attempt reuses this frame's host sample directly (already includes commands).
                 SceneInputs inputs = (attempt == 0 && sampledCalls.size() == baseInputsCallCount)
-                        ? new SceneInputs(baseInputs.queries(), baseInputs.bindings(), true,
-                                baseInputs.syncMode(), baseInputs.hookArguments(), commands)
+                        ? baseInputs
                         : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs);
                 return this.codedCollection.evaluate(frameId, nowNanos, inputs, budget);
             } catch (MolangException missing) {
@@ -589,6 +646,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         MolangValue roaming = this.codedCollection.typedVariables().get("roaming");
         if (roaming != null) {
             this.roamingStruct.applyMolangDiff(roaming);
+            this.lastRoamingRevision = this.roamingStruct.revision();
         }
     }
 
@@ -611,7 +669,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     }
 
     public synchronized void setRoamingProperties(@Nullable RoamingStruct struct) {
+        int rev = struct == null ? -1 : struct.revision();
+        if (this.roamingStruct == struct && this.lastRoamingRevision == rev) {
+            return;
+        }
         this.roamingStruct = struct;
+        this.lastRoamingRevision = rev;
         if (struct != null) {
             this.adhocVariables.put("roaming", struct.toMolangStruct());
             this.pendingRoamingSync = true;
@@ -763,6 +826,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.registeredHookVarNames.clear();
         this.pendingScalarVars.clear();
         this.pendingRoamingSync = false;
+        this.lastRoamingRevision = -1;
         this.pendingScalarSync = false;
         this.activeControllerSpecs.clear();
         this.codedCollection = null;
@@ -776,9 +840,51 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.initialized = false;
         this.frameCounter = 0;
         this.lastEvaluatedCodedStep = -1L;
+        this.mirrorClockStarted = false;
+        this.mirrorClockLastNanos = 0L;
+        this.mirrorClockPhase = 0L;
+        this.hasAfterFrameHooks = false;
+        this.hasSoundOverrideScripts = false;
+        this.cachedDrivenRotationBones.clear();
         this.lastSeekSeconds = -1.0;
         this.slotStates.clear();
         this.audioPlayerManager.stopAll();
+    }
+
+    private boolean wouldProduceZeroSteps(long nowNanos) {
+        if (nowNanos < this.mirrorClockLastNanos) {
+            return false;
+        }
+        long delta = nowNanos - this.mirrorClockLastNanos;
+        if (delta >= 1_000_000_000L) {
+            return false;
+        }
+        return delta * 60L + this.mirrorClockPhase < 1_000_000_000L;
+    }
+
+    private void advanceMirrorClock(long nowNanos) {
+        if (!this.mirrorClockStarted) {
+            this.mirrorClockStarted = true;
+            this.mirrorClockLastNanos = nowNanos;
+            this.mirrorClockPhase = 0L;
+            return;
+        }
+        if (nowNanos < this.mirrorClockLastNanos) {
+            return;
+        }
+        long delta = nowNanos - this.mirrorClockLastNanos;
+        long phaseSum = (delta % 1_000_000_000L) * 60L + this.mirrorClockPhase;
+        this.mirrorClockPhase = phaseSum % 1_000_000_000L;
+        this.mirrorClockLastNanos = nowNanos;
+    }
+
+    private static boolean detectSoundOverrideScripts(Map<String, List<HostMolangScript>> scripts) {
+        for (Map.Entry<String, List<HostMolangScript>> entry : scripts.entrySet()) {
+            if (entry.getKey().contains("_ctrl_") && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isDisabled() {

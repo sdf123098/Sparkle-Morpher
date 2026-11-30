@@ -123,8 +123,9 @@ public final class Blaze3DRenderPath {
         }
 
         public void prepareView() {
+            overlayScratch.set((float) packedOverlay, 0, 0);
             dynamic = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-                    color, new Vector3f((float) packedOverlay, 0, 0), IDENTITY_MATRIX);
+                    color, overlayScratch, IDENTITY_MATRIX);
         }
 
         public void drawInto(RenderPass pass, net.minecraft.client.renderer.oit.OitStage stage) {
@@ -143,7 +144,12 @@ public final class Blaze3DRenderPath {
             pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
             drawMeshParts(pass, mesh, partMask);
             bones.ssboSubmitted = true;
-            if (partMask != 0) VulkanBoneStorage.drawPhase("part_mask_" + partMask);
+            if (partMask != 0) {
+                VulkanBoneStorage.drawPhase(partMask == 1 ? "part_mask_1"
+                        : partMask == 2 ? "part_mask_2"
+                        : partMask == 3 ? "part_mask_3"
+                        : "part_mask_" + partMask);
+            }
             VulkanBoneStorage.drawPhase(stage != null ? "oit_" + stage : pipeline == Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE ? "outline"
                     : pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE ? "translucent" : "opaque");
             VulkanBoneStorage.ssboDrawSubmitted();
@@ -151,6 +157,10 @@ public final class Blaze3DRenderPath {
                 com.micaftic.morpher.YesSteveModel.LOGGER.info(
                         "[SM-VULKAN-SSBO] zero-alloc bone storage buffer -> GPU skinning draw submitted");
             }
+        }
+
+        public void closeWithSharedFence(VulkanBoneBufferPool.SharedFence sharedFence) {
+            bones.retire(sharedFence);
         }
 
         @Override public void close() { bones.retire(); }

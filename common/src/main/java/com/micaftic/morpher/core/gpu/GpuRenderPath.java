@@ -50,7 +50,9 @@ public final class GpuRenderPath {
     ) {
         long frameId = GpuDebugLog.nextFrame();
         if (translucentTexture) {
-            GpuDebugLog.verbose("frame={} fallback: translucent texture={}", frameId, textureLocation);
+            if (GpuDebugLog.verbose()) {
+                GpuDebugLog.verbose("frame={} fallback: translucent texture={}", frameId, textureLocation);
+            }
             return false;
         }
         if (!SmGraphicsBackendDetector.isRawOpenGlAllowed()) {
@@ -68,7 +70,9 @@ public final class GpuRenderPath {
             return false;
         }
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
-            GpuDebugLog.verbose("frame={} fallback: no baked bones texture={}", frameId, textureLocation);
+            if (GpuDebugLog.verbose()) {
+                GpuDebugLog.verbose("frame={} fallback: no baked bones texture={}", frameId, textureLocation);
+            }
             return false;
         }
         stateCache.invalidate();
@@ -184,14 +188,18 @@ public final class GpuRenderPath {
 
         int alphaMode = 1;
         if (BoneSkinShader.locAlphaMode() >= 0) GL20.glUniform1i(BoneSkinShader.locAlphaMode(), alphaMode);
-        GpuDebugLog.verbose("frame={} draw texture={} translucent={} alphaMode={} partMask={} drawCount={} part3Extra={} vertices={} indices={} proj00={} proj11={} proj22={} root30={} root31={} root32={}",
-                frameId, textureLocation, translucentTexture, alphaMode, renderPartMask, drawCount,
-                (renderPartMask == 1 || renderPartMask == 2) ? mesh.partMask3Count : 0,
-                mesh.vertexCount, mesh.indexCount,
-                projScratch[0], projScratch[5], projScratch[10],
-                rootPose.m30(), rootPose.m31(), rootPose.m32());
+        if (GpuDebugLog.verbose()) {
+            GpuDebugLog.verbose("frame={} draw texture={} translucent={} alphaMode={} partMask={} drawCount={} part3Extra={} vertices={} indices={} proj00={} proj11={} proj22={} root30={} root31={} root32={}",
+                    frameId, textureLocation, translucentTexture, alphaMode, renderPartMask, drawCount,
+                    (renderPartMask == 1 || renderPartMask == 2) ? mesh.partMask3Count : 0,
+                    mesh.vertexCount, mesh.indexCount,
+                    projScratch[0], projScratch[5], projScratch[10],
+                    rootPose.m30(), rootPose.m31(), rootPose.m32());
+        }
         drawMeshParts(mesh, renderPartMask);
-        GpuDebugLog.glError("draw frame=" + frameId);
+        if (GpuDebugLog.enabled()) {
+            GpuDebugLog.glError("draw frame=" + frameId);
+        }
 
         stateCache.bindSsboBase(BoneSkinShader.ssbo, 0);
         stateCache.bindSsbo(0);
@@ -199,7 +207,9 @@ public final class GpuRenderPath {
 
         GlStateManager._glBindVertexArray(0);
         restoreRenderState();
-        GpuDebugLog.glError("restore frame=" + frameId);
+        if (GpuDebugLog.enabled()) {
+            GpuDebugLog.glError("restore frame=" + frameId);
+        }
 
         return true;
     }
@@ -265,7 +275,8 @@ public final class GpuRenderPath {
         }
         try {
             GlTexture glTexture = glTextureView.texture();
-            return new TextureBinding(glTexture.glId(), textureView.baseMipLevel(), textureView.mipLevels());
+            boolean fullRange = textureView.baseMipLevel() == 0 && textureView.mipLevels() == glTexture.getMipLevels();
+            return new TextureBinding(glTexture.glId(), textureView.baseMipLevel(), textureView.mipLevels(), fullRange);
         } catch (RuntimeException ignored) {
             return TextureBinding.EMPTY;
         }
@@ -477,6 +488,9 @@ public final class GpuRenderPath {
         }
 
         private void applyTextureView(TextureBinding texture) {
+            if (texture.fullRange) {
+                return;
+            }
             rememberTextureParameters(texture.id);
             GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, texture.baseMipLevel);
             GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, texture.maxMipLevel());
@@ -516,16 +530,18 @@ public final class GpuRenderPath {
     }
 
     private static final class TextureBinding {
-        private static final TextureBinding EMPTY = new TextureBinding(0, 0, 0);
+        private static final TextureBinding EMPTY = new TextureBinding(0, 0, 0, true);
 
         final int id;
         final int baseMipLevel;
         final int mipLevels;
+        final boolean fullRange;
 
-        TextureBinding(int id, int baseMipLevel, int mipLevels) {
+        TextureBinding(int id, int baseMipLevel, int mipLevels, boolean fullRange) {
             this.id = id;
             this.baseMipLevel = baseMipLevel;
             this.mipLevels = mipLevels;
+            this.fullRange = fullRange;
         }
 
         boolean isValid() {

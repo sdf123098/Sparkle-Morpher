@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentMap;
  */
 final class TouhouLittleMaidAccess {
     static final String MOD_ID = "touhou_little_maid";
+    private static final boolean LOADED = detectLoaded();
 
     private static final ConcurrentMap<MemberKey, Optional<Method>> ZERO_ARG_METHODS = new ConcurrentHashMap<>();
     private static final ConcurrentMap<MemberKey, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
@@ -32,8 +33,16 @@ final class TouhouLittleMaidAccess {
     private TouhouLittleMaidAccess() {
     }
 
+    private static boolean detectLoaded() {
+        try {
+            return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     static boolean isLoaded() {
-        return FabricLoader.getInstance().isModLoaded(MOD_ID);
+        return LOADED;
     }
 
     static boolean isMaid(Entity entity) {
