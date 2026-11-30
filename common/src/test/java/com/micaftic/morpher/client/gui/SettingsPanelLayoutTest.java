@@ -3,6 +3,7 @@ package com.micaftic.morpher.client.gui;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SettingsPanelLayoutTest {
@@ -61,6 +62,58 @@ class SettingsPanelLayoutTest {
             assertEquals(0, performance.listWidth());
             assertEquals(sections.detailsX(), performance.detailX());
             assertEquals(sections.detailsWidth(), performance.detailWidth());
+        }
+    }
+
+    @Test
+    void narrowPanelsFoldTheNavigationIntoACompactRow() {
+        assertTrue(SettingsPanelLayout.usesCompactNavigation(320));
+        assertTrue(SettingsPanelLayout.usesCompactNavigation(480),
+                "854x480 at GUI scale lands near 480 logical px and must not keep a 94 px navigation column");
+        assertFalse(SettingsPanelLayout.usesCompactNavigation(600));
+
+        assertEquals(0, SettingsPanelLayout.columns(0, 0, 480, 320).navigationWidth(),
+                "a compact panel has no navigation column");
+        assertEquals(480, SettingsPanelLayout.columns(0, 0, 480, 320).detailWidth(),
+                "the detail column takes the full width once the navigation folds");
+        assertTrue(SettingsPanelLayout.columns(0, 0, 600, 320).navigationWidth() > 0,
+                "a wide panel keeps the category column");
+    }
+
+    @Test
+    void everySupportedViewportKeepsTheDetailColumnAndRowSplitUsable() {
+        int[] widths = {320, 480, 600, 800};
+        int[] heights = {270, 360, 540};
+        for (int width : widths) {
+            for (int height : heights) {
+                var columns = SettingsPanelLayout.columns(0, 0, width, height);
+                assertTrue(columns.detailWidth() >= SettingsPanelLayout.minimumDetailWidth(),
+                        "detail column must fit a label plus control at " + width + "x" + height
+                                + " (was " + columns.detailWidth() + ")");
+                assertTrue(columns.detailX() + columns.detailWidth() <= width,
+                        "detail column must stay inside the panel at " + width + "x" + height);
+                assertEquals(height, columns.height(), "columns must not shrink the panel at " + width + "x" + height);
+
+                int control = SettingsPanelLayout.controlWidth(width, columns.detailWidth());
+                int label = SettingsPanelLayout.labelWidth(columns.detailWidth(), control);
+                assertTrue(label >= SettingsPanelLayout.MINIMUM_LABEL_WIDTH,
+                        "label column must keep its minimum at " + width + "x" + height + " (was " + label + ")");
+                assertEquals(columns.detailWidth(), label + control + 16,
+                        "label + control + gap must fill the row exactly at " + width + "x" + height);
+                assertTrue(control >= 88, "control must stay clickable at " + width + "x" + height);
+
+                int rowHeight = SettingsViewport.rowHeight(width);
+                var window = SettingsPanelLayout.window(0, height, 0, rowHeight, 40, 0);
+                assertTrue(window.visibleRows() >= 1);
+                if (window.visibleRows() > 1) {
+                    assertTrue(window.visibleRows() * rowHeight + SettingsPanelLayout.BOTTOM_PADDING <= height,
+                            "the last visible row must keep a bottom gap at " + width + "x" + height);
+                }
+                var scrolled = SettingsPanelLayout.window(0, height, 0, rowHeight, 40, 999);
+                assertEquals(scrolled.maxScroll(), scrolled.firstRow(),
+                        "scroll must clamp to the last window at " + width + "x" + height);
+                assertEquals(40, scrolled.endRowExclusive());
+            }
         }
     }
 }

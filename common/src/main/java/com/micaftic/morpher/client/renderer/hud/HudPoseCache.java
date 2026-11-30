@@ -25,6 +25,8 @@ public final class HudPoseCache {
     private static final float SEEK_TIME_EPSILON = 1.0e-3f;
 
     private static volatile boolean valid;
+    /** Set while the local player is rendered in first person, where the world pose cannot serve the HUD. */
+    private static volatile boolean firstPersonFrame;
     private static Entity owner;
     private static ModelScenePose model;
     private static String modelId;
@@ -55,10 +57,15 @@ public final class HudPoseCache {
         // First-person body mods render a world pose with camera-only visibility
         // expressions (hidden/scaled head bones). The packed arrays include those
         // results; clearing allHeadBone alone cannot turn it into a full HUD pose.
+        // Mark the frame so the gate evaluates the HUD pose every frame instead of
+        // alternating a full evaluation with a held sample (that alternation is what
+        // flickers the doll's head between hidden and visible).
         if (CameraUtil.isFirstPerson(animatable)) {
             invalidate();
+            firstPersonFrame = true;
             return;
         }
+        firstPersonFrame = false;
         ModelScenePose currentModel = animatable.getCurrentModel();
         if (currentModel == null
                 || animatable.getLastAnimationEvaluationFrameId() != AnimationFrameProfiler.getRenderFrameId()
@@ -133,12 +140,18 @@ public final class HudPoseCache {
         return headBaseY;
     }
 
+    /** Whether the world render of the local player in this frame was a first-person pass. */
+    public static boolean isFirstPersonFrame() {
+        return firstPersonFrame;
+    }
+
     public static void invalidate() {
         valid = false;
         renderFrameId = -1;
         owner = null;
         model = null;
         modelId = null;
+        firstPersonFrame = false;
     }
 
     private static float sanitizePartialTick(float value) {

@@ -2083,9 +2083,9 @@ public class ModernPlayerModelScreen extends Screen {
 
 
     private SettingsPanelLayout.Columns settingsColumns(){
-        int top=this.layout.top+(layout.contentWidth<480?76:49),bottom=this.layout.top+this.layout.height-12;
-        if(layout.contentWidth<480)return new SettingsPanelLayout.Columns(layout.contentLeft,top,0,layout.contentLeft,layout.contentWidth,Math.max(1,bottom-top));
-        return SettingsPanelLayout.columns(this.layout.contentLeft,top,this.layout.contentWidth,bottom-top);
+        boolean compact=SettingsPanelLayout.usesCompactNavigation(layout.contentWidth);
+        int top=this.layout.top+(compact?76:49),bottom=this.layout.top+this.layout.height-12;
+        return SettingsPanelLayout.columns(this.layout.contentLeft,top,this.layout.contentWidth,Math.max(1,bottom-top));
     }
 
     private Component settingsText(String key, Object... args) {
@@ -2201,8 +2201,16 @@ public class ModernPlayerModelScreen extends Screen {
         settingsExtent(y+h);
         if(row.sectionKey()!=null){drawSection(g,Component.translatable(row.sectionKey()),x+8,ty);return;}
         Component label=Component.translatable(row.labelKey());
-        int controlW=Math.min(width<560?126:150,w/2),cx=x+w-controlW-8;
-        drawText(g,Component.literal(trim(label.getString(),cx-x-16)),x+8,ty);
+        // The control width follows the space the detail column actually has, so a narrow panel keeps a
+        // readable label instead of letting a fixed 126-150 px control squeeze (and later overlap) it.
+        int controlW=SettingsPanelLayout.controlWidth(width,w),cx=x+w-controlW-8;
+        int labelW=SettingsPanelLayout.labelWidth(w,controlW);
+        String labelText=label.getString();
+        String trimmed=trim(labelText,labelW);
+        // Truncated Chinese titles get the full text as a tooltip; the hit is added before the control
+        // hits so clicks and hovers on the control still win.
+        if(!trimmed.equals(labelText))hit(x+4,y,Math.max(1,labelW),h,label,()->setFocused(null));
+        drawText(g,Component.literal(trimmed),x+8,ty);
         if(row.segmented()!=null){var part=row.segmented();int half=(controlW-4)/2;renderSegmentedOption(g,cx,cy,half,bh,part.left(),part.leftSelected(),part.leftAction());renderSegmentedOption(g,cx+half+4,cy,half,bh,part.right(),!part.leftSelected(),part.rightAction());return;}
         if(row.booleanValue()!=null){int bx=x+w-34,sy=y+(h-12)/2;boolean enabled=Boolean.TRUE.equals(row.booleanValue());roundedFill(g,bx,sy,26,12,6,enabled?RED:0x66444444);roundedFill(g,bx+(enabled?15:2),sy+1,9,10,4,TEXT);hit(x,y,w,h-1,label,row.action());return;}
         if(row.action()!=null&&row.decrement()==null&&row.increment()==null){renderTextButton(g,mx,my,cx,cy,controlW,bh,Component.literal(trim(row.valueText(),controlW-12)),row.action());return;}
@@ -4609,7 +4617,7 @@ public class ModernPlayerModelScreen extends Screen {
         int manualW=(w-half-gap*2)/2;
         renderTextButton(g,mx,my,x+half+gap,y,manualW,bh,Component.literal(auditString("hardcoded_087")),()->openCloudLoginForm(false));
         renderTextButton(g,mx,my,x+half+gap*2+manualW,y,w-half-manualW-gap*2,bh,Component.literal(auditString("hardcoded_088")),()->openCloudLoginForm(true));y+=bh+12;
-        int rh=settingRowHeight(),controlW=Math.min(144,w/2);
+        int rh=settingRowHeight(),controlW=SettingsPanelLayout.controlWidth(width,w);
         drawText(g,Component.literal(auditString("hardcoded_089")),x+8,UiElementLayout.centeredY(y,rh,font.lineHeight));
         networkAction(g,mx,my,x+w-controlW,y+(rh-bh)/2,controlW,Component.literal(auditString("hardcoded_059")),connected&&!cloudFormBusy,()->bindCloudIdentity(null));y+=rh;
         String[] labels={"identity_panel.title","scopes","identity_panel.admin_title","targets_acl","performance","offline.title"};

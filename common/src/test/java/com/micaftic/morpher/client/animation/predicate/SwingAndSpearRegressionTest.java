@@ -192,6 +192,49 @@ class SwingAndSpearRegressionTest {
     }
 
     @Test
+    void oneSwingReplaysTheSwingSlotExactlyOnce() {
+        LivingEntityFrameState<LivingEntity> tracker = new LivingEntityFrameState<>(null);
+
+        // Frame 1: click pulse lands, the vanilla swing has not registered yet (predicted later).
+        assertTrue(tracker.markSwingPulseProcessed(7));
+        assertFalse(tracker.consumeVanillaSwingRestart(false, 0.0f, true));
+        assertTrue(tracker.claimSwingReplay(), "the click must replay the swing slot once");
+
+        // Frame 2: the vanilla swing start arrives a tick later; it belongs to the same swing.
+        assertFalse(tracker.consumeVanillaSwingRestart(true, 0.17f, false),
+                "the vanilla start of a click-opened swing must not report a second restart");
+        assertFalse(tracker.claimSwingReplay(),
+                "a single swing must not replay the slot twice (timeline@0 would re-fire v.swing_sword)");
+
+        // Frames 3..: progress advances smoothly, still no replay.
+        assertFalse(tracker.consumeVanillaSwingRestart(true, 0.5f, false));
+        assertFalse(tracker.claimSwingReplay());
+
+        // Held attack: a vanilla wrap is a genuinely new swing and replays exactly once.
+        assertTrue(tracker.consumeVanillaSwingRestart(true, 0.17f, false));
+        assertTrue(tracker.claimSwingReplay());
+        assertFalse(tracker.claimSwingReplay());
+
+        // Release, then a fresh vanilla-only swing (remote entity path) opens its own instance.
+        assertFalse(tracker.consumeVanillaSwingRestart(false, 0.0f, false));
+        assertTrue(tracker.consumeVanillaSwingRestart(true, 0.0f, false));
+        assertTrue(tracker.claimSwingReplay());
+        assertFalse(tracker.claimSwingReplay());
+    }
+
+    @Test
+    void repeatedRenderPassesInOneFrameNeverReplayTwice() {
+        LivingEntityFrameState<LivingEntity> tracker = new LivingEntityFrameState<>(null);
+
+        assertTrue(tracker.markSwingPulseProcessed(3));
+        assertTrue(tracker.claimSwingReplay());
+        // A second evaluation of the same instance in the same/next pass must stay claimed.
+        assertFalse(tracker.claimSwingReplay());
+        assertFalse(tracker.markSwingPulseProcessed(3), "the same pulse sequence is processed once");
+        assertFalse(tracker.claimSwingReplay());
+    }
+
+    @Test
     void spearChargeTimingReachesExhaustedPhaseForAllMaterialTiers() {
         // Netherite: delay=8, dismount=60 -> 68, knockback=115 -> 123, damage=175 -> 183t (9.15s)
         // Wooden:    delay=15, dismount=100 -> 115, knockback=200 -> 215, damage=300 -> 315t (15.75s)

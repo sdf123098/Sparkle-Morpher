@@ -1,7 +1,21 @@
 package com.micaftic.morpher.client.gui;
 
-/** Pure row-window calculation for the settings panel. */
+/**
+ * Pure layout math for the settings panel: row windowing, navigation/detail columns and the label /
+ * control split of a single setting row. No Minecraft types, so it is unit-testable.
+ */
 final class SettingsPanelLayout {
+
+    /** Below this content width the category navigation folds into one compact row. */
+    static final int COMPACT_NAVIGATION_WIDTH = 520;
+
+    /** The label column of a setting row never gets narrower than this. */
+    static final int MINIMUM_LABEL_WIDTH = 96;
+
+    /** Breathing room kept between the last visible row and the bottom edge of the viewport. */
+    static final int BOTTOM_PADDING = 8;
+
+    private static final int ROW_GAP = 16;
 
     private SettingsPanelLayout() {
     }
@@ -10,7 +24,8 @@ final class SettingsPanelLayout {
                          int rowCount, int requestedScroll) {
         int safeRowHeight = Math.max(1, rowHeight);
         int safeRowCount = Math.max(0, rowCount);
-        int availableHeight = Math.max(0, contentBottom - contentTop - Math.max(0, reservedHeight));
+        int availableHeight = Math.max(0,
+                contentBottom - contentTop - Math.max(0, reservedHeight) - BOTTOM_PADDING);
         int visibleRows = Math.max(1, availableHeight / safeRowHeight);
         int maxScroll = Math.max(0, safeRowCount - visibleRows);
         int scroll = Math.max(0, Math.min(maxScroll, requestedScroll));
@@ -23,10 +38,18 @@ final class SettingsPanelLayout {
         }
     }
 
+    /** {@code true} when the panel is too narrow for a navigation column beside the detail column. */
+    static boolean usesCompactNavigation(int width) {
+        return Math.max(1, width) < COMPACT_NAVIGATION_WIDTH;
+    }
+
     static Columns columns(int x, int y, int width, int height) {
         int safeWidth = Math.max(1, width), safeHeight = Math.max(1, height);
+        if (usesCompactNavigation(safeWidth)) {
+            return new Columns(x, y, 0, x, safeWidth, safeHeight);
+        }
         int gap = Math.min(16, safeWidth / 20);
-        int navigationWidth = safeWidth < 600 ? 94 : 120;
+        int navigationWidth = safeWidth < 720 ? 104 : 120;
         navigationWidth = Math.min(navigationWidth, Math.max(1, safeWidth / 2 - gap));
         int detailX = x + navigationWidth + gap;
         return new Columns(x, y, navigationWidth, detailX,
@@ -34,6 +57,37 @@ final class SettingsPanelLayout {
     }
 
     record Columns(int navigationX, int top, int navigationWidth, int detailX, int detailWidth, int height) {}
+
+    /**
+     * Width of the value control at the right end of a setting row.
+     *
+     * <p>Tiered by the space the detail column actually has instead of by the whole screen: on a narrow
+     * window a 144-150 px control used to squeeze the label to nothing, and the control itself could be
+     * wider than the space left after the label.
+     */
+    static int controlWidth(int screenWidth, int detailWidth) {
+        int available = Math.max(1, detailWidth);
+        int preferred;
+        if (available < 200) {
+            preferred = 88;
+        } else if (available < 260) {
+            preferred = 112;
+        } else {
+            preferred = screenWidth < 560 ? 126 : 150;
+        }
+        int maximum = Math.max(1, available - MINIMUM_LABEL_WIDTH - ROW_GAP);
+        return Math.max(1, Math.min(preferred, maximum));
+    }
+
+    /** Width left for the row label after reserving the control and the row paddings. */
+    static int labelWidth(int detailWidth, int controlWidth) {
+        return Math.max(1, Math.max(1, detailWidth) - Math.max(0, controlWidth) - ROW_GAP);
+    }
+
+    /** Smallest detail width at which a label plus a usable control still fit. */
+    static int minimumDetailWidth() {
+        return MINIMUM_LABEL_WIDTH + 88 + ROW_GAP;
+    }
 
     static Sections sections(Columns columns) {
         int gap = Math.min(8, columns.detailWidth() / 24);
