@@ -236,22 +236,22 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     private static PoseValues fromVanillaPose(VanillaHumanoidPoseSampler.PoseSample vanillaPose) {
         PoseValues pose = new PoseValues();
         pose.name = "vanilla";
-        pose.headX = vanillaPose.head.xRot;
+        pose.headX = toStoragePitch(vanillaPose.head.xRot);
         pose.headY = vanillaPose.head.yRot;
         pose.headZ = vanillaPose.head.zRot;
-        pose.bodyX = vanillaPose.body.xRot;
+        pose.bodyX = toStoragePitch(vanillaPose.body.xRot);
         pose.bodyY = vanillaPose.body.yRot;
         pose.bodyZ = vanillaPose.body.zRot;
-        pose.leftArmX = vanillaPose.leftArm.xRot;
+        pose.leftArmX = toStoragePitch(vanillaPose.leftArm.xRot);
         pose.leftArmY = vanillaPose.leftArm.yRot;
         pose.leftArmZ = vanillaPose.leftArm.zRot;
-        pose.rightArmX = vanillaPose.rightArm.xRot;
+        pose.rightArmX = toStoragePitch(vanillaPose.rightArm.xRot);
         pose.rightArmY = vanillaPose.rightArm.yRot;
         pose.rightArmZ = vanillaPose.rightArm.zRot;
-        pose.leftLegX = vanillaPose.leftLeg.xRot;
+        pose.leftLegX = toStoragePitch(vanillaPose.leftLeg.xRot);
         pose.leftLegY = vanillaPose.leftLeg.yRot;
         pose.leftLegZ = vanillaPose.leftLeg.zRot;
-        pose.rightLegX = vanillaPose.rightLeg.xRot;
+        pose.rightLegX = toStoragePitch(vanillaPose.rightLeg.xRot);
         pose.rightLegY = vanillaPose.rightLeg.yRot;
         pose.rightLegZ = vanillaPose.rightLeg.zRot;
         return pose;
@@ -266,16 +266,16 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     private static void applyVanillaLegPose(PoseValues pose, VanillaHumanoidPoseSampler.PoseSample vanillaPose,
                                             float limbSwing, float limbSwingAmount) {
         if (vanillaPose != null) {
-            pose.leftLegX = vanillaPose.leftLeg.xRot;
+            pose.leftLegX = toStoragePitch(vanillaPose.leftLeg.xRot);
             pose.leftLegY = vanillaPose.leftLeg.yRot;
             pose.leftLegZ = vanillaPose.leftLeg.zRot;
-            pose.rightLegX = vanillaPose.rightLeg.xRot;
+            pose.rightLegX = toStoragePitch(vanillaPose.rightLeg.xRot);
             pose.rightLegY = vanillaPose.rightLeg.yRot;
             pose.rightLegZ = vanillaPose.rightLeg.zRot;
             return;
         }
-        pose.leftLegX = Mth.cos(limbSwing * 0.6662f) * 1.4f * limbSwingAmount;
-        pose.rightLegX = Mth.cos(limbSwing * 0.6662f + (float) Math.PI) * 1.4f * limbSwingAmount;
+        pose.leftLegX = toStoragePitch(Mth.cos(limbSwing * 0.6662f) * 1.4f * limbSwingAmount);
+        pose.rightLegX = toStoragePitch(Mth.cos(limbSwing * 0.6662f + (float) Math.PI) * 1.4f * limbSwingAmount);
     }
 
     private static void applyHeldItemPose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose) {
@@ -325,15 +325,15 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         String itemType = InnerClassify.getImportedItemType(stack);
         HumanoidArm arm = armForHand(player, hand);
         if ("bow".equals(itemType)) {
-            setArm(pose, arm, -0.2f, 0.0f, 0.0f);
+            setArm(pose, arm, toStoragePitch(-0.2f), 0.0f, 0.0f);
             return;
         }
         if ("crossbow".equals(itemType) && stack.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(stack)) {
-            setArm(pose, arm, -0.85f, arm == HumanoidArm.RIGHT ? -0.25f : 0.25f, arm == HumanoidArm.RIGHT ? 0.1f : -0.1f);
+            setArm(pose, arm, toStoragePitch(-0.85f), arm == HumanoidArm.RIGHT ? -0.25f : 0.25f, arm == HumanoidArm.RIGHT ? 0.1f : -0.1f);
             return;
         }
         if ("shield".equals(itemType)) {
-            setArm(pose, arm, -0.65f, arm == HumanoidArm.RIGHT ? -0.25f : 0.25f, 0.0f);
+            setArm(pose, arm, toStoragePitch(-0.65f), arm == HumanoidArm.RIGHT ? -0.25f : 0.25f, 0.0f);
             return;
         }
         if ("spear".equals(itemType)) {
@@ -341,8 +341,19 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
             return;
         }
         if (isToolOrWeapon(itemType)) {
-            addArm(pose, arm, -0.25f, 0.0f, arm == HumanoidArm.RIGHT ? 0.08f : -0.08f);
+            addArm(pose, arm, toStoragePitch(-0.25f), 0.0f, arm == HumanoidArm.RIGHT ? 0.08f : -0.08f);
         }
+    }
+
+    /**
+     * 原版姿态角（{@code ModelPart.xRot} 语义：正 = 向后/向下）→ 宿主存储角（正 = 向前/向下看）。
+     *
+     * <p>两者只差一个俯仰符号：宿主的 {@code ModelScenePose} 用 {@code Rz·Ry·Rx} 合成，
+     * 手臂 X 为正即“前平举”（见本类顶部的手臂约定），而原版 {@code xRot} 为正恰恰是向后摆。
+     * 之前这里直接抄原版数字，于是「手持盾/武器」的手臂被摆到身后——用户看到的“手臂朝后”。</p>
+     */
+    private static float toStoragePitch(float vanillaPitch) {
+        return -vanillaPitch;
     }
 
     private static void applyUsePose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose, InteractionHand hand) {
