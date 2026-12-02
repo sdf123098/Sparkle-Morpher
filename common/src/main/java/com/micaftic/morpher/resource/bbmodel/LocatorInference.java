@@ -64,6 +64,9 @@ public final class LocatorInference {
         locator.pivot = estimateElytraLocatorPivot(parent);
         locator.rotation = new float[]{0, 0, 0};
         geometry.bones.add(locator);
+        com.micaftic.morpher.YesSteveModel.LOGGER.debug("[SM-IMPORT] synthesized " + ELYTRA_LOCATOR
+                + " under '" + locator.parentName + "' pivot=("
+                + locator.pivot[0] + ", " + locator.pivot[1] + ", " + locator.pivot[2] + ")");
     }
 
     private static void ensureHandLocator(RawYsmModel.RawGeometry geometry, String locatorName, String[] parentCandidates) {
@@ -131,6 +134,9 @@ public final class LocatorInference {
         return score;
     }
 
+    /** 挂点相对躯干背面的退让量（1/16 格）。原版鞘翅是贴着背板挂的，只需要一点缝避免穿插。 */
+    private static final float ELYTRA_BACK_CLEARANCE = 0.25f;
+
     private static float[] estimateElytraLocatorPivot(RawYsmModel.RawBone parent) {
         Bounds bounds = Bounds.from(parent);
         float[] pivot = parent.pivot == null ? new float[]{0, 24, 2} : parent.pivot.clone();
@@ -139,18 +145,18 @@ public final class LocatorInference {
         }
         // 鞘翅挂在躯干的“上背/肩颈”处，与原版一致：
         //   X 取躯干水平中心；Y 取躯干顶部（肩线）——原版鞘翅模型自带向下延展的翼面，从肩线垂下才是正确观感；
-        //   Z 取躯干背面再略微后移，让翼面贴在背后。
-        // 旧实现此处用 pivot[1] - 6，会把挂点压到躯干中部，导致鞘翅整体偏低、像裙子一样垂到腿上。
+        //   Z 取躯干背面 + 极小退让量。
+        // 旧实现在 Z 上额外 +1.5（1/16 格），且无包围盒时也照加：原版等效偏移约 (0,24,2)、躯干背面即 z=2，
+        // 即“贴背、零外推”。多出来的 1.5 会让翼根离背 0.09 格，模型躯干越薄越明显——这就是“鞘翅位置偏移”。
         if (bounds.valid) {
             return new float[]{
                     (bounds.minX + bounds.maxX) * 0.5f,
                     bounds.maxY,
-                    bounds.maxZ + 1.5f
+                    bounds.maxZ + ELYTRA_BACK_CLEARANCE
             };
         }
-        // 无几何包围盒时退回 body 骨骼 pivot：标准人形 body 的 pivot 位于颈部（上背），
-        // 直接使用该高度并略微后移即可，不再向下偏移。
-        pivot[2] += 1.5f;
+        // 无几何包围盒时退回 body 骨骼 pivot，并按同一口径贴背（不再向下偏移）。
+        pivot[2] += ELYTRA_BACK_CLEARANCE;
         return pivot;
     }
 
