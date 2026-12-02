@@ -26,11 +26,17 @@ public final class CoreEulerCompat {
     }
 
     /**
-     * XYZ(度) → 宿主存储角(度)：结果按 {@code (-a, -b, +c)} 表达同一姿态。
+     * XYZ(度) → 宿主存储角(度)：结果按 {@code (+a, -b, +c)} 表达同一姿态。
      *
      * <p>整条换算只有两次内核调用：作者度 → Core 弧度（{@link AnimationSampler#fromConvention}，
      * {@code POSITIVE_DEGREES}），再由内核 {@link AnimationSampler#reorder} 把 XYZ 表示改写成
      * ZYX 表示（姿态不变，只换欧拉序；万向锁由内核 {@code fromMatrix} 的规则处理）。</p>
+     *
+     * <p><b>为什么 X 不取负（2026-12-02 实测修正）</b>：宿主采样链在把关键帧送进渲染前还会对
+     * X/Z 各取一次负（等价于绕 Y 转 180°）。旧实现这里也把 X 取负，于是「作者 − 内核 − 采样」
+     * 三次符号叠加后，动作的俯仰整体落到了反方向——挥手、挥剑、持盾的手臂全朝身后摆。
+     * 现在 X 保持作者符号，采样那一次取负正好把它翻到宿主约定（+X = 前）。
+     * Y 仍取负：它与采样/镜像配合后侧向才是正确的。</p>
      */
     public static float[] xyzToHostStorage(float xDeg, float yDeg, float zDeg) {
         double[] authoredRadians = AnimationSampler.fromConvention(
@@ -39,9 +45,9 @@ public final class CoreEulerCompat {
         // XYZ 常量 = 转置后的表示（Rz*Ry*Rx）。因此「作者姿态 → 宿主 Rz*Ry*Rx 分解」是 (ZYX → XYZ)。
         double[] zyx = AnimationSampler.reorder(authoredRadians,
                 AnimationSampler.EulerOrder.ZYX, AnimationSampler.EulerOrder.XYZ);
-        // 宿主存储角 = (-deg zyxX, -deg zyxY, +deg zyxZ)（渲染端再对 X/Y 取负、转弧度）。
+        // 宿主存储角 = (+deg zyxX, -deg zyxY, +deg zyxZ)。
         return new float[]{
-                (float) -Math.toDegrees(zyx[0]),
+                (float) Math.toDegrees(zyx[0]),
                 (float) -Math.toDegrees(zyx[1]),
                 (float) Math.toDegrees(zyx[2])};
     }
