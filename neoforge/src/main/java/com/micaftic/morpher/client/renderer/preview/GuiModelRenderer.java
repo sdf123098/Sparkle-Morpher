@@ -76,8 +76,12 @@ public final class GuiModelRenderer {
      * HUD 小人额外选项（§22.2 head mode + 载具对齐）。GUI 预览使用 {@link #GUI_PREVIEW}
      * （偏移为 0、不对齐载具），因此 GUI 预览行为与历史完全一致。
      */
-    public record DollOptions(float headYawOffset, float headYawOffsetO, boolean alignWithVehicle) {
+    public record DollOptions(float headYawOffset, float headYawOffsetO, float headPitch, float headPitchO, boolean alignWithVehicle) {
         public static final DollOptions GUI_PREVIEW = new DollOptions(0.0f, 0.0f, false);
+
+        public DollOptions(float headYawOffset, float headYawOffsetO, boolean alignWithVehicle) {
+            this(headYawOffset, headYawOffsetO, 0.0f, 0.0f, alignWithVehicle);
+        }
     }
 
     /**
@@ -291,8 +295,8 @@ public final class GuiModelRenderer {
         livingEntity.yBodyRotO = previewYaw;
         // Keep yRot/yRotO unchanged: YSM's input_vertical reads getViewYRot(),
         // which must remain the player's real movement-facing yaw during the preview.
-        livingEntity.setXRot(0.0f);
-        livingEntity.xRotO = 0.0f;
+        livingEntity.setXRot(options.headPitch());
+        livingEntity.xRotO = options.headPitchO();
         livingEntity.yHeadRot = previewYaw + headYawOffset;
         livingEntity.yHeadRotO = previewYaw + headYawOffsetO;
 

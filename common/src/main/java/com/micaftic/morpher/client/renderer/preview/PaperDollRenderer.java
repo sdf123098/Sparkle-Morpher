@@ -107,11 +107,15 @@ public final class PaperDollRenderer {
     private static GuiModelRenderer.DollOptions buildDollOptions(LocalPlayer localPlayer) {
         float headYawOffset = 0.0f;
         float headYawOffsetO = 0.0f;
+        float headPitch = 0.0f;
+        float headPitchO = 0.0f;
         if (followPlayerHead()) {
             headYawOffset = GuiModelRenderer.extraPlayerHeadYawOffset(localPlayer);
             headYawOffsetO = GuiModelRenderer.extraPlayerHeadYawOffsetO(localPlayer);
+            headPitch = localPlayer.getXRot();
+            headPitchO = localPlayer.xRotO;
         }
-        return new GuiModelRenderer.DollOptions(headYawOffset, headYawOffsetO, alignWithVehicle());
+        return new GuiModelRenderer.DollOptions(headYawOffset, headYawOffsetO, headPitch, headPitchO, alignWithVehicle());
     }
 
     /** 配置读取容错：配置未就绪时按默认 STRAIGHT 处理。 */

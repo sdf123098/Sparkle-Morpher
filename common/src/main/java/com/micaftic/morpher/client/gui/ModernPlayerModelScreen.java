@@ -3973,7 +3973,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if(previewDragging&&com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button())==0){detailYaw+=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch+(float)dragY*.6f));return true;}
+        if(previewDragging&&com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button())==0){detailYaw-=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch-(float)dragY*.6f));return true;}
         if (com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button()) == 0 && draggingSourceTab != null) {
             for (var tab : sourceTabHits) if (inside(event.x(),event.y(),tab.x(),tab.y(),tab.w(),18) && !tab.instanceId().equals(draggingSourceTab)) {
                 int from=STATE.cloudTabOrder.indexOf(draggingSourceTab),to=STATE.cloudTabOrder.indexOf(tab.instanceId());

@@ -121,6 +121,11 @@ class ModelWingWalkAndUnifiedPipelineTest {
         float stopped = HostEntityFrameState.resolveGroundSpeed(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false);
         assertEquals(0.0f, stopped, 1e-6f);
 
+        // Decaying limbSwingAmount / walkAnimSpeed after physically stopping (tracker/tick/velocity <= 0.05)
+        // must NOT exceed MIN_MOVEMENT_SPEED (0.05) and bounce ctrl.idle back to ctrl.walk.
+        float postStopDecay = HostEntityFrameState.resolveGroundSpeed(0.0f, 0.0f, 0.0f, 0.25f, 0.22f, false);
+        assertTrue(postStopDecay <= 0.05f, "Post-stop limb decay must not bounce back into WALK, got " + postStopDecay);
+
         // Remote player suppression must never fabricate synthetic walk speed from stale tick/velocity/limb values.
         float remoteIdle = HostEntityFrameState.resolveGroundSpeed(0.0f, 4.4f, 3.8f, 0.9f, 0.9f, true);
         assertEquals(0.0f, remoteIdle, 1e-6f);

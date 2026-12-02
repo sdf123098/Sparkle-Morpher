@@ -69,7 +69,122 @@ public final class SpmCoreBoneMatrixWriter {
         return buf.array();
     }
 
+    public static boolean isBoneGlowing(BuiltModel.BakedBone bone, int boneIndex, float[] stateBuffer) {
+        if (stateBuffer != null) {
+            int off = boneIndex * 4 + 3;
+            if (off >= 3 && off < stateBuffer.length) {
+                float override = stateBuffer[off];
+                if (override < 0.0f) {
+                    return false;
+                }
+                if (override >= 1.0f) {
+                    return Math.round(override) - 1 > 0;
+                }
+            }
+        }
+        return bone != null && bone.glow;
+    }
+
+    public static int resolveBonePackedLight(BuiltModel.BakedBone bone, int boneIndex, float[] stateBuffer, int packedLight, boolean disableGlow) {
+        if (disableGlow) {
+            return packedLight;
+        }
+        if (stateBuffer != null) {
+            int off = boneIndex * 4 + 3;
+            if (off >= 3 && off < stateBuffer.length) {
+                float override = stateBuffer[off];
+                if (override < 0.0f) {
+                    return packedLight;
+                }
+                if (override >= 1.0f) {
+                    int level = Math.clamp(Math.round(override) - 1, 0, 15);
+                    if (level == 0) {
+                        return packedLight;
+                    }
+                    if (level >= 15) {
+                        return FULL_BRIGHT_LIGHT;
+                    }
+                    int block = Math.max((packedLight >>> 4) & 0xF, level);
+                    int sky = Math.max((packedLight >>> 20) & 0xF, level);
+                    return (sky << 20) | (block << 4);
+                }
+            }
+        }
+        return (bone != null && bone.glow) ? FULL_BRIGHT_LIGHT : packedLight;
+    }
+
+    public static boolean hasDynamicGlowOverride(float[] stateBuffer, int boneCount) {
+        if (stateBuffer == null || boneCount <= 0) {
+            return false;
+        }
+        int limit = Math.min(boneCount, stateBuffer.length / 4);
+        for (int i = 0; i < limit; i++) {
+            if (stateBuffer[i * 4 + 3] != 0.0f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasAnyGlowingBone(BuiltModel model, float[] stateBuffer) {
+        if (model == null || model.bakedBones == null || model.bakedBones.isEmpty()) {
+            return false;
+        }
+        if (!hasDynamicGlowOverride(stateBuffer, model.bakedBones.size())) {
+            return model.hasGlowBones();
+        }
+        List<BuiltModel.BakedBone> bones = model.bakedBones;
+        for (int i = 0, n = bones.size(); i < n; i++) {
+            if (isBoneGlowing(bones.get(i), i, stateBuffer)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void patchGlowTails(
+            List<BuiltModel.BakedBone> bakedBones,
+            float[] stateBuffer,
+            int packedLight,
+            ByteBuffer out,
+            boolean floatTail
+    ) {
+        int boneCount = bakedBones.size();
+        for (int i = 0; i < boneCount; i++) {
+            BuiltModel.BakedBone bone = bakedBones.get(i);
+            boolean hasOverride = stateBuffer != null
+                    && (i * 4 + 3) < stateBuffer.length
+                    && stateBuffer[i * 4 + 3] != 0.0f;
+            boolean glowing = isBoneGlowing(bone, i, stateBuffer);
+            if (!hasOverride && !glowing) {
+                continue;
+            }
+            int tailPos = i * BONE_RECORD_BYTES + 128;
+            boolean hidden = floatTail ? out.getFloat(tailPos + 4) > 0.5f : out.getInt(tailPos + 4) != 0;
+            if (hidden) {
+                continue;
+            }
+            if (hasOverride) {
+                int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
+                if (floatTail) {
+                    out.putFloat(tailPos, (float) light);
+                } else {
+                    out.putInt(tailPos, light);
+                }
+            }
+            if (floatTail) {
+                out.putFloat(tailPos + 8, glowing ? 1.0f : 0.0f);
+            } else {
+                out.putInt(tailPos + 8, glowing ? 1 : 0);
+            }
+        }
+    }
+
     public static BonePose toBonePose(List<BuiltModel.BakedBone> bones, float[] boneParams) {
+        return toBonePose(bones, boneParams, null);
+    }
+
+    public static BonePose toBonePose(List<BuiltModel.BakedBone> bones, float[] boneParams, float[] stateBuffer) {
         int n = bones.size();
         float[] rotations = new float[n * 3];
         float[] translations = new float[n * 3];
@@ -91,7 +206,7 @@ public final class SpmCoreBoneMatrixWriter {
             scales[v + 2] = boneParams[p + 8];
             ownHidden[i] = boneParams[p + 9] != 0.0f;
             childrenHidden[i] = boneParams[p + 10] != 0.0f;
-            glow[i] = bones.get(i).glow ? 15 : 255;
+            glow[i] = isBoneGlowing(bones.get(i), i, stateBuffer) ? 15 : 255;
         }
         return new BonePose(rotations, translations, scales, ownHidden, childrenHidden, glow);
     }
@@ -239,6 +354,9 @@ public final class SpmCoreBoneMatrixWriter {
         // produces identical bytes.
         if (writeEvaluatedNative(cache, boneCount, rootPose, rootNormal, boneParams, stateBuffer,
                 packedLight, out, floatTail)) {
+            if (model.hasGlowBones() || hasDynamicGlowOverride(stateBuffer, boneCount)) {
+                patchGlowTails(model.bakedBones, stateBuffer, packedLight, out, floatTail);
+            }
             return true;
         }
         Scratch scratch = SCRATCH.get();
@@ -348,8 +466,10 @@ public final class SpmCoreBoneMatrixWriter {
             out.putFloat(0.0f);
             out.putFloat(1.0f);
 
-            int light = bakedBones.get(i).glow ? FULL_BRIGHT_LIGHT : packedLight;
-            writeTail(out, light, false, floatTail);
+            BuiltModel.BakedBone bone = bakedBones.get(i);
+            boolean glowing = isBoneGlowing(bone, i, stateBuffer);
+            int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
+            writeTail(out, light, false, glowing, floatTail);
         }
 
         out.flip();
@@ -686,19 +806,19 @@ public final class SpmCoreBoneMatrixWriter {
     private static void writeHiddenBoneFallback(ByteBuffer out, boolean floatTail) {
         writeIdentity4(out);
         writeIdentity4(out);
-        writeTail(out, 0, true, floatTail);
+        writeTail(out, 0, true, false, floatTail);
     }
 
-    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean floatTail) {
+    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean emissive, boolean floatTail) {
         if (floatTail) {
             out.putFloat((float) light);
             out.putFloat(hidden ? 1.0f : 0.0f);
-            out.putFloat(0.0f);
+            out.putFloat(emissive ? 1.0f : 0.0f);
             out.putFloat(0.0f);
         } else {
             out.putInt(light);
             out.putInt(hidden ? 1 : 0);
-            out.putInt(0);
+            out.putInt(emissive ? 1 : 0);
             out.putInt(0);
         }
     }

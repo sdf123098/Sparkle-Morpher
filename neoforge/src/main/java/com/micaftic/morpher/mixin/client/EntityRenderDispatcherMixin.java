@@ -80,18 +80,23 @@ public class EntityRenderDispatcherMixin {
         if (entity instanceof Projectile projectile && ProjectileCapability.hasAny()) {
             if (!ConfigPolicies.render().disableProjectileModel()) {
                 bufferSource = MultiBufferSource.submit(collector, poseStack);
-                if (projectile instanceof FishingHook fishingHook) {
-                    boolean shouldRenderVanilla = CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                com.micaftic.morpher.client.renderer.SubmitRenderContext.set(collector);
+                try {
+                    if (projectile instanceof FishingHook fishingHook) {
+                        boolean shouldRenderVanilla = CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                        if (!shouldRenderVanilla) {
+                            bufferSource.endBatch();
+                        }
+                        return shouldRenderVanilla;
+                    }
+                    boolean shouldRenderVanilla = CustomProjectileRenderer.renderProjectile(projectile, entityYaw, partialTick, poseStack, bufferSource, packedLight);
                     if (!shouldRenderVanilla) {
                         bufferSource.endBatch();
                     }
                     return shouldRenderVanilla;
+                } finally {
+                    com.micaftic.morpher.client.renderer.SubmitRenderContext.set(null);
                 }
-                boolean shouldRenderVanilla = CustomProjectileRenderer.renderProjectile(projectile, entityYaw, partialTick, poseStack, bufferSource, packedLight);
-                if (!shouldRenderVanilla) {
-                    bufferSource.endBatch();
-                }
-                return shouldRenderVanilla;
             }
         }
         if (TouhouMaidCompat.isMaidEntity(entity)) {

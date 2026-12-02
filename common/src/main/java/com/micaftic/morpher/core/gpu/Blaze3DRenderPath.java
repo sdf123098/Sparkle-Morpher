@@ -75,7 +75,7 @@ public final class Blaze3DRenderPath {
             if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer, packedLight, bones)) return null;
             if (bonePass != com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass.ALL) {
                 for (int i = 0; i < model.bakedBones.size(); i++) {
-                    boolean glow = model.bakedBones.get(i).glow;
+                    boolean glow = SpmCoreBoneMatrixWriter.isBoneGlowing(model.bakedBones.get(i), i, stateBuffer);
                     if (glow != (bonePass == com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass.GLOW)) {
                         bones.putFloat(i * 144 + 132, 1.0f);
                     }
