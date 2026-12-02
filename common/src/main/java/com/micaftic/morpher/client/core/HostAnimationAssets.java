@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -237,6 +238,49 @@ public final class HostAnimationAssets {
                 if (target != null && !target.equals(bone.boneName)) {
                     changed = true;
                     mapped.add(cloneBoneAnimation(bone, target));
+                } else {
+                    mapped.add(bone);
+                }
+            }
+            if (!changed) {
+                return this;
+            }
+            RawYsmModel.RawAnimation copy = shallowCopyHeader(this.raw, this.name);
+            copy.boneAnimations = mapped;
+            copy.soundEffects = this.raw.soundEffects;
+            copy.timelineEvents = this.raw.timelineEvents;
+            return new ClipSpec(this.name, copy, this.programExpressions, this.sourceKey,
+                    this.fromPrimaryAssembly, this.stableKipfelAttachments);
+        }
+
+        /**
+         * 重映射骨骼名的同时，对"侧向相反"的骨骼做镜像式改写。
+         *
+         * <p>动作预设按 vanilla 人形参照系作者化（右肢在 −X），导入的 bbmodel / figura 常常
+         * 左右相反。只换名字不换符号，会让所有带 Y/Z 分量的旋转整体镜像：挥手朝反方向摆、
+         * 腾空时双腿由"张开"变"内收"。</p>
+         *
+         * <p>镜像数学（宿主合成序为 {@code Rz·Ry·Rx}，见 {@code SpmRenderMath.rotateMatrixAroundBone}）：
+         * 关于 YZ 平面反射 {@code M = diag(-1,1,1)} 有
+         * {@code M·(Rz(c)Ry(b)Rx(a))·M = Rz(-c)Ry(-b)Rx(a)}，
+         * 故 <b>rotation</b> 的 {@code (x,y,z) → (x,-y,-z)}；<b>position</b> 按点变换取 {@code (-x,y,z)}；
+         * <b>scale</b> 不取反（轴向缩放对镜像不敏感，取反反而会翻转面朝）。</p>
+         *
+         * <p>Molang 字符串分量无法静态取反，保持原样——宁可少镜像一个轴，也不要破坏表达式。</p>
+         *
+         * @param boneMapper 预设骨名 → 目标骨名
+         * @param mirror     {@code (预设骨名, 目标骨名) → 是否镜像}
+         */
+        public ClipSpec withMirroredBoneRemap(UnaryOperator<String> boneMapper, BiPredicate<String, String> mirror) {
+            boolean changed = false;
+            List<RawYsmModel.RawBoneAnimation> mapped = new ArrayList<>(this.raw.boneAnimations.size());
+            for (RawYsmModel.RawBoneAnimation bone : this.raw.boneAnimations) {
+                String target = boneMapper.apply(bone.boneName);
+                boolean renamed = target != null && !target.equals(bone.boneName);
+                boolean mirrored = target != null && mirror.test(bone.boneName, target);
+                if (renamed || mirrored) {
+                    changed = true;
+                    mapped.add(cloneBoneAnimationForTarget(bone, renamed ? target : bone.boneName, mirrored));
                 } else {
                     mapped.add(bone);
                 }
@@ -1358,5 +1402,80 @@ public final class HostAnimationAssets {
         copy.position = new ArrayList<>(src.position);
         copy.scale = new ArrayList<>(src.scale);
         return copy;
+    }
+
+    /**
+     * 克隆一条骨骼动画并重命名；{@code mirrored} 为真时按 {@link ClipSpec#withMirroredBoneRemap}
+     * 的约定镜像 rotation 的 Y/Z 与 position 的 X。
+     */
+    private static RawYsmModel.RawBoneAnimation cloneBoneAnimationForTarget(RawYsmModel.RawBoneAnimation src,
+                                                                          String boneName, boolean mirrored) {
+        RawYsmModel.RawBoneAnimation copy = cloneBoneAnimation(src, boneName);
+        if (!mirrored) {
+            return copy;
+        }
+        copy.rotation = mirrorKeyframes(src.rotation, true);
+        copy.position = mirrorKeyframes(src.position, false);
+        return copy;
+    }
+
+    /** 深拷贝关键帧列表（避免与源 clip 共享可变帧）；{@code flipYZ} 为真时镜像 rotation，否则镜像 position 的 X。 */
+    private static List<RawYsmModel.RawKeyframe> mirrorKeyframes(List<RawYsmModel.RawKeyframe> src, boolean flipYZ) {
+        List<RawYsmModel.RawKeyframe> out = new ArrayList<>(src.size());
+        for (RawYsmModel.RawKeyframe frame : src) {
+            out.add(frame == null ? null : mirrorKeyframe(frame, flipYZ));
+        }
+        return out;
+    }
+
+    private static RawYsmModel.RawKeyframe mirrorKeyframe(RawYsmModel.RawKeyframe src, boolean flipYZ) {
+        RawYsmModel.RawKeyframe copy = new RawYsmModel.RawKeyframe();
+        copy.timestamp = src.timestamp;
+        copy.interpolationMode = src.interpolationMode;
+        copy.hasPreData = src.hasPreData;
+        copy.bezierLeftValue = src.bezierLeftValue;
+        copy.bezierRightValue = src.bezierRightValue;
+        copy.bezierLeftTime = src.bezierLeftTime;
+        copy.bezierRightTime = src.bezierRightTime;
+        copy.bezierLinked = src.bezierLinked;
+        copy.postData = mirrorTriplet(src.postData, flipYZ);
+        copy.preData = mirrorTriplet(src.preData, flipYZ);
+        return copy;
+    }
+
+    /**
+     * {@code flipYZ=true}（rotation）：{@code (x,y,z) → (x,-y,-z)}；
+     * {@code flipYZ=false}（position）：{@code (x,y,z) → (-x,y,z)}。
+     * 任一分量不是数值（Molang）时整组保持原样。
+     */
+    private static Object[] mirrorTriplet(Object[] data, boolean flipYZ) {
+        if (data == null || data.length < 3) {
+            return data;
+        }
+        if (!(data[0] instanceof Number) || !(data[1] instanceof Number) || !(data[2] instanceof Number)) {
+            return data;
+        }
+        Object[] out = data.clone();
+        if (flipYZ) {
+            out[1] = negateNumber((Number) data[1]);
+            out[2] = negateNumber((Number) data[2]);
+        } else {
+            out[0] = negateNumber((Number) data[0]);
+        }
+        return out;
+    }
+
+    /** 取负并保持原数值类型，避免下游按 {@code Double} 强转时炸。 */
+    private static Number negateNumber(Number value) {
+        if (value instanceof Double) {
+            return -(Double) value;
+        }
+        if (value instanceof Long) {
+            return -(Long) value;
+        }
+        if (value instanceof Integer) {
+            return -(Integer) value;
+        }
+        return -(Float) value.floatValue();
     }
 }
