@@ -1,0 +1,102 @@
+/**
+ * Distribution resource slimming for the bundled Bedrock asset JSON.
+ *
+ * `common/src/main/resources/assets/sparkle_morpher/{builtin,action_presets}/**` are
+ * authored as human-readable, CRLF, heavily indented JSON (the default model geometry is
+ * 17.9 MB of it). Every consumer parses those files with Gson (`YsmAnimationParsing`,
+ * `YSMFolderDeserializer`, the Bedrock geometry reader), so indentation and line breaks are
+ * never observed at runtime. This task rewrites the *processed* copies as single-line
+ * documents, keeping every byte inside string literals untouched: the transform only drops
+ * space/tab/CR/LF that occur outside a quoted string, so numbers, escapes and key order stay
+ * byte-identical and parsing sees an identical token stream.
+ *
+ * Deliberate exclusions:
+ *  - `fabric.mod.json`, `neoforge.mods.toml`, mixin configs, `native-manifest.json` and the
+ *    language files keep their formatting: loaders and `verify-distribution.gradle` read
+ *    them as metadata, and readability there is worth more than the few KB.
+ *  - `assets/sparkle_morpher/builtin/` and `assets/sparkle_morpher/action_presets/` ship the
+ *    same eleven animation files on purpose (the preset namespace must never fall back to
+ *    the bundled model — see `BuiltinActionResourceIsolationTest`). Identical inputs produce
+ *    identical output here, so that byte-identity is preserved by construction.
+ *
+ * Nothing is removed and no entry name changes, so `verifyDistributionArtifact` sees the
+ * same entry inventory it audits today. Everything the action needs is captured during
+ * configuration, so the task action never touches the `Project` instance at execution time.
+ */
+
+// Asset roots whose JSON is whitespace-normalised. Both loaders share this list; the roots
+// live in `common/src/main/resources`, so the rule has to be identical on both sides.
+def slimRoots = [
+        'assets/sparkle_morpher/builtin',
+        'assets/sparkle_morpher/action_presets'
+]
+ext.distributionSlimJsonRoots = slimRoots
+
+def processedResources = layout.buildDirectory.dir('resources/main')
+
+/**
+ * Removes insignificant JSON whitespace while leaving every string literal (and everything
+ * inside it, including escaped quotes) untouched.
+ */
+static String dropInsignificantJsonWhitespace(String text) {
+    StringBuilder out = new StringBuilder(text.length())
+    boolean quoted = false
+    boolean escaped = false
+    for (int i = 0; i < text.length(); i++) {
+        char c = text.charAt(i)
+        if (quoted) {
+            out.append(c)
+            if (escaped) {
+                escaped = false
+            } else if (c == (char) '\\') {
+                escaped = true
+            } else if (c == (char) '"') {
+                quoted = false
+            }
+            continue
+        }
+        if (c == (char) '"') {
+            quoted = true
+            out.append(c)
+        } else if (c != (char) ' ' && c != (char) '\t' && c != (char) '\r' && c != (char) '\n') {
+            out.append(c)
+        }
+    }
+    return out.toString()
+}
+
+tasks.named('processResources', ProcessResources) {
+    doLast {
+        File resourcesRoot = processedResources.get().asFile
+        if (!resourcesRoot.isDirectory()) {
+            return
+        }
+        int rewritten = 0
+        long before = 0L
+        long after = 0L
+        slimRoots.each { String relativeRoot ->
+            File root = new File(resourcesRoot, relativeRoot)
+            if (!root.isDirectory()) {
+                return
+            }
+            root.eachFileRecurse { File file ->
+                if (!file.isFile() || !file.name.toLowerCase(java.util.Locale.ROOT).endsWith('.json')) {
+                    return
+                }
+                String text = file.getText('UTF-8')
+                String slim = dropInsignificantJsonWhitespace(text)
+                if (slim == text) {
+                    return
+                }
+                before += file.length()
+                file.setText(slim, 'UTF-8')
+                after += file.length()
+                rewritten++
+            }
+        }
+        if (rewritten > 0) {
+            logger.lifecycle("Slimmed ${rewritten} bundled asset JSON files for ${path}: " +
+                    "${String.format('%,d', before)} -> ${String.format('%,d', after)} bytes before compression.")
+        }
+    }
+}
