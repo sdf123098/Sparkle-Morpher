@@ -7,8 +7,8 @@ ORIG_PATH="$PATH"
 case "$(basename "$PWD")" in
   *1.21.1*)
     # Gradle wrapper 8.12.1 需要 JDK21
-    export JAVA_HOME="C:\\Program Files\\Java\\jdk-21.0.12"
-    export PATH="/c/Program Files/Java/jdk-21.0.12/bin:$ORIG_PATH"
+    export JAVA_HOME="C:\\Program Files\\Eclipse Adoptium\\jdk-21.0.13.9-hotspot"
+    export PATH="/c/Program Files/Eclipse Adoptium/jdk-21.0.13.9-hotspot/bin:$ORIG_PATH"
     if [ -f "settings.gradle" ] && grep -q "^include 'common'" settings.gradle 2>/dev/null; then
       T=":common:test"
     else
