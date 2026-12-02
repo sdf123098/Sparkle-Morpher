@@ -316,7 +316,11 @@ public class ModelAssemblyFactory {
         if (source == null || source.isEmpty() || semanticSkeleton.getBoneTargets().isEmpty()) {
             return source;
         }
-        return source.withBoneRemap(boneName -> presetBoneTarget(boneName, semanticSkeleton));
+        // 预设以 vanilla 人形参照系作者化（右肢 −X）；模型左右相反时符号必须一起镜像，
+        // 否则挥手朝反方向摆、腾空双腿由张开变内收。判据在 SemanticSkeleton 里（可单测）。
+        return source.withMirroredBoneRemap(
+                boneName -> presetBoneTarget(boneName, semanticSkeleton),
+                semanticSkeleton::mirrorsPresetBone);
     }
 
     private static String presetBoneTarget(String presetBoneName, SemanticSkeleton semanticSkeleton) {
@@ -339,6 +343,7 @@ public class ModelAssemblyFactory {
 
     private static SemanticSkeleton buildSemanticSkeleton(BuiltModel mainModel) {
         LinkedHashMap<String, String> normalizedToActual = new LinkedHashMap<>();
+        LinkedHashMap<String, Float> sideByActual = new LinkedHashMap<>();
         if (mainModel != null && mainModel.bones != null) {
             for (ModelBone bone : mainModel.bones) {
                 String actual = bone.getName();
@@ -348,6 +353,8 @@ public class ModelAssemblyFactory {
                 String normalized = normalizeBoneName(actual);
                 if (!normalized.isEmpty()) {
                     normalizedToActual.putIfAbsent(normalized, actual);
+                    // 侧向 = 枢轴 X 的符号（模型空间，1/16 格）。0 表示正中骨骼，按“不镜像”处理。
+                    sideByActual.putIfAbsent(actual, Math.signum(bone.getPivotX()));
                 }
             }
         }
@@ -368,7 +375,7 @@ public class ModelAssemblyFactory {
         registerSemanticBone(normalizedToActual, bones, "RIGHT_FOOT", "rightfoot", "rightboot");
         registerSemanticBone(normalizedToActual, bones, "LEFT_HAND_LOCATOR", "lefthandlocator", "leftitem");
         registerSemanticBone(normalizedToActual, bones, "RIGHT_HAND_LOCATOR", "righthandlocator", "rightitem");
-        return bones.isEmpty() ? SemanticSkeleton.EMPTY : new SemanticSkeleton(bones);
+        return bones.isEmpty() ? SemanticSkeleton.EMPTY : new SemanticSkeleton(bones, sideByActual);
     }
 
     private static void registerSemanticBone(Map<String, String> normalizedToActual, Map<String, String> out, String semanticName, String... candidates) {
