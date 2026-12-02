@@ -139,6 +139,10 @@ processResources {
     }
 }
 
+// Whitespace-normalises the bundled Bedrock asset JSON after the resources are processed.
+// Applied symmetrically by :fabric; see gradle/resource-slimming.gradle.
+apply from: rootProject.file('gradle/resource-slimming.gradle')
+
 dependencies {
     // Optional at runtime. Used only to compile the TaCZ 1.21.1 compatibility bridge.
     compileOnly "maven.modrinth:OypNE65K:wPvGWIj9"

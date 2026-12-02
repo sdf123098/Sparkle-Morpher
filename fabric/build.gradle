@@ -119,6 +119,10 @@ processResources {
     }
 }
 
+// Whitespace-normalises the bundled Bedrock asset JSON after the resources are processed.
+// Applied symmetrically by :neoforge; see gradle/resource-slimming.gradle.
+apply from: rootProject.file('gradle/resource-slimming.gradle')
+
 shadowJar {
     configurations = [project.configurations.shadowBundle]
     archiveClassifier = 'dev-shadow'
