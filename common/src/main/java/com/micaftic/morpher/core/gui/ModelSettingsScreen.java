@@ -330,7 +330,7 @@ public class ModelSettingsScreen extends OptionScreen {
         boolean scrollable = maxScroll > 0;
         int listW = scrollable ? b.w - 3 : b.w;
 
-        RoulettePanelStyle.secondaryGlassPanel(g, b.x, b.y, b.w, b.h);
+        RoulettePanelStyle.roundedSurface(g, b.x, b.y, b.w, b.h, 5, 0xF212161E, 0x48FFFFFF);
         int current = currentIndex(item);
         for (int row = 0; row < b.visible; row++) {
             int i = row + dropdownScroll;

@@ -96,11 +96,12 @@ final class SpmCoreBoneMatrixWriterTest {
         for (int i = 0; i < 16; i++) {
             assertEquals(expRootArr[i], readRoot[i], 1e-4f, "root matrix element " + i);
         }
-        // root tail (float)
+        // root tail (float): non-glow -> meta.z = 0.0
         assertEquals((float) 0x00F0, outFloat.getFloat(128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(132), 1e-4f);
+        assertEquals(0.0f, outFloat.getFloat(136), 1e-4f);
 
-        // child matrix & glow light + hidden=0
+        // child matrix & glow light + hidden=0 + emissive(meta.z)=1.0
         float[] readChild = new float[16];
         for (int i = 0; i < 16; i++) {
             readChild[i] = outFloat.getFloat(144 + i * 4);
@@ -112,9 +113,18 @@ final class SpmCoreBoneMatrixWriterTest {
         }
         assertEquals((float) SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outFloat.getFloat(144 + 128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(144 + 132), 1e-4f);
+        assertEquals(1.0f, outFloat.getFloat(144 + 136), 1e-4f);
 
-        // hidden_child hidden=1.0
+        // hidden_child hidden=1.0, emissive=0.0
         assertEquals(1.0f, outFloat.getFloat(2 * 144 + 132), 1e-4f);
+        assertEquals(0.0f, outFloat.getFloat(2 * 144 + 136), 1e-4f);
+
+        // HUD/preview fullbright packedLight must NOT mark non-glow root bone as emissive!
+        ByteBuffer outFullBright = ByteBuffer.allocateDirect(3 * 144).order(ByteOrder.LITTLE_ENDIAN);
+        assertTrue(SpmCoreBoneMatrixWriter.writeEvaluated(model, rootPose, rootNormal, params, null,
+                SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outFullBright, true));
+        assertEquals(0.0f, outFullBright.getFloat(136), 1e-4f, "non-glow bone must keep meta.z=0 at FULL_BRIGHT_LIGHT");
+        assertEquals(1.0f, outFullBright.getFloat(144 + 136), 1e-4f, "glow bone must set meta.z=1 at FULL_BRIGHT_LIGHT");
 
         // locator for root = [0, 24, 0], hidden_child stayed 0
         assertEquals(0.0f, stateBuffer[0], 1e-3f);
@@ -127,8 +137,11 @@ final class SpmCoreBoneMatrixWriterTest {
         assertTrue(SpmCoreBoneMatrixWriter.writeEvaluated(model, rootPose, rootNormal, params, null, 0x00F0, outInt, false));
         assertEquals(0x00F0, outInt.getInt(128));
         assertEquals(0, outInt.getInt(132));
+        assertEquals(0, outInt.getInt(136));
         assertEquals(SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outInt.getInt(144 + 128));
+        assertEquals(1, outInt.getInt(144 + 136));
         assertEquals(1, outInt.getInt(2 * 144 + 132));
+        assertEquals(0, outInt.getInt(2 * 144 + 136));
 
         Matrix4f[] localMats = new Matrix4f[3];
         boolean[] visible = new boolean[3];

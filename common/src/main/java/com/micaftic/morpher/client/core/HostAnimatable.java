@@ -353,7 +353,16 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     public void setCustomAnimations(@NotNull HostActionEvent<HostAnimatable<TEntity>> event) {
         float currentTick = event.currentTick;
         boolean active = !shouldSkipAnimation(event);
-        if (currentTick > this.lastTick) {
+        if (currentTick < this.lastTick - 1.0f) {
+            this.hasUpdatedThisTick = false;
+            this.isTickTriggered = false;
+            this.lastTick = currentTick;
+            this.startTick = currentTick;
+            this.limbSwingTracked = 0.0f;
+            this.rateLimiter.setRefreshRate(getRefreshRate());
+            this.isFirstFrameAfterReset = true;
+            this.needsReset = false;
+        } else if (currentTick > this.lastTick) {
             this.hasUpdatedThisTick = false;
             this.isTickTriggered = false;
             this.lastTick = currentTick;

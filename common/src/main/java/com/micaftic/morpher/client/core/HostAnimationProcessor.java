@@ -16,6 +16,7 @@ import dev.spm.core.scene.CodedAnimationCollection;
 import dev.spm.core.scene.CodedControllerCommand;
 import dev.spm.core.scene.CodedControllerDefinition;
 import dev.spm.core.scene.CodedControllerSnapshot;
+import dev.spm.core.scene.CodedLoopMode;
 import dev.spm.core.scene.CodedPlayDecision;
 import dev.spm.core.scene.CodedPoseFrame;
 import dev.spm.core.scene.MolangBindings;
@@ -214,6 +215,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.programs.values().forEach(AnimationProgramRuntime::close);
             this.programs.clear();
             this.activeSlotPrograms.clear();
+            this.mirrorClockStarted = false;
+            this.mirrorClockPhase = 0L;
+            this.lastPose = null;
+            this.animatable.getPositionTracker().reset();
         }
         this.programWorld = world;
 
@@ -283,17 +288,23 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 HostControllerSlot<HostAnimatable<TEntity>> typedSlot =
                         (HostControllerSlot<HostAnimatable<TEntity>>) slot;
                 try {
+                    CodedControllerCommand scriptCmd = null;
                     boolean soundOverride = false;
                     if (this.hasSoundOverrideScripts) {
                         String soundEventKey = slot.getName().replace(".", "_ctrl_");
                         List<HostMolangScript> soundScripts = this.eventScripts.get(soundEventKey);
                         if (soundScripts != null && !soundScripts.isEmpty()) {
-                            soundOverride = checkSoundOverride(soundEventKey, event, sampledCalls, callCache);
+                            ControllerScriptOutcome outcome = evaluateControllerScript(
+                                    slot, soundEventKey, event, sampledCalls, callCache);
+                            scriptCmd = outcome.command;
+                            soundOverride = outcome.soundOverride;
                         }
                     }
-                    CodedControllerCommand cmd = typedSlot.evaluateCommand(
-                            (HostActionEvent<HostAnimatable<TEntity>>) event,
-                            soundOverride);
+                    CodedControllerCommand cmd = scriptCmd != null
+                            ? scriptCmd
+                            : typedSlot.evaluateCommand(
+                                    (HostActionEvent<HostAnimatable<TEntity>>) event,
+                                    soundOverride);
                     commands.put(slot.getName(), cmd);
                 } catch (RuntimeException ex) {
                     reportFailure(slot.getName(), ex);
@@ -317,9 +328,14 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 advanceMirrorClock(nowNanos);
                 advancedStep = frame.step() != this.lastEvaluatedCodedStep;
                 this.lastEvaluatedCodedStep = frame.step();
-                this.pendingRoamingSync = false;
-                this.pendingScalarSync = false;
-                this.pendingScalarVars.clear();
+                if (advancedStep) {
+                    // Only clear pending GUI/script variable sync flags once a real 60Hz core step
+                    // has executed BEFORE_STEP; clearing them on zero-step high-FPS frames silently
+                    // drops wheel clicks and lets syncRoamingFromCore() revert them on the next step.
+                    this.pendingRoamingSync = false;
+                    this.pendingScalarSync = false;
+                    this.pendingScalarVars.clear();
+                }
                 if (!advancedStep && this.lastPose != null && frame.effects().isEmpty()) {
                     // Zero-step frame (e.g. 120-240Hz render frame between 60Hz animation ticks):
                     // reuse the already-evaluated pose without re-allocating.
@@ -337,7 +353,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         }
                         CodedControllerSnapshot snap = snapByName.get(slot.getName());
                         if (snap != null) {
-                            slot.updateFeedback(snap.selectedClip(), snap.animationTimeSeconds(), snap.contributing(), false);
+                            boolean finished = !snap.contributing()
+                                    || (snap.selectedClip().isEmpty() && slot.isPlaying());
+                            slot.updateFeedback(snap.selectedClip(), snap.animationTimeSeconds(), snap.contributing(), finished);
                             this.animatable.setAnimationState(slot.getName(),
                                     snap.contributing() ? HostPlayState.State.RUNNING : HostPlayState.State.IDLE);
                             if (!snap.contributing()) {
@@ -445,18 +463,197 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         return null;
     }
 
-    private boolean checkSoundOverride(
+    private record ControllerScriptOutcome(@Nullable CodedControllerCommand command, boolean soundOverride) {
+        static final ControllerScriptOutcome NONE = new ControllerScriptOutcome(null, false);
+    }
+
+    private ControllerScriptOutcome evaluateControllerScript(
+            HostControllerSlot<?> slot,
             String eventKey,
             HostActionEvent<?> event,
             Map<MolangBindings.Call, MolangValue> sampledCalls,
             HostMolangBindings.FrameCallCache callCache) {
         List<HostMolangScript> list = this.eventScripts.get(eventKey);
         if (list == null || list.isEmpty()) {
-            return false;
+            return ControllerScriptOutcome.NONE;
         }
-        MolangValue result = evaluateScriptWithRetry(list.getFirst(), event, sampledCalls, callCache, null);
-        int code = (int) result.number();
-        return code == 2 || code == 3 || code == 4;
+        HostMolangScript script = list.getFirst();
+        if (script == null || !script.parsedSuccessfully()) {
+            return ControllerScriptOutcome.NONE;
+        }
+        Map<MolangBindings.Call, MolangValue> scriptCalls = new HashMap<>(sampledCalls);
+        Map<String, MolangValue> beforeVars = snapshotHostAndCoreVariables();
+        Map<String, MolangValue> afterVars = new LinkedHashMap<>();
+
+        String requestedAnimation = null;
+        CodedLoopMode requestedLoopMode = null;
+        double transitionTicks = slot.defaultTransitionTicks();
+        double speed = 1.0;
+        boolean reset = false;
+
+        MolangValue result = MolangValue.missing();
+        if (script.isConstant()) {
+            result = MolangValue.number(script.constantValue());
+        } else {
+            for (int attempt = 0; attempt < 32; attempt++) {
+                try {
+                    MolangContext ctx = buildDirectContext(event, scriptCalls);
+                    result = script.evaluateValue(ctx);
+                    afterVars.clear();
+                    afterVars.putAll(ctx.typedVariables());
+                    break;
+                } catch (MolangException missing) {
+                    var req = missing.bindingRequest().orElse(null);
+                    if (req == null || scriptCalls.containsKey(req)) {
+                        result = MolangValue.missing();
+                        break;
+                    }
+                    String callName = req.name();
+                    List<MolangValue> callArgs = req.arguments();
+                    if ("ctrl.set_animation".equals(callName)) {
+                        if (!callArgs.isEmpty()) {
+                            MolangValue first = callArgs.getFirst();
+                            if (first instanceof MolangValue.TextValue tv && !tv.value().isBlank()) {
+                                requestedAnimation = tv.value();
+                            }
+                        }
+                        if (callArgs.size() >= 2) {
+                            requestedLoopMode = parseControllerLoopMode(callArgs.get(1));
+                        }
+                        scriptCalls.put(req, MolangValue.number(0.0));
+                        continue;
+                    }
+                    if ("ctrl.set_beginning_transition_length".equals(callName)) {
+                        if (!callArgs.isEmpty()) {
+                            double sec = callArgs.getFirst().number();
+                            if (Double.isFinite(sec) && sec >= 0.0) {
+                                transitionTicks = sec * 20.0;
+                            }
+                        }
+                        scriptCalls.put(req, MolangValue.number(0.0));
+                        continue;
+                    }
+                    if ("ctrl.set_animation_speed".equals(callName)) {
+                        if (!callArgs.isEmpty()) {
+                            double sp = callArgs.getFirst().number();
+                            if (Double.isFinite(sp) && sp >= 0.0) {
+                                speed = sp;
+                            }
+                        }
+                        scriptCalls.put(req, MolangValue.number(0.0));
+                        continue;
+                    }
+                    if ("ctrl.stop_transition".equals(callName)) {
+                        transitionTicks = 0.0;
+                        scriptCalls.put(req, MolangValue.number(0.0));
+                        continue;
+                    }
+                    if ("ctrl.reset_animation".equals(callName)) {
+                        reset = true;
+                        scriptCalls.put(req, MolangValue.number(0.0));
+                        continue;
+                    }
+                    this.knownCallRequests.add(req);
+                    MolangValue resolved = HostMolangBindings.resolveCall(event, req, callCache);
+                    sampledCalls.put(req, resolved);
+                    scriptCalls.put(req, resolved);
+                } catch (RuntimeException ex) {
+                    result = MolangValue.missing();
+                    break;
+                }
+            }
+        }
+
+        if (!afterVars.isEmpty()) {
+            recordVariableMutations(beforeVars, afterVars, false, false);
+        }
+
+        int code = (int) Math.round(result.number());
+        if (requestedAnimation != null && !requestedAnimation.isEmpty()) {
+            String resolvedAnim = resolveSlotAnimationName(requestedAnimation);
+            CodedLoopMode loopMode = requestedLoopMode != null
+                    ? requestedLoopMode
+                    : resolveClipDefaultLoopMode(resolvedAnim);
+            if (code == 2) {
+                return new ControllerScriptOutcome(
+                        new CodedControllerCommand(
+                                CodedPlayDecision.CONTINUE,
+                                resolvedAnim,
+                                loopMode,
+                                transitionTicks,
+                                speed,
+                                reset,
+                                false),
+                        false);
+            }
+            if (code == 3) {
+                return new ControllerScriptOutcome(
+                        new CodedControllerCommand(
+                                CodedPlayDecision.PAUSE,
+                                resolvedAnim,
+                                loopMode,
+                                transitionTicks,
+                                speed,
+                                reset,
+                                false),
+                        false);
+            }
+        }
+        if (code == 1) {
+            return new ControllerScriptOutcome(
+                    new CodedControllerCommand(
+                            CodedPlayDecision.STOP, "", CodedLoopMode.PLAY_ONCE, 0.0, 1.0, false, false),
+                    false);
+        }
+        if (code == 4 && isAuxiliaryScriptSlot(slot.getName())) {
+            return new ControllerScriptOutcome(
+                    new CodedControllerCommand(
+                            CodedPlayDecision.STOP, "", CodedLoopMode.PLAY_ONCE, 0.0, 1.0, false, false),
+                    false);
+        }
+        return new ControllerScriptOutcome(null, code == 2 || code == 3 || code == 4);
+    }
+
+    private static boolean isAuxiliaryScriptSlot(String slotName) {
+        return slotName != null && (slotName.contains(".pre_") || slotName.contains(".post_"));
+    }
+
+    private String resolveSlotAnimationName(String requested) {
+        if (this.library != null && this.library.hasClip(requested)) {
+            return requested;
+        }
+        var clip = this.animatable.getAnimation(requested);
+        if (clip != null && clip.name() != null && this.library != null && this.library.hasClip(clip.name())) {
+            return clip.name();
+        }
+        return requested;
+    }
+
+    private CodedLoopMode resolveClipDefaultLoopMode(String clipName) {
+        var clip = this.animatable.getAnimation(clipName);
+        return clip != null ? clip.loopMode() : CodedLoopMode.LOOP;
+    }
+
+    private static @Nullable CodedLoopMode parseControllerLoopMode(MolangValue value) {
+        if (value instanceof MolangValue.TextValue tv) {
+            return switch (tv.value().trim().toLowerCase(Locale.ROOT)) {
+                case "loop", "true" -> CodedLoopMode.LOOP;
+                case "hold_on_last_frame" -> CodedLoopMode.HOLD_ON_LAST_FRAME;
+                case "play_once", "false" -> CodedLoopMode.PLAY_ONCE;
+                default -> null;
+            };
+        }
+        double n = value.number();
+        if (Double.isFinite(n)) {
+            int code = (int) Math.round(n);
+            return switch (code) {
+                case 1 -> CodedLoopMode.LOOP;
+                case 3 -> CodedLoopMode.HOLD_ON_LAST_FRAME;
+                case 0 -> CodedLoopMode.PLAY_ONCE;
+                default -> null;
+            };
+        }
+        return null;
     }
 
     private MolangValue evaluateScriptWithRetry(
@@ -532,18 +729,22 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             it.remove();
             String result;
             try {
-                boolean roamingTouched = false;
-                if (this.roamingStruct != null && HostMolangRegistry.isRoamingVariableAssignment(next.script.source())) {
-                    // Also mirror immediate scalar assignment onto RoamingStruct if simple `v.roaming.x = val`
-                    applyDirectRoamingAssignment(next.script.source());
-                    this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
-                    this.pendingRoamingSync = true;
-                    roamingTouched = true;
-                }
                 Map<String, MolangValue> beforeVars = snapshotHostAndCoreVariables();
                 Map<String, MolangValue> afterVars = new LinkedHashMap<>();
                 MolangValue val = evaluateScriptWithRetry(next.script, event, calls, null, afterVars);
-                recordVariableMutations(beforeVars, afterVars, roamingTouched);
+                boolean roamingTouched = false;
+                if (this.roamingStruct != null && HostMolangRegistry.isRoamingVariableAssignment(next.script.source())) {
+                    MolangValue beforeRoaming = beforeVars.get("roaming");
+                    MolangValue afterRoaming = afterVars.get("roaming");
+                    if (afterRoaming == null || afterRoaming.equals(beforeRoaming)) {
+                        // Fallback if direct evaluation did not mutate the roaming struct (e.g. non-standard syntax)
+                        applyDirectRoamingAssignment(next.script.source());
+                        this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
+                        this.pendingRoamingSync = true;
+                        roamingTouched = true;
+                    }
+                }
+                recordVariableMutations(beforeVars, afterVars, roamingTouched, true);
                 if (val == null || val == MolangValue.missing()) {
                     result = "null";
                 } else if (val instanceof MolangValue.TextValue text) {
@@ -565,7 +766,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private void recordVariableMutations(
             Map<String, MolangValue> beforeVars,
             Map<String, MolangValue> afterVars,
-            boolean roamingAlreadyTouched) {
+            boolean roamingAlreadyTouched,
+            boolean allowRebuild) {
         if (afterVars.isEmpty()) {
             return;
         }
@@ -604,7 +806,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
             this.pendingRoamingSync = true;
         }
-        if (unknownHookKey && this.initialized && this.codedCollection != null) {
+        if (allowRebuild && unknownHookKey && this.initialized && this.codedCollection != null) {
             // Preserve live Core variables and rebuild hook program so the newly discovered key syncs cleanly.
             this.codedCollection.typedVariables().forEach((k, v) -> {
                 if (!"roaming".equals(k) && !this.pendingScalarVars.containsKey(k)) {
@@ -631,6 +833,14 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             String prefix = lhs.startsWith("v.roaming.") ? "v.roaming." : lhs.startsWith("variable.roaming.") ? "variable.roaming." : null;
             if (prefix == null) continue;
             String varName = lhs.substring(prefix.length());
+            if ("true".equalsIgnoreCase(rhs)) {
+                this.roamingStruct.putFloat(varName, 1.0f);
+                continue;
+            }
+            if ("false".equalsIgnoreCase(rhs)) {
+                this.roamingStruct.putFloat(varName, 0.0f);
+                continue;
+            }
             try {
                 float value = Float.parseFloat(rhs);
                 this.roamingStruct.putFloat(varName, value);
@@ -659,11 +869,45 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             return;
         }
         var facts = AnimationProgramAnalyzer.inspect(script);
-        if (facts.unknownEffect() || !facts.writes().isEmpty() || !facts.physicsNodes().isEmpty()) {
+        if (facts.unknownEffect() || !facts.physicsNodes().isEmpty()) {
             this.programExternalWrites = true;
             this.programs.values().forEach(AnimationProgramRuntime::close);
             this.programs.clear();
             this.activeSlotPrograms.clear();
+        } else if (!facts.writes().isEmpty()) {
+            boolean touchesNonRoaming = false;
+            for (String w : facts.writes()) {
+                if (!"roaming".equals(w) && !w.startsWith("roaming.")) {
+                    touchesNonRoaming = true;
+                    break;
+                }
+            }
+            if (touchesNonRoaming) {
+                if (this.programs.isEmpty()) {
+                    this.programExternalWrites = true;
+                } else {
+                    var it = this.programs.entrySet().iterator();
+                    while (it.hasNext()) {
+                        var entry = it.next();
+                        AnimationProgramPlan plan = entry.getKey();
+                        boolean overlaps = false;
+                        for (String w : facts.writes()) {
+                            if (plan.reads().contains(w) || plan.writes().contains(w)) {
+                                overlaps = true;
+                                break;
+                            }
+                        }
+                        if (overlaps) {
+                            entry.getValue().close();
+                            it.remove();
+                            this.programExternalWrites = true;
+                        }
+                    }
+                    if (this.programExternalWrites) {
+                        this.activeSlotPrograms.clear();
+                    }
+                }
+            }
         }
         this.pendingExpressions.add(new PendingExpression(script, isClientPlayer, executeBeforeAnimation, resultConsumer));
     }
@@ -896,6 +1140,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     }
 
     private void collectButtonHookVariableNames() {
+        var assignMatcher = java.util.regex.Pattern.compile("(?:v|variable)\\.([a-zA-Z_][a-zA-Z0-9_]*)\\s*=").matcher("");
+        var refMatcher = java.util.regex.Pattern.compile("(?:v|variable)\\.([a-zA-Z_][a-zA-Z0-9_]*)").matcher("");
+        for (List<HostMolangScript> scripts : this.eventScripts.values()) {
+            if (scripts == null) continue;
+            for (HostMolangScript script : scripts) {
+                if (script != null) {
+                    scanHookVarNames(assignMatcher, script.source(), this.registeredHookVarNames);
+                }
+            }
+        }
         var props = this.animatable.resolveModelProperties();
         if (props == null) {
             return;
@@ -904,7 +1158,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         if (buttons == null) {
             return;
         }
-        var matcher = java.util.regex.Pattern.compile("(?:v|variable)\\.([a-zA-Z_][a-zA-Z0-9_]*)\\s*=").matcher("");
         for (var btn : buttons.values()) {
             if (btn == null || btn.getConfigForms() == null) {
                 continue;
@@ -913,10 +1166,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 if (form == null) {
                     continue;
                 }
-                scanHookVarNames(matcher, form.getValue(), this.registeredHookVarNames);
+                // CheckboxConfig / RangeConfig store bare variable names ("v.foo") without '='.
+                scanHookVarNames(refMatcher, form.getValue(), this.registeredHookVarNames);
                 if (form instanceof com.micaftic.morpher.client.gui.custom.configs.RadioConfig radio && radio.getLabels() != null) {
                     for (String expr : radio.getLabels().values()) {
-                        scanHookVarNames(matcher, expr, this.registeredHookVarNames);
+                        scanHookVarNames(assignMatcher, expr, this.registeredHookVarNames);
                     }
                 }
             }

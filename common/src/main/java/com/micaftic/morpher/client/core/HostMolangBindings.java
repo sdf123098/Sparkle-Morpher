@@ -969,6 +969,9 @@ public final class HostMolangBindings {
 
         return switch (name) {
             case "query.debug_output" -> MolangValue.missing();
+            case "query.position" -> resolveVectorAxisCall(entity.position(), args);
+            case "query.position_delta" -> resolveVectorAxisCall(
+                    event.getAnimatable().getPositionTracker().getResolvedPositionDelta(entity), args);
             case "ysm.get_equipped_item_name" -> resolveYsmEquippedItemName(living, args);
             case "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds", "ysm.particle", "ysm.abs_particle" ->
                     MolangValue.bool(true);
@@ -990,6 +993,19 @@ public final class HostMolangBindings {
             case "ctrl.swing" -> resolveHandRender(event, living, args, HandTestMode.SWING);
             case "ctrl.use" -> resolveHandRender(event, living, args, HandTestMode.USE);
             default -> MolangValue.missing();
+        };
+    }
+
+    private static MolangValue resolveVectorAxisCall(Vec3 vec, List<MolangValue> args) {
+        if (vec == null || args == null || args.isEmpty()) {
+            return MolangValue.number(0.0);
+        }
+        int axis = (int) Math.round(args.getFirst().number());
+        return switch (axis) {
+            case 0 -> safeNumber(vec.x);
+            case 1 -> safeNumber(vec.y);
+            case 2 -> safeNumber(vec.z);
+            default -> MolangValue.number(0.0);
         };
     }
 

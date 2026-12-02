@@ -247,4 +247,163 @@ final class HostAnimationRegressionTest {
         assertTrue(timelineOnly.hasTimelineEvents());
         assertFalse(timelineOnly.isEmpty());
     }
+
+    @Test
+    void loopingTimelineEventsAtOrPastDurationClampAndCommitState() {
+        BuiltModel model = simpleModel();
+        Skeleton skeleton = HostAnimationAssets.buildSkeleton(model);
+        BonePose bind = HostAnimationAssets.buildBindPose(model);
+
+        RawYsmModel.RawAnimation p4 = new RawYsmModel.RawAnimation();
+        p4.name = "parallel4";
+        p4.loopMode = 1; // LOOP
+        p4.length = 0.01f;
+        RawYsmModel.RawTimelineEvent step = new RawYsmModel.RawTimelineEvent();
+        step.timestamp = 0.0f;
+        step.events = List.of("v.p1 = v.p0 + 1;");
+        RawYsmModel.RawTimelineEvent commit = new RawYsmModel.RawTimelineEvent();
+        commit.timestamp = 0.0101f;
+        commit.events = List.of("v.p0 = v.p1;");
+        p4.timelineEvents = List.of(step, commit);
+
+        PoseAnimationLibrary lib = HostAnimationAssets.compileLibrary(
+                "test:loop_timeline_clamp",
+                List.of(new HostAnimationAssets.ClipSpec("parallel4", p4, List.of(), "main", false, false)),
+                skeleton,
+                bind);
+        List<CodedControllerDefinition> defs = List.of(CodedControllerDefinition.hostDriven("player.parallel_4", 0, true));
+        Map<String, CodedControllerCommand> cmds = Map.of(
+                "player.parallel_4", new CodedControllerCommand(CodedPlayDecision.CONTINUE, "parallel4", CodedLoopMode.CLIP_DEFAULT, 0, 1.0, false, false));
+        CodedAnimationCollection col = new CodedAnimationCollection(lib, bind, defs, 12, 7L, Map.of(), MolangHooks.empty());
+        var inputs = new SceneInputs(Map.of(), new MolangBindings(Map.of(), Map.of()), true, SceneInputs.SyncMode.HOST, Map.of(), cmds);
+        for (int i = 0; i < 10; i++) {
+            col.evaluate(i + 1, i * 16_666_667L, inputs, new ScriptBudget(1_000_000, 64, new CancellationToken()));
+        }
+        MolangValue p0 = col.typedVariables().get("p0");
+        assertNotNull(p0, "clamped commit timeline event must write v.p0");
+        assertTrue(p0.number() >= 5.0, "v.p0 must accumulate across cycles instead of staying 0, got " + p0.number());
+    }
+
+    @Test
+    void dynamicBoneGlowOverridesPropagateThroughScenePoseAndWriter() {
+        BuiltModel.BakedBone root = new BuiltModel.BakedBone();
+        root.name = "root";
+        root.parentIdx = -1;
+        root.glow = true;
+        BuiltModel.BakedBone accessory = new BuiltModel.BakedBone();
+        accessory.name = "accessory";
+        accessory.parentIdx = 0;
+        accessory.glow = false;
+
+        ModelBone rootMb = new ModelBone("root", false, false, false, 0, 0, 0, 0, 0, 0);
+        rootMb.parentIdx = -1;
+        ModelBone accMb = new ModelBone("accessory", false, false, false, 0, 0, 0, 0, 0, 0);
+        accMb.parentIdx = 0;
+        BuiltModel model = new BuiltModel(
+                new ModelBone[]{rootMb, accMb},
+                new String[37][0],
+                new boolean[3],
+                new GeometryDescription("geometry.test", 64, 64, 1, 1, new double[]{0, 0, 0}),
+                new boolean[1]
+        );
+        model.bakedBones = List.of(root, accessory);
+        model.bakedBoneOrder = new int[]{0, 1};
+
+        ModelScenePose scenePose = new ModelScenePose(model);
+        Skeleton skeleton = HostAnimationAssets.buildSkeleton(model);
+        BonePose bind = HostAnimationAssets.buildBindPose(model);
+
+        CoreBoneEffects effects = new CoreBoneEffects();
+        BonePose updated = effects.apply(skeleton, bind, List.of(
+                new dev.spm.core.scene.EffectCommand(1L, 1L, 1L, 1L, "style", "ysm.bone_glow", Map.of(), List.of(MolangValue.text("root"), MolangValue.number(-1.0))),
+                new dev.spm.core.scene.EffectCommand(1L, 1L, 1L, 2L, "style", "ysm.bone_glow", Map.of(), List.of(MolangValue.text("accessory"), MolangValue.number(15.0)))
+        ));
+        scenePose.writeBonePose(updated);
+
+        float[] state = scenePose.getAbsPivotData();
+        int ambientLight = 0x00400040;
+        assertFalse(SpmCoreBoneMatrixWriter.isBoneGlowing(model.bakedBones.get(0), 0, state),
+                "ysm.bone_glow(root, -1) must turn off static glow");
+        assertEquals(ambientLight,
+                SpmCoreBoneMatrixWriter.resolveBonePackedLight(model.bakedBones.get(0), 0, state, ambientLight, false));
+        assertTrue(SpmCoreBoneMatrixWriter.isBoneGlowing(model.bakedBones.get(1), 1, state),
+                "ysm.bone_glow(accessory, 15) must enable dynamic glow");
+        assertEquals(SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT,
+                SpmCoreBoneMatrixWriter.resolveBonePackedLight(model.bakedBones.get(1), 1, state, ambientLight, false));
+    }
+
+    @Test
+    void geometryBakerDisablesBackfaceCullForNegativeSizedAndZeroThicknessCubesWithoutLeaking() {
+        RawYsmModel.RawGeometry geo = new RawYsmModel.RawGeometry();
+        RawYsmModel.RawBone bone = new RawYsmModel.RawBone();
+        bone.name = "head";
+
+        RawYsmModel.RawCube normalBefore = new RawYsmModel.RawCube();
+        for (int i = 0; i < 6; i++) {
+            RawYsmModel.RawFace f = new RawYsmModel.RawFace();
+            f.normal[2] = 1.0f;
+            float z = i * 0.5f;
+            f.positions[0] = new float[]{0, 0, z};
+            f.positions[1] = new float[]{1, 0, z};
+            f.positions[2] = new float[]{1, 1, z};
+            f.positions[3] = new float[]{0, 1, z};
+            normalBefore.faces.add(f);
+        }
+
+        RawYsmModel.RawCube negativeCube = new RawYsmModel.RawCube();
+        RawYsmModel.RawFace negFace = new RawYsmModel.RawFace();
+        negFace.normal[2] = 1.0f;
+        negFace.positions[0] = new float[]{0, 0, 0};
+        negFace.positions[1] = new float[]{0, 1, 0};
+        negFace.positions[2] = new float[]{1, 1, 0};
+        negFace.positions[3] = new float[]{1, 0, 0};
+        negativeCube.faces.add(negFace);
+
+        RawYsmModel.RawCube normalAfter = new RawYsmModel.RawCube();
+        for (int i = 0; i < 6; i++) {
+            RawYsmModel.RawFace f = new RawYsmModel.RawFace();
+            f.normal[2] = 1.0f;
+            float z = 2.0f + i * 0.5f;
+            f.positions[0] = new float[]{0, 0, z};
+            f.positions[1] = new float[]{1, 0, z};
+            f.positions[2] = new float[]{1, 1, z};
+            f.positions[3] = new float[]{0, 1, z};
+            normalAfter.faces.add(f);
+        }
+
+        bone.cubes.add(normalBefore);
+        bone.cubes.add(negativeCube);
+        bone.cubes.add(normalAfter);
+        geo.bones.add(bone);
+
+        GeometryDescription desc = new GeometryDescription("geometry.test_cull", 64, 64, 1, 1, new double[]{0, 0, 0});
+        BuiltModel baked = com.micaftic.morpher.resource.bundle.GeometryBaker.buildMesh(geo, desc, 1, null, true);
+        assertEquals(1, baked.bakedBones.size());
+        var cubes = baked.bakedBones.get(0).cubes;
+        assertEquals(3, cubes.size());
+        assertTrue(cubes.get(0).cullable, "normal opaque cube should remain cullable");
+        assertFalse(cubes.get(1).cullable, "negative-sized cube must disable backface culling");
+        assertTrue(cubes.get(2).cullable, "normal cube after negative-sized cube must still be cullable");
+    }
+
+    @Test
+    void walkingFrameStatePreventsTwitchFromLeakedAirborneGravityAndLerpJitter() {
+        net.minecraft.world.phys.Vec3 resolved = HostEntityFrameState.resolvePositionDelta(
+                new net.minecraft.world.phys.Vec3(-0.005, 0.0, 0.0),
+                new net.minecraft.world.phys.Vec3(0.215, 0.0, 0.0),
+                new net.minecraft.world.phys.Vec3(0.118, 0.0, 0.0),
+                0.02f,
+                false);
+        assertEquals(0.215, resolved.x, 1.0e-6, "opposite-direction lerp glitch must fall back to forward tickDelta");
+
+        assertTrue(HostEntityFrameState.resolveGroundSpeed(0.0f, 0.0f, 0.0f, 0.6f, 0.6f, false, true) > 0.05f,
+                "active movement input must bridge a 1-tick speed drop while mid-stride");
+        assertTrue(HostEntityFrameState.resolveGroundSpeed(0.0f, 0.0f, 0.0f, 0.6f, 0.6f, false, false) <= 0.05f,
+                "releasing movement keys must stay <= 0.05 so WALK transitions cleanly to IDLE");
+
+        assertEquals(0.0f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, -0.1552, 0.0, false, 0.0), 1.0e-4f);
+        assertEquals(8.4f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, 0.42, 0.0, false, 0.0), 1.0e-3f);
+        assertEquals(-3.104f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, -0.1552, -0.0784, false, 0.0), 1.0e-3f);
+        assertEquals(-3.104f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, -0.1552, 0.0, false, 0.4), 1.0e-3f);
+    }
 }

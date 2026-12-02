@@ -3965,7 +3965,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY) {
-        if(previewDragging&&button==0){detailYaw+=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch+(float)dragY*.6f));return true;}
+        if(previewDragging&&button==0){detailYaw-=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch-(float)dragY*.6f));return true;}
         if (button == 0 && draggingSourceTab != null) {
             for (var tab : sourceTabHits) if (inside(mouseX,mouseY,tab.x(),tab.y(),tab.w(),18) && !tab.instanceId().equals(draggingSourceTab)) {
                 int from=STATE.cloudTabOrder.indexOf(draggingSourceTab),to=STATE.cloudTabOrder.indexOf(tab.instanceId());

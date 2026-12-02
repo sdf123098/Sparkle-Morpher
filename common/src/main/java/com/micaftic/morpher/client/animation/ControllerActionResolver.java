@@ -58,6 +58,7 @@ public final class ControllerActionResolver {
      * "walking randomly plays an unrelated animation" report. A genuine take-off climbs; a genuine
      * fall reaches a clearly negative vertical speed. The gap between them keeps walking on WALK.</p>
      */
+    private static final float TAKEOFF_VERTICAL_SPEED = 0.15f;
     private static final float FALL_VERTICAL_SPEED = 0.5f;
 
     private ControllerActionResolver() {
@@ -170,7 +171,7 @@ public final class ControllerActionResolver {
             // onGround=false frame while walking keeps WALK: returning IDLE here would be worse,
             // because authored idle controllers then re-roll their random pose and lock a 10-16 s
             // idle clip onto a walking player.
-            boolean takeOff = state.verticalSpeed() > 0.0f;
+            boolean takeOff = state.verticalSpeed() > TAKEOFF_VERTICAL_SPEED;
             boolean falling = state.verticalSpeed() < -FALL_VERTICAL_SPEED;
             if (takeOff || falling || !state.moving()) {
                 return PlayerActionState.JUMP;

@@ -218,6 +218,10 @@ public class ModelRendererBridge {
         float[] vectorY = scratch.vectorY;
         float[] vectorZ = scratch.vectorZ;
         int packedColor = packArgb(a, r, g, b);
+        boolean allowEmissiveNormalOverride = isPreview || !OculusCompat.isShaderPackInUse();
+        float emissiveNx = isPreview ? 0.0f : 0.1617f;
+        float emissiveNy = isPreview ? -1.0f : 0.8085f;
+        float emissiveNz = isPreview ? 0.0f : -0.5659f;
 
         for (int orderIndex = 0; orderIndex < renderBoneOrder.length; orderIndex++) {
             int i = renderBoneOrder[orderIndex];
@@ -225,8 +229,9 @@ public class ModelRendererBridge {
                 continue;
             }
             BuiltModel.BakedBone bone = mesh.bakedBones.get(i);
-            if (boneRenderPass == BoneRenderPass.GLOW && !bone.glow
-                    || boneRenderPass == BoneRenderPass.NON_GLOW && bone.glow) {
+            boolean boneGlow = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.isBoneGlowing(bone, i, stateBuffer);
+            if (boneRenderPass == BoneRenderPass.GLOW && !boneGlow
+                    || boneRenderPass == BoneRenderPass.NON_GLOW && boneGlow) {
                 continue;
             }
             if (renderPartMask != 0 && bone.partMask != renderPartMask && bone.partMask != 3) {
@@ -275,32 +280,42 @@ public class ModelRendererBridge {
             float n21 = rn01 * ln20 + rn11 * ln21 + rn21 * ln22;
             float n22 = rn02 * ln20 + rn12 * ln21 + rn22 * ln22;
 
-            int currentPackedLight = isPreview || bone.glow ? FULL_BRIGHT_LIGHT : packedLight;
+            int currentPackedLight = isPreview ? FULL_BRIGHT_LIGHT
+                    : com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.resolveBonePackedLight(
+                            bone, i, stateBuffer, packedLight, false);
+            boolean neutralizeNormal = boneGlow && allowEmissiveNormalOverride;
 
-            boolean orthonormalNormals =
-                    Math.abs((n00 * n00 + n01 * n01 + n02 * n02) - 1.0f) < 1.0e-3f
+            boolean orthonormalNormals = neutralizeNormal
+                    || (Math.abs((n00 * n00 + n01 * n01 + n02 * n02) - 1.0f) < 1.0e-3f
                     && Math.abs((n10 * n10 + n11 * n11 + n12 * n12) - 1.0f) < 1.0e-3f
                     && Math.abs((n20 * n20 + n21 * n21 + n22 * n22) - 1.0f) < 1.0e-3f
                     && Math.abs(n00 * n10 + n01 * n11 + n02 * n12) < 1.0e-3f
                     && Math.abs(n00 * n20 + n01 * n21 + n02 * n22) < 1.0e-3f
-                    && Math.abs(n10 * n20 + n11 * n21 + n12 * n22) < 1.0e-3f;
+                    && Math.abs(n10 * n20 + n11 * n21 + n12 * n22) < 1.0e-3f);
 
             BuiltModel.BakedQuad[] flatQuads = bone.getOrBuildFlatQuads();
             int quadCount = flatQuads.length;
             if (useJavaVector && affineRoot) {
                 for (int q = 0; q < quadCount; q++) {
                     BuiltModel.BakedQuad quad = flatQuads[q];
-                    float qnx = quad.normalX, qny = quad.normalY, qnz = quad.normalZ;
-                    float nx = n00 * qnx + n10 * qny + n20 * qnz;
-                    float ny = n01 * qnx + n11 * qny + n21 * qnz;
-                    float nz = n02 * qnx + n12 * qny + n22 * qnz;
-                    if (!orthonormalNormals) {
-                        float lenSq = nx * nx + ny * ny + nz * nz;
-                        if (lenSq > 0.0f) {
-                            float invLen = org.joml.Math.invsqrt(lenSq);
-                            nx *= invLen;
-                            ny *= invLen;
-                            nz *= invLen;
+                    float nx, ny, nz;
+                    if (neutralizeNormal) {
+                        nx = emissiveNx;
+                        ny = emissiveNy;
+                        nz = emissiveNz;
+                    } else {
+                        float qnx = quad.normalX, qny = quad.normalY, qnz = quad.normalZ;
+                        nx = n00 * qnx + n10 * qny + n20 * qnz;
+                        ny = n01 * qnx + n11 * qny + n21 * qnz;
+                        nz = n02 * qnx + n12 * qny + n22 * qnz;
+                        if (!orthonormalNormals) {
+                            float lenSq = nx * nx + ny * ny + nz * nz;
+                            if (lenSq > 0.0f) {
+                                float invLen = org.joml.Math.invsqrt(lenSq);
+                                nx *= invLen;
+                                ny *= invLen;
+                                nz *= invLen;
+                            }
                         }
                     }
                     float[] uvs = quad.packedUvs;
@@ -318,17 +333,24 @@ public class ModelRendererBridge {
             } else {
                 for (int q = 0; q < quadCount; q++) {
                     BuiltModel.BakedQuad quad = flatQuads[q];
-                    float qnx = quad.normalX, qny = quad.normalY, qnz = quad.normalZ;
-                    float nx = n00 * qnx + n10 * qny + n20 * qnz;
-                    float ny = n01 * qnx + n11 * qny + n21 * qnz;
-                    float nz = n02 * qnx + n12 * qny + n22 * qnz;
-                    if (!orthonormalNormals) {
-                        float lenSq = nx * nx + ny * ny + nz * nz;
-                        if (lenSq > 0.0f) {
-                            float invLen = org.joml.Math.invsqrt(lenSq);
-                            nx *= invLen;
-                            ny *= invLen;
-                            nz *= invLen;
+                    float nx, ny, nz;
+                    if (neutralizeNormal) {
+                        nx = emissiveNx;
+                        ny = emissiveNy;
+                        nz = emissiveNz;
+                    } else {
+                        float qnx = quad.normalX, qny = quad.normalY, qnz = quad.normalZ;
+                        nx = n00 * qnx + n10 * qny + n20 * qnz;
+                        ny = n01 * qnx + n11 * qny + n21 * qnz;
+                        nz = n02 * qnx + n12 * qny + n22 * qnz;
+                        if (!orthonormalNormals) {
+                            float lenSq = nx * nx + ny * ny + nz * nz;
+                            if (lenSq > 0.0f) {
+                                float invLen = org.joml.Math.invsqrt(lenSq);
+                                nx *= invLen;
+                                ny *= invLen;
+                                nz *= invLen;
+                            }
                         }
                     }
                     float[] uvs = quad.packedUvs;
@@ -400,7 +422,7 @@ public class ModelRendererBridge {
         }
 
         try {
-            BonePose bonePose = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.toBonePose(mesh.bakedBones, boneParams);
+            BonePose bonePose = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.toBonePose(mesh.bakedBones, boneParams, stateBuffer);
             CpuComputeProvider provider = AccelerationCapability.computeProvider();
             BoneMatrices matrices = provider.evaluateBones(cache.skeleton, bonePose);
 
@@ -421,18 +443,34 @@ public class ModelRendererBridge {
             Vector3f tmpNorm = FALLBACK_SCRATCH.get().tempNorm;
             int packedColor = packArgb(a, r, g, b);
 
+            boolean allowEmissiveNormalOverride = isPreview || !OculusCompat.isShaderPackInUse();
+            float emissiveNx = isPreview ? 0.0f : 0.1617f;
+            float emissiveNy = isPreview ? -1.0f : 0.8085f;
+            float emissiveNz = isPreview ? 0.0f : -0.5659f;
+
             for (int i = 0; i < count; i++) {
                 int vIdx = origIds[i];
                 int p = i * 3;
                 tmpPos.set(pos[p], pos[p + 1], pos[p + 2], 1.0f).mul(rootPose);
-                tmpNorm.set(norm[p], norm[p + 1], norm[p + 2]).mul(rootNormal).normalize();
-                int light = (isPreview || glow[i] != 255) ? FULL_BRIGHT_LIGHT : packedLight;
+                boolean glowingVertex = glow[i] != 255;
+                int light = (isPreview || glowingVertex) ? FULL_BRIGHT_LIGHT : packedLight;
+                float nx, ny, nz;
+                if (glowingVertex && allowEmissiveNormalOverride) {
+                    nx = emissiveNx;
+                    ny = emissiveNy;
+                    nz = emissiveNz;
+                } else {
+                    tmpNorm.set(norm[p], norm[p + 1], norm[p + 2]).mul(rootNormal).normalize();
+                    nx = tmpNorm.x();
+                    ny = tmpNorm.y();
+                    nz = tmpNorm.z();
+                }
                 vertexConsumer.addVertex(
                         tmpPos.x(), tmpPos.y(), tmpPos.z(),
                         packedColor,
                         uvs[vIdx * 2], uvs[vIdx * 2 + 1],
                         packedOverlay, light,
-                        tmpNorm.x(), tmpNorm.y(), tmpNorm.z()
+                        nx, ny, nz
                 );
             }
             return true;

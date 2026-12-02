@@ -53,7 +53,9 @@ public final class HudAnimationGate {
         if (HudPoseCache.isFirstPersonFrame()) {
             return Decision.FULL_EVAL;
         }
-        if (REUSE_WORLD_POSE_ENABLED && HudPoseCache.canReuse(animatable, partialTick)) {
+        if (REUSE_WORLD_POSE_ENABLED
+                && HudPoseCache.canReuse(animatable, partialTick)
+                && HudPoseCache.headAnglesMatch(event.getModelData().headPitch, event.getModelData().netHeadYaw)) {
             return Decision.REUSE_WORLD_POSE;
         }
         int fps = sampleFps();

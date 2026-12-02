@@ -57,8 +57,19 @@ public abstract class AbstractProjectileRenderer<TEntity extends Projectile, T e
                 this.modelViewMatrix = new Matrix4f(poseStack.last().pose());
                 setCurrentModelRenderCycle(RenderCycle.INITIAL);
                 poseStack.pushPose();
-                poseStack.mulPose(Axis.YP.rotationDegrees(Mth.lerp(partialTick, projectile.yRotO, projectile.getYRot()) - 90.0f));
-                poseStack.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(partialTick, projectile.xRotO, projectile.getXRot())));
+                poseStack.mulPose(Axis.YP.rotationDegrees(Mth.rotLerp(partialTick, projectile.yRotO, projectile.getYRot()) - 90.0f));
+                float xRot = Mth.lerp(partialTick, projectile.xRotO, projectile.getXRot());
+                if (projectile instanceof net.minecraft.world.entity.projectile.ThrownTrident) {
+                    xRot += 90.0f;
+                }
+                poseStack.mulPose(Axis.ZP.rotationDegrees(xRot));
+                if (projectile instanceof net.minecraft.world.entity.projectile.AbstractArrow arrow) {
+                    float shake = arrow.shakeTime - partialTick;
+                    if (shake > 0.0f) {
+                        poseStack.mulPose(Axis.ZP.rotationDegrees(-Mth.sin(shake) * shake));
+                    }
+                }
+                this.projectionMatrix = new Matrix4f(poseStack.last().pose());
                 renderWithBoneAndRenderType(model, animatable, partialTick, renderType, poseStack, bufferSource, 0, null, packedLight, getPackedLight(projectile, 0.0f),
                         ((argb >>> 16) & 0xFF) / 255.0f, ((argb >>> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, ((argb >>> 24) & 0xFF) / 255.0f);
                 com.micaftic.morpher.client.animation.particle.AnimationParticleRuntime.flush(animatable, event, this.modelViewMatrix, poseStack.last().pose());

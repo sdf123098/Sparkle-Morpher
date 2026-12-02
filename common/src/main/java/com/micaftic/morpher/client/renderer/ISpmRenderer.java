@@ -25,12 +25,11 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
     }
 
     default void renderWithBoneAndRenderType(ModelScenePose model, T animatable, float partialTick, RenderType renderType, PoseStack poseStack, @Nullable MultiBufferSource bufferSource, int i, @Nullable VertexConsumer vertexConsumer, int i2, int i3, float f2, float f3, float f4, float f5) {
+        animatable.resetAnimationState();
         if (vertexConsumer == null) {
             vertexConsumer = bufferSource.getBuffer(renderType);
         }
-        animatable.resetAnimationState();
-        ResourceLocation tex = animatable.getTextureLocation();
-        ModelRendererBridge.renderMesh(vertexConsumer, poseStack.last(), model.getGeoModel(), model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5, tex);
+        ModelRendererBridge.renderMesh(vertexConsumer, poseStack.last(), model.getGeoModel(), model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5, animatable.getTextureLocation());
         setCurrentModelRenderCycle(RenderCycle.REPEATED);
     }
 

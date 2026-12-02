@@ -73,7 +73,8 @@ void main() {
 
     v_uv = a_uv;
     v_normal = nrm;
-    v_color = minecraft_mix_light(u_light0, u_light1, nrm, u_color);
+    bool emissive = (b.pad0 != 0);
+    v_color = emissive ? u_color : minecraft_mix_light(u_light0, u_light1, nrm, u_color);
     v_vertexDistance = fogDistance(eyePos.xyz, u_fogShape);
     v_packedLight = b.packedLight;
     v_cullable = a_cullable;
