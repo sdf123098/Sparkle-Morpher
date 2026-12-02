@@ -479,7 +479,7 @@ class ImportCoordinatorTest {
                     new Object2ReferenceOpenHashMap<String, ControllerSpec>(),
                     new OrderedStringMap<>(new String[]{"legacy"}, new AbstractTexture[]{null}),
                     "legacy", null, resources, ModelSourceFormat.BBMODEL, ModelActionProfile.VANILLA_HUMANOID,
-                    null, null);
+                    null, null, null);
         } finally {
             ModelActionProviderRegistry.register(ModelActionProfile.VANILLA_HUMANOID, previous);
         }

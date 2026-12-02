@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "로컬 모델 다시 로드",
   "gui.sparkle_morpher.model_panel.selected_count": "%s개 선택됨",
   "gui.sparkle_morpher.model_panel.details": "세부 정보",
+  "gui.sparkle_morpher.model_panel.preview_loading": "3D 미리보기 불러오는 중…",
   "gui.sparkle_morpher.model_panel.select_model": "모델 선택",
   "gui.sparkle_morpher.model_panel.authors": "제작자",
   "gui.sparkle_morpher.model_panel.info": "정보",

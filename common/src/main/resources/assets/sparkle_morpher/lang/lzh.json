@@ -436,6 +436,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "復讀本土模",
   "gui.sparkle_morpher.model_panel.selected_count": "既擇 %s",
   "gui.sparkle_morpher.model_panel.details": "詳",
+  "gui.sparkle_morpher.model_panel.preview_loading": "載入三維預覽…",
   "gui.sparkle_morpher.model_panel.select_model": "擇一模",
   "gui.sparkle_morpher.model_panel.authors": "作者",
   "gui.sparkle_morpher.model_panel.info": "訊",

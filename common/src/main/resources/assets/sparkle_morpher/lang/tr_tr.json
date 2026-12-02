@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "Yerel modelleri yeniden yükle",
   "gui.sparkle_morpher.model_panel.selected_count": "%s seçildi",
   "gui.sparkle_morpher.model_panel.details": "Ayrıntılar",
+  "gui.sparkle_morpher.model_panel.preview_loading": "3B önizleme yükleniyor…",
   "gui.sparkle_morpher.model_panel.select_model": "Bir model seç",
   "gui.sparkle_morpher.model_panel.authors": "Yazarlar",
   "gui.sparkle_morpher.model_panel.info": "Bilgi",

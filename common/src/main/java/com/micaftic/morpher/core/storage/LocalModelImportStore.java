@@ -24,7 +24,7 @@ import java.util.Locale;
  */
 public final class LocalModelImportStore {
 
-    private static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb"};
+    private static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"};
 
     private final Path customRoot;
     private final MoveAction preparedMove;

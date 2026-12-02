@@ -6,6 +6,7 @@ import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
 import com.micaftic.morpher.util.data.OrderedStringMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
@@ -22,16 +23,33 @@ public class MainModelData {
 
     private final SpecialHandLocatorProfile specialHandLocatorProfile;
 
+    /**
+     * 宿主模型 id（{@code peer:} 前缀 = 网络来源）。解码上限策略据此在
+     * {@code AnimationDecodeLimits.peer()} 与 {@code localYsm()} 之间选择；
+     * {@code null} 表示调用方未提供，按本机来源处理。
+     */
+    private final @Nullable String modelId;
+
     public MainModelData(BuiltModel[] models, Map<String, AnimationClipSet> animations, AnimationControllerSet[] animationControllerFiles, OrderedStringMap<String, OuterFileTexture> textureMap) {
-        this(models, animations, animationControllerFiles, textureMap, SpecialHandLocatorProfile.NONE);
+        this(models, animations, animationControllerFiles, textureMap, SpecialHandLocatorProfile.NONE, null);
     }
 
     public MainModelData(BuiltModel[] models, Map<String, AnimationClipSet> animations, AnimationControllerSet[] animationControllerFiles, OrderedStringMap<String, OuterFileTexture> textureMap, SpecialHandLocatorProfile specialHandLocatorProfile) {
+        this(models, animations, animationControllerFiles, textureMap, specialHandLocatorProfile, null);
+    }
+
+    public MainModelData(BuiltModel[] models, Map<String, AnimationClipSet> animations, AnimationControllerSet[] animationControllerFiles, OrderedStringMap<String, OuterFileTexture> textureMap, SpecialHandLocatorProfile specialHandLocatorProfile, @Nullable String modelId) {
         this.models = ObjectArrayList.wrap(models);
         this.animations = animations;
         this.animationControllers = ObjectArrayList.wrap(animationControllerFiles);
         this.textureMap = textureMap;
         this.specialHandLocatorProfile = specialHandLocatorProfile == null ? SpecialHandLocatorProfile.NONE : specialHandLocatorProfile;
+        this.modelId = modelId;
+    }
+
+    /** 宿主模型 id；{@code null} = 未提供（按本机来源处理）。 */
+    public @Nullable String getModelId() {
+        return this.modelId;
     }
 
     public Map<String, AnimationClipSet> getAnimations() {

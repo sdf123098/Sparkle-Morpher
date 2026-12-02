@@ -2614,6 +2614,2221 @@
                     ]
                 }
             }
+        },
+        "hold_mainhand": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -28.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.70": [
+                            -31.0,
+                            0.0,
+                            6.0
+                        ],
+                        "1.40": [
+                            -28.0,
+                            0.0,
+                            6.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -14.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -28.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "0.70": [
+                            -31.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "1.40": [
+                            -28.0,
+                            0.0,
+                            -6.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -14.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:bow": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -88.0,
+                            -6.0,
+                            -6.0
+                        ],
+                        "0.70": [
+                            -91.0,
+                            -6.0,
+                            -6.0
+                        ],
+                        "1.40": [
+                            -88.0,
+                            -6.0,
+                            -6.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -6.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:bow": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -88.0,
+                            -6.0,
+                            6.0
+                        ],
+                        "0.70": [
+                            -91.0,
+                            -6.0,
+                            6.0
+                        ],
+                        "1.40": [
+                            -88.0,
+                            -6.0,
+                            6.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -6.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:crossbow": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -84.0,
+                            0.0,
+                            -4.0
+                        ],
+                        "0.70": [
+                            -87.0,
+                            0.0,
+                            -4.0
+                        ],
+                        "1.40": [
+                            -84.0,
+                            0.0,
+                            -4.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:crossbow": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -84.0,
+                            0.0,
+                            4.0
+                        ],
+                        "0.70": [
+                            -87.0,
+                            0.0,
+                            4.0
+                        ],
+                        "1.40": [
+                            -84.0,
+                            0.0,
+                            4.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:shield": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -62.0,
+                            10.0,
+                            0.0
+                        ],
+                        "0.70": [
+                            -65.0,
+                            10.0,
+                            0.0
+                        ],
+                        "1.40": [
+                            -62.0,
+                            10.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -34.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:shield": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -62.0,
+                            10.0,
+                            -0.0
+                        ],
+                        "0.70": [
+                            -65.0,
+                            10.0,
+                            -0.0
+                        ],
+                        "1.40": [
+                            -62.0,
+                            10.0,
+                            -0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -34.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:sword": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -36.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.70": [
+                            -39.0,
+                            0.0,
+                            8.0
+                        ],
+                        "1.40": [
+                            -36.0,
+                            0.0,
+                            8.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -22.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:sword": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -36.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.70": [
+                            -39.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "1.40": [
+                            -36.0,
+                            0.0,
+                            -8.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -22.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:axe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -32.0,
+                            0.0,
+                            10.0
+                        ],
+                        "0.70": [
+                            -35.0,
+                            0.0,
+                            10.0
+                        ],
+                        "1.40": [
+                            -32.0,
+                            0.0,
+                            10.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -20.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:axe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -32.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "0.70": [
+                            -35.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "1.40": [
+                            -32.0,
+                            0.0,
+                            -10.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -20.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:pickaxe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -34.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.70": [
+                            -37.0,
+                            0.0,
+                            8.0
+                        ],
+                        "1.40": [
+                            -34.0,
+                            0.0,
+                            8.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:pickaxe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -34.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.70": [
+                            -37.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "1.40": [
+                            -34.0,
+                            0.0,
+                            -8.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:shovel": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.70": [
+                            -33.0,
+                            0.0,
+                            6.0
+                        ],
+                        "1.40": [
+                            -30.0,
+                            0.0,
+                            6.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -16.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:shovel": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "0.70": [
+                            -33.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "1.40": [
+                            -30.0,
+                            0.0,
+                            -6.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -16.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:hoe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.70": [
+                            -33.0,
+                            0.0,
+                            6.0
+                        ],
+                        "1.40": [
+                            -30.0,
+                            0.0,
+                            6.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -14.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:hoe": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "0.70": [
+                            -33.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "1.40": [
+                            -30.0,
+                            0.0,
+                            -6.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -14.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:mace": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -44.0,
+                            0.0,
+                            10.0
+                        ],
+                        "0.70": [
+                            -47.0,
+                            0.0,
+                            10.0
+                        ],
+                        "1.40": [
+                            -44.0,
+                            0.0,
+                            10.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -30.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:mace": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -44.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "0.70": [
+                            -47.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "1.40": [
+                            -44.0,
+                            0.0,
+                            -10.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -30.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:fishing_rod": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -70.0,
+                            -8.0,
+                            0.0
+                        ],
+                        "0.70": [
+                            -73.0,
+                            -8.0,
+                            0.0
+                        ],
+                        "1.40": [
+                            -70.0,
+                            -8.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -52.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:fishing_rod": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -70.0,
+                            -8.0,
+                            -0.0
+                        ],
+                        "0.70": [
+                            -73.0,
+                            -8.0,
+                            -0.0
+                        ],
+                        "1.40": [
+                            -70.0,
+                            -8.0,
+                            -0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -52.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:lance": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -68.0,
+                            0.0,
+                            12.0
+                        ],
+                        "0.70": [
+                            -71.0,
+                            0.0,
+                            12.0
+                        ],
+                        "1.40": [
+                            -68.0,
+                            0.0,
+                            12.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -28.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:lance": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -68.0,
+                            0.0,
+                            -12.0
+                        ],
+                        "0.70": [
+                            -71.0,
+                            0.0,
+                            -12.0
+                        ],
+                        "1.40": [
+                            -68.0,
+                            0.0,
+                            -12.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -28.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:trident": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -84.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.70": [
+                            -87.0,
+                            0.0,
+                            8.0
+                        ],
+                        "1.40": [
+                            -84.0,
+                            0.0,
+                            8.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -20.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:trident": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -84.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.70": [
+                            -87.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "1.40": [
+                            -84.0,
+                            0.0,
+                            -8.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -20.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:spear": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -74.0,
+                            0.0,
+                            10.0
+                        ],
+                        "0.70": [
+                            -77.0,
+                            0.0,
+                            10.0
+                        ],
+                        "1.40": [
+                            -74.0,
+                            0.0,
+                            10.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -24.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:spear": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -74.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "0.70": [
+                            -77.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "1.40": [
+                            -74.0,
+                            0.0,
+                            -10.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -24.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_mainhand:throwable_potion": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -70.0,
+                            -8.0,
+                            0.0
+                        ],
+                        "0.70": [
+                            -73.0,
+                            -8.0,
+                            0.0
+                        ],
+                        "1.40": [
+                            -70.0,
+                            -8.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -40.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "hold_offhand:throwable_potion": {
+            "loop": true,
+            "animation_length": 1.4,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -70.0,
+                            -8.0,
+                            -0.0
+                        ],
+                        "0.70": [
+                            -73.0,
+                            -8.0,
+                            -0.0
+                        ],
+                        "1.40": [
+                            -70.0,
+                            -8.0,
+                            -0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -40.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:bow": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -92.0,
+                        -10.0,
+                        -4.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -4.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -96.0,
+                            26.0,
+                            -12.0
+                        ],
+                        "0.5": [
+                            -104.0,
+                            34.0,
+                            -16.0
+                        ],
+                        "1.0": [
+                            -96.0,
+                            26.0,
+                            -12.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -112.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        0.0,
+                        -14.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:bow": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -92.0,
+                        10.0,
+                        4.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -4.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -96.0,
+                            -26.0,
+                            12.0
+                        ],
+                        "0.5": [
+                            -104.0,
+                            -34.0,
+                            16.0
+                        ],
+                        "1.0": [
+                            -96.0,
+                            -26.0,
+                            12.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -112.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        0.0,
+                        14.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:crossbow": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -88.0,
+                        -6.0,
+                        0.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -8.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -88.0,
+                            20.0,
+                            -8.0
+                        ],
+                        "0.5": [
+                            -96.0,
+                            26.0,
+                            -12.0
+                        ],
+                        "1.0": [
+                            -88.0,
+                            20.0,
+                            -8.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -96.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:crossbow": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -88.0,
+                        6.0,
+                        0.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -8.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -88.0,
+                            -20.0,
+                            8.0
+                        ],
+                        "0.5": [
+                            -96.0,
+                            -26.0,
+                            12.0
+                        ],
+                        "1.0": [
+                            -88.0,
+                            -20.0,
+                            8.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -96.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:block": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -100.0,
+                        16.0,
+                        -6.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -46.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        6.0,
+                        -8.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:block": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -100.0,
+                        -16.0,
+                        6.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -46.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        6.0,
+                        8.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:eat": {
+            "loop": true,
+            "animation_length": 0.8,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -108.0,
+                            -14.0,
+                            0.0
+                        ],
+                        "0.4": [
+                            -124.0,
+                            -20.0,
+                            0.0
+                        ],
+                        "0.8": [
+                            -108.0,
+                            -14.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -104.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": {
+                        "0.0": [
+                            4.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.4": [
+                            -6.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.8": [
+                            4.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "use_offhand:eat": {
+            "loop": true,
+            "animation_length": 0.8,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -108.0,
+                            14.0,
+                            0.0
+                        ],
+                        "0.4": [
+                            -124.0,
+                            20.0,
+                            0.0
+                        ],
+                        "0.8": [
+                            -108.0,
+                            14.0,
+                            0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -104.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": {
+                        "0.0": [
+                            4.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.4": [
+                            -6.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.8": [
+                            4.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "use_mainhand:drink": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -118.0,
+                        -16.0,
+                        0.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -110.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:drink": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -118.0,
+                        16.0,
+                        0.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -110.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:spyglass": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -112.0,
+                        -10.0,
+                        0.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -104.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -6.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:spyglass": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -112.0,
+                        10.0,
+                        0.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -104.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -6.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:brush": {
+            "loop": true,
+            "animation_length": 0.6,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -96.0,
+                            -6.0,
+                            0.0
+                        ],
+                        "0.30": [
+                            -118.0,
+                            -6.0,
+                            0.0
+                        ],
+                        "0.60": [
+                            -96.0,
+                            -6.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -64.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:brush": {
+            "loop": true,
+            "animation_length": 0.6,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -96.0,
+                            6.0,
+                            0.0
+                        ],
+                        "0.30": [
+                            -118.0,
+                            6.0,
+                            0.0
+                        ],
+                        "0.60": [
+                            -96.0,
+                            6.0,
+                            0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -64.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:toot": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -116.0,
+                            -12.0,
+                            0.0
+                        ],
+                        "0.5": [
+                            -126.0,
+                            -12.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -116.0,
+                            -12.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -108.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:toot": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -116.0,
+                            12.0,
+                            0.0
+                        ],
+                        "0.5": [
+                            -126.0,
+                            12.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -116.0,
+                            12.0,
+                            0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -108.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Head": {
+                    "rotation": [
+                        -10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:lance": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -78.0,
+                        0.0,
+                        10.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:lance": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -78.0,
+                        0.0,
+                        -10.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -18.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:spear": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -82.0,
+                        0.0,
+                        10.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -16.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:spear": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -82.0,
+                        0.0,
+                        -10.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -16.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:mace": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": [
+                        -92.0,
+                        0.0,
+                        10.0
+                    ]
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -34.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_offhand:mace": {
+            "loop": true,
+            "animation_length": 1000.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": [
+                        -92.0,
+                        0.0,
+                        -10.0
+                    ]
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -34.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": [
+                        10.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            }
+        },
+        "use_mainhand:trident": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -150.0,
+                            -6.0,
+                            0.0
+                        ],
+                        "0.7": [
+                            -160.0,
+                            -6.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -150.0,
+                            -6.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": [
+                        -30.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": {
+                        "0.0": [
+                            -4.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.7": [
+                            -10.0,
+                            0.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -4.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "use_offhand:trident": {
+            "loop": true,
+            "animation_length": 1.0,
+            "bones": {
+                "LeftArm": {
+                    "rotation": {
+                        "0.0": [
+                            -150.0,
+                            6.0,
+                            0.0
+                        ],
+                        "0.7": [
+                            -160.0,
+                            6.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -150.0,
+                            6.0,
+                            0.0
+                        ]
+                    }
+                },
+                "LeftForeArm": {
+                    "rotation": [
+                        -30.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "Body": {
+                    "rotation": {
+                        "0.0": [
+                            -4.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.7": [
+                            -10.0,
+                            0.0,
+                            0.0
+                        ],
+                        "1.0": [
+                            -4.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:sword": {
+            "animation_length": 0.34,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -132.0,
+                            0.0,
+                            4.0
+                        ],
+                        "0.14": [
+                            -158.0,
+                            0.0,
+                            -14.0
+                        ],
+                        "0.34": [
+                            24.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -22.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.14": [
+                            -10.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.34": [
+                            -22.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:axe": {
+            "animation_length": 0.42,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -150.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.17": [
+                            -172.0,
+                            0.0,
+                            -6.0
+                        ],
+                        "0.42": [
+                            28.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.17": [
+                            -14.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.42": [
+                            -30.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:pickaxe": {
+            "animation_length": 0.38,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -144.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.15": [
+                            -166.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.38": [
+                            22.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -26.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.15": [
+                            -12.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.38": [
+                            -26.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:shovel": {
+            "animation_length": 0.36,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -138.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.14": [
+                            -160.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.36": [
+                            20.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -24.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.14": [
+                            -12.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.36": [
+                            -24.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:hoe": {
+            "animation_length": 0.34,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -134.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.14": [
+                            -156.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.34": [
+                            20.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -22.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.14": [
+                            -12.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.34": [
+                            -22.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:mace": {
+            "animation_length": 0.5,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -150.0,
+                            0.0,
+                            6.0
+                        ],
+                        "0.20": [
+                            -176.0,
+                            0.0,
+                            -10.0
+                        ],
+                        "0.50": [
+                            34.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -34.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.20": [
+                            -16.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.50": [
+                            -34.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:lance": {
+            "animation_length": 0.34,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -70.0,
+                            0.0,
+                            12.0
+                        ],
+                        "0.14": [
+                            -34.0,
+                            0.0,
+                            10.0
+                        ],
+                        "0.34": [
+                            -70.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -28.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.14": [
+                            -34.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.34": [
+                            -28.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:spear": {
+            "animation_length": 0.3,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -74.0,
+                            0.0,
+                            10.0
+                        ],
+                        "0.12": [
+                            -30.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.30": [
+                            -74.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -24.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.12": [
+                            -32.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.30": [
+                            -24.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
+        },
+        "swing:trident": {
+            "animation_length": 0.4,
+            "bones": {
+                "RightArm": {
+                    "rotation": {
+                        "0.0": [
+                            -120.0,
+                            0.0,
+                            8.0
+                        ],
+                        "0.16": [
+                            -150.0,
+                            0.0,
+                            -8.0
+                        ],
+                        "0.40": [
+                            16.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                },
+                "RightForeArm": {
+                    "rotation": {
+                        "0.0": [
+                            -30.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.16": [
+                            -14.0,
+                            0.0,
+                            0.0
+                        ],
+                        "0.40": [
+                            -30.0,
+                            0.0,
+                            0.0
+                        ]
+                    }
+                }
+            }
         }
     }
 }

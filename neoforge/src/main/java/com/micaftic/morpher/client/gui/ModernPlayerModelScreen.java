@@ -140,6 +140,8 @@ public class ModernPlayerModelScreen extends Screen {
     private int previewHitX,previewHitY,previewHitW,previewHitH;
     private boolean previewDragging,extractingPage;
     private float detailYaw=176,detailPitch=0,detailZoom=1;
+    /** 预览平移（像素，相对预览框底边中心）：滚轮放大时按光标位置重算，拖动右键可直接平移。 */
+    private float detailPanX=0,detailPanY=0;
     private List<ModelEntry> frameModelEntries;
     private final NavigationHistory<CloudRoute> cloudHistory=new NavigationHistory<>();
     private record CloudRoute(ModelPanelState.Tab tab,String settingsPage,CloudAccountPage cloudPage,ModelPanelState.SecondaryPanel form,boolean editing,String address,String name){}
@@ -1773,6 +1775,10 @@ public class ModernPlayerModelScreen extends Screen {
             this.previewEntity.initModelWithTexture(modelId, textureId);
             this.previewModelId = modelId;
             this.previewTextureId = textureId;
+            // 换模型/换贴图时把视图复位，避免上一只模型的缩放与平移带到新模型上。
+            detailZoom = 1.0f;
+            detailPanX = 0.0f;
+            detailPanY = 0.0f;
         }
         if (this.previewEntity.isModelReady()) {
             var props = assembly.getModelData().getModelProperties();
@@ -1783,17 +1789,55 @@ public class ModernPlayerModelScreen extends Screen {
             }
             this.previewEntity.getAnimationStateMachine().setQueuedAnimation(previewAnim);
             try {
-                float scale = Math.max(8.0f, h * 0.43f)*detailZoom;
-                int previewCenterX = x + w / 2;
-                int previewCenterY = y + h / 2;
-                int previewHalfSize = Math.max(24, Math.min(w, h) / 2);
-                GuiModelRenderer.enqueueLivingPreview(g,x,y,x+w,y+h,x+w/2.0f,y+h-6.0f,scale,partialTick,this.previewEntity,RendererManager.getPlayerRenderer(),false,true,detailYaw,detailPitch,false,GuiModelRenderer.DollOptions.GUI_PREVIEW);
+                float scale = Math.max(8.0f, h * 0.43f) * detailZoom;
+                float originX = x + w / 2.0f + detailPanX;
+                float originY = y + h - 6.0f + detailPanY;
+                // 不拖动时让模型跟着光标转（与纸娃娃/原版背包预览同一套语义），
+                // 拖动后叠加作者的 yaw/pitch 基准，因此「放大后仍能跟随鼠标」。
+                float previewYaw = detailYaw;
+                float previewPitch = detailPitch;
+                if (!previewDragging) {
+                    var mouseRotation = com.micaftic.morpher.client.renderer.preview.PreviewMath.mouseRotation(x, y, x + w, y + h, mouseX, mouseY, false);
+                    previewYaw += mouseRotation.yaw();
+                    previewPitch = Math.max(-60.0f, Math.min(60.0f, previewPitch + mouseRotation.pitch()));
+                }
+                // 放大后的模型必须仍然只在预览框里出现，不能压到名字/贴图行上。
+                g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+                try {
+                    GuiModelRenderer.enqueueLivingPreview(g, x, y, x + w, y + h, originX, originY, scale, partialTick,
+                            this.previewEntity, RendererManager.getPlayerRenderer(), false, true,
+                            previewYaw, previewPitch, false, GuiModelRenderer.DollOptions.GUI_PREVIEW);
+                } finally {
+                    g.disableScissor();
+                }
             } catch (Exception ignored) {
                 drawIcon(g, IconGlyph.MODEL, x + w / 2 - 8, y + h / 2 - 8);
             }
         } else {
             drawIcon(g, IconGlyph.MODEL, x + w / 2 - 8, y + h / 2 - 8);
         }
+    }
+
+    /**
+     * 预览框滚轮缩放：以光标为锚点。缩放前后「光标下的那一点」保持不动，
+     * 所以放大时模型会朝鼠标方向推近，而不是一律从框中心原地变大。
+     */
+    private void zoomDetailPreview(double mouseX, double mouseY, double scrollY) {
+        float previous = detailZoom;
+        float next = Math.max(.5f, Math.min(2.6f, previous * (float) Math.pow(1.12, scrollY)));
+        if (next == previous) return;
+        float factor = next / previous;
+        if (previewHitW > 0 && previewHitH > 0) {
+            float centerX = previewHitX + previewHitW / 2.0f;
+            float feetY = previewHitY + previewHitH - 6.0f;
+            float offsetX = (float) mouseX - centerX;
+            float offsetY = (float) mouseY - feetY;
+            detailPanX = offsetX - factor * (offsetX - detailPanX);
+            detailPanY = offsetY - factor * (offsetY - detailPanY);
+            detailPanX = Math.max(-previewHitW, Math.min(previewHitW, detailPanX));
+            detailPanY = Math.max(-previewHitH, Math.min(previewHitH, detailPanY));
+        }
+        detailZoom = next;
     }
 
     private ResourceStationLayout.Catalog resourceCatalogLayout() {
@@ -2614,7 +2658,7 @@ public class ModernPlayerModelScreen extends Screen {
         double mouseY = event.y();
         int button = event.button();
         if(responsivePopupClick(mouseX,mouseY,button))return true;
-        if((STATE.activeTab==ModelPanelState.Tab.MODEL||STATE.activeTab==ModelPanelState.Tab.RESOURCE)&&STATE.secondaryPanel==ModelPanelState.SecondaryPanel.NONE&&!textureMenuOpen&&!sourceTabMenu&&!modelMenuOpen&&pendingConfirmation==null&&button==0&&inside(mouseX,mouseY,previewHitX,previewHitY,previewHitW,previewHitH)){previewDragging=true;setDragging(true);return true;}
+        if((STATE.activeTab==ModelPanelState.Tab.MODEL||STATE.activeTab==ModelPanelState.Tab.RESOURCE)&&STATE.secondaryPanel==ModelPanelState.SecondaryPanel.NONE&&!textureMenuOpen&&!sourceTabMenu&&!modelMenuOpen&&pendingConfirmation==null&&(button==0||button==1)&&inside(mouseX,mouseY,previewHitX,previewHitY,previewHitW,previewHitH)){previewDragging=true;setDragging(true);return true;}
         if(pendingConfirmation!=null){if(button==0)for(int i=hits.size()-1;i>=0;i--){var h=hits.get(i);if(inside(mouseX,mouseY,h.x(),h.y(),h.w(),h.h())){h.action().run();break;}}return true;}
 
         if (STATE.activeTab == ModelPanelState.Tab.SETTINGS && STATE.secondaryPanel == ModelPanelState.SecondaryPanel.NONE) {
@@ -2731,8 +2775,8 @@ public class ModernPlayerModelScreen extends Screen {
         if(toolbarOverflowOpen&&scrollY!=0){toolbarOverflowScroll=Math.max(0,toolbarOverflowScroll+(scrollY>0?-1:1));return true;}
         if(sourceTabMenu&&scrollY!=0){sourceTabMenuScroll=Math.max(0,sourceTabMenuScroll+(scrollY>0?-1:1));return true;}
         if(textureMenuOpen&&scrollY!=0){inlineTexturePage=Math.max(0,inlineTexturePage+(scrollY>0?-1:1));return true;}
-        if(compactPreviewOpen&&scrollY!=0){detailZoom=Math.max(.5f,Math.min(2f,detailZoom*(float)Math.pow(1.12,scrollY)));return true;}
-        if((STATE.activeTab==ModelPanelState.Tab.MODEL||STATE.activeTab==ModelPanelState.Tab.RESOURCE)&&STATE.secondaryPanel==ModelPanelState.SecondaryPanel.NONE&&!textureMenuOpen&&!sourceTabMenu&&!modelMenuOpen&&inside(mouseX,mouseY,previewHitX,previewHitY,previewHitW,previewHitH)){detailZoom=Math.max(.5f,Math.min(2f,detailZoom*(float)Math.pow(1.12,scrollY)));return true;}
+        if(compactPreviewOpen&&scrollY!=0){zoomDetailPreview(mouseX,mouseY,scrollY);return true;}
+        if((STATE.activeTab==ModelPanelState.Tab.MODEL||STATE.activeTab==ModelPanelState.Tab.RESOURCE)&&STATE.secondaryPanel==ModelPanelState.SecondaryPanel.NONE&&!textureMenuOpen&&!sourceTabMenu&&!modelMenuOpen&&inside(mouseX,mouseY,previewHitX,previewHitY,previewHitW,previewHitH)){zoomDetailPreview(mouseX,mouseY,scrollY);return true;}
         if(scrollY==0)return super.mouseScrolled(mouseX,mouseY,scrollX,scrollY);
         int delta = scrollY > 0 ? -1 : 1;
         if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.IMPORT || STATE.secondaryPanel == ModelPanelState.SecondaryPanel.CLOUD_LOGIN || STATE.secondaryPanel == ModelPanelState.SecondaryPanel.CLOUD_INSTANCE){settingsViewport().scroll(scrollY);return true;}
@@ -3968,6 +4012,8 @@ public class ModernPlayerModelScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if(previewDragging&&event.button()==0){detailYaw-=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch-(float)dragY*.6f));return true;}
+        // 右键拖动 = 平移预览（与模型设置界面一致），放大后可以把手/头挪回框内。
+        if(previewDragging&&event.button()==1){detailPanX+=(float)dragX;detailPanY+=(float)dragY;return true;}
         if (event.button() == 0 && draggingSourceTab != null) {
             for (var tab : sourceTabHits) if (inside(event.x(),event.y(),tab.x(),tab.y(),tab.w(),18) && !tab.instanceId().equals(draggingSourceTab)) {
                 int from=STATE.cloudTabOrder.indexOf(draggingSourceTab),to=STATE.cloudTabOrder.indexOf(tab.instanceId());
@@ -3985,7 +4031,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if(previewDragging&&event.button()==0){previewDragging=false;setDragging(false);return true;}
+        if(previewDragging&&(event.button()==0||event.button()==1)){previewDragging=false;setDragging(false);return true;}
         draggingSourceTab=null;
         if (this.draggingResourceScroll && event.button() == 0) {
             this.draggingResourceScroll = false;
@@ -4190,7 +4236,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
     private boolean responsivePopupClick(double mx,double my,int button){
         if(!toolbarOverflowOpen&&!compactPreviewOpen&&!sourceTabMenu&&!modelMenuOpen)return false;
-        if(compactPreviewOpen&&!textureMenuOpen&&button==0&&inside(mx,my,previewHitX,previewHitY,previewHitW,previewHitH)){previewDragging=true;setDragging(true);return true;}
+        if(compactPreviewOpen&&!textureMenuOpen&&(button==0||button==1)&&inside(mx,my,previewHitX,previewHitY,previewHitW,previewHitH)){previewDragging=true;setDragging(true);return true;}
         if(button==0)for(int i=hits.size()-1;i>=0;i--){var hit=hits.get(i);if(inside(mx,my,hit.x(),hit.y(),hit.w(),hit.h())){hit.action().run();break;}}
         return true;
     }
@@ -4432,10 +4478,19 @@ public class ModernPlayerModelScreen extends Screen {
         var assembly = runtimeId.isEmpty() ? null : this.controller.assemblyOrNull(runtimeId);
         if (assembly != null) renderSelectedModelPreview(g, assembly, runtimeId, x + 6, py, pw, ph, mx, my, pt);
         else {
+            // 预览框里要的是「模型本身」。没下载到可运行模型时，继续把这条资源排进
+            // 详情预览队列（不靠列表卡片顺带下载），封面图只当作占位并明确标注仍在加载，
+            // 避免看起来「放大后只是把卡片贴大了」。
+            this.controller.requestResourceDetailPreview(entry);
             var cover = this.controller.resourcePreview(entry);
-            if (cover == null || !drawResourcePreview(g, cover, x + 6, py, pw, ph)) {
-                if (this.controller.resourcePreviewFailed(entry)) drawIcon(g, IconGlyph.MODEL, x + w / 2 - 8, py + ph / 2 - 8);
-                else drawCardLoading(g, x + 6, py, pw, ph);
+            boolean failed = this.controller.resourcePreviewFailed(entry);
+            if (!failed && cover != null && drawResourcePreview(g, cover, x + 6, py, pw, ph)) {
+                fill(g, x + 6, py, pw, ph, 0x99000000);
+            }
+            if (failed) drawIcon(g, IconGlyph.MODEL, x + w / 2 - 8, py + ph / 2 - 8);
+            else {
+                Component hint = Component.translatable("gui.sparkle_morpher.model_panel.preview_loading");
+                drawCentered(g, Component.literal(trim(hint.getString(), pw - 8)), x + 6 + pw / 2, py + ph / 2 - this.font.lineHeight / 2, TEXT);
             }
         }
         String title = com.micaftic.morpher.core.model.catalog.LocalModelCatalog.stripImportExtension(entry.name());

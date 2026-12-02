@@ -37,6 +37,13 @@ public final class LocalModelScanner {
     private static final String EXT_BBMODEL = ".bbmodel";
     private static final String EXT_GLTF = ".gltf";
     private static final String EXT_GLB = ".glb";
+    /**
+     * Figura avatar 导出包（{@code avatar.json} + {@code *.bbmodel} + 贴图 + 脚本），
+     * 容器就是 zip，所以和其它 zip 一样按 {@link Kind#ZIP} 交给嗅探器分类。
+     * 少了这个扩展名，本地拖入/选择的 {@code .figura} 会被判 UNKNOWN 直接丢掉，
+     * 而从云端下载的 {@code .figura} 却能导入 —— 同一格式两种行为。
+     */
+    private static final String EXT_FIGURA = ".figura";
 
     private LocalModelScanner() {
     }
@@ -115,7 +122,7 @@ public final class LocalModelScanner {
         if (lower.endsWith(EXT_YSM)) {
             return Kind.YSM;
         }
-        if (lower.endsWith(EXT_ZIP)) {
+        if (lower.endsWith(EXT_ZIP) || lower.endsWith(EXT_FIGURA)) {
             return Kind.ZIP;
         }
         if (lower.endsWith(EXT_BBMODEL)) {
@@ -142,10 +149,10 @@ public final class LocalModelScanner {
         };
     }
 
-    /** 去掉导入文件扩展名（.ysm/.zip/.bbmodel，大小写不敏感）。 */
+    /** 去掉导入文件扩展名（.ysm/.zip/.bbmodel/.gltf/.glb/.figura，大小写不敏感）。 */
     public static String stripImportExtension(String modelId) {
         String lower = modelId.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{EXT_YSM, EXT_ZIP, EXT_BBMODEL, EXT_GLTF, EXT_GLB}) {
+        for (String extension : new String[]{EXT_YSM, EXT_ZIP, EXT_BBMODEL, EXT_GLTF, EXT_GLB, EXT_FIGURA}) {
             if (lower.endsWith(extension)) {
                 return modelId.substring(0, modelId.length() - extension.length());
             }

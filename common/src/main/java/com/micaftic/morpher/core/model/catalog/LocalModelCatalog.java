@@ -53,7 +53,7 @@ public final class LocalModelCatalog {
     /** 本地模型文件大小上限（与原 ClientModelManager 常量一致）。 */
     public static final long DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L;
 
-    private static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb"};
+    private static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"};
 
     private final long maxFileBytes;
 

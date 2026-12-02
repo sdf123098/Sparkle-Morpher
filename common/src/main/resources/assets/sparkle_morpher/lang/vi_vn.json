@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "Tải lại mô hình cục bộ",
   "gui.sparkle_morpher.model_panel.selected_count": "Đã chọn %s",
   "gui.sparkle_morpher.model_panel.details": "Chi tiết",
+  "gui.sparkle_morpher.model_panel.preview_loading": "Đang tải bản xem trước 3D…",
   "gui.sparkle_morpher.model_panel.select_model": "Chọn một mô hình",
   "gui.sparkle_morpher.model_panel.authors": "Tác giả",
   "gui.sparkle_morpher.model_panel.info": "Thông tin",

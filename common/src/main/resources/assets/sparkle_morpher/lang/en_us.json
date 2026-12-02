@@ -457,6 +457,7 @@
   "gui.sparkle_morpher.model_panel.upload_cloud.empty": "Select at least one local-only model first",
   "gui.sparkle_morpher.model_panel.selected_count": "%s selected",
   "gui.sparkle_morpher.model_panel.details": "Details",
+  "gui.sparkle_morpher.model_panel.preview_loading": "Loading 3D preview…",
   "gui.sparkle_morpher.model_panel.select_model": "Select a model",
   "gui.sparkle_morpher.model_panel.authors": "Authors",
   "gui.sparkle_morpher.model_panel.info": "Info",

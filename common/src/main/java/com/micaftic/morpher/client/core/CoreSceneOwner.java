@@ -66,7 +66,20 @@ public final class CoreSceneOwner implements AutoCloseable {
             ScriptBudget compileBudget = new ScriptBudget(2_000_000, 128, new CancellationToken());
             var library = PoseAnimationLibrary.fromModel(document, compileBudget,
                     dev.spm.core.scene.AnimationDecodeLimits.localYsm());
-            var functions = MolangFunctionLibrary.load(document, imported.resources(), compileBudget, false);
+            // 1.3.5 起 {@link MolangFunctionLibrary#load} 要求解析器是「已授权的 ResourceCatalog」：
+            // 目录是可加载函数清单的边界。宿主的 ParentResourceResolver 本身就是这样一个目录
+            // （模型同目录的冻结清单），优先用它；远端导入没有目录时才退回导入结果自带的解析器，
+            // 都拿不到目录就显式用空目录（= 该域没有可加载的函数资产）。
+            var resources = imported.resources();
+            dev.spm.core.api.ResourceResolver functionScope =
+                    resolver instanceof dev.spm.core.api.ResourceCatalog
+                            ? resolver
+                            : resources instanceof dev.spm.core.api.ResourceCatalog
+                            ? resources
+                            : dev.spm.core.api.ResourceCatalog.of(java.util.Set.of(), resources);
+            var functions = MolangFunctionLibrary.load(document, functionScope, compileBudget,
+                    // 「是不是网络来源」只有一处判定（模型 id 约定），不在这里再写一次前缀比较。
+                    AnimationDecodeLimitsPolicy.peerScope(path.toAbsolutePath().normalize().toString()));
             var initialize = new java.util.ArrayList<dev.spm.core.scene.MolangProgram>();
             var update = new java.util.ArrayList<dev.spm.core.scene.MolangProgram>();
             for (var hook : new java.util.TreeMap<>(functions.hooks()).entrySet()) {

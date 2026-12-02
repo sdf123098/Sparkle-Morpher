@@ -107,6 +107,15 @@ public class RawYsmModel {
         // Float or String
         public Object blendWeight;
 
+        /**
+         * 作者的 {@code anim_time_update} 原文（只有 bbmodel 有；内核 1.3.6 起按它改写键的求值时间）。
+         *
+         * <p><b>transient / 不入 YSM 二进制缓存</b>：{@code YSMBinarySerializer} 的动画记录没有这个
+         * 槽位，经服务端缓存往返会丢。宿主在装配期（{@code rawAnimationToJson}）把它原样交给
+         * {@code PoseAnimationLibrary}；要跨缓存保留必须扩二进制格式（见第四波报告 ③）。</p>
+         */
+        public transient String animTimeUpdate;
+
         // 作用暫時不明確，且通常為0
         public int unkInt1, unkInt2, unkInt4;
 

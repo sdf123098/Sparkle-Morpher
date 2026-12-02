@@ -7,6 +7,7 @@ import com.micaftic.morpher.client.animation.condition.ConditionManager;
 import com.micaftic.morpher.client.animation.controller.FirstPersonArmAnimationController;
 import com.micaftic.morpher.client.animation.controller.UnifiedPlayerActionController;
 import com.micaftic.morpher.client.compat.touhoulittlemaid.TouhouLittleMaidClientCompat;
+import com.micaftic.morpher.client.core.AnimationDecodeLimitsPolicy;
 import com.micaftic.morpher.client.core.HostAnimationAssets;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
@@ -76,18 +77,24 @@ public class PlayerModelBundle {
                              OrderedStringMap<String, ? extends AbstractTexture> textures,
                              String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle,
                              ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
-                             SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile) {
+                             SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
+                             @org.jetbrains.annotations.Nullable String modelId) {
         this.mainModel = mainModel;
         this.armModel = armModel;
         this.mainAnimations = mainAnimations;
         this.armAnimations = armAnimations;
+        // 解码上限按来源选：本机模型 localYsm()，网络/P2P（模型 id 带 peer: 前缀）peer()。
+        // 开关在 AnimationDecodeLimitsPolicy 里，默认「网络来源按 peer 上限」。
+        var decodeLimits = AnimationDecodeLimitsPolicy.limitsForModelId(modelId);
         this.mainAnimationLibrary = mainModel != null
                 ? HostAnimationAssets.compileLibrary("ysm:main", mainAnimations,
-                HostAnimationAssets.buildSkeleton(mainModel), HostAnimationAssets.buildBindPose(mainModel))
+                HostAnimationAssets.buildSkeleton(mainModel), HostAnimationAssets.buildBindPose(mainModel),
+                decodeLimits)
                 : null;
         this.armAnimationLibrary = armModel != null
                 ? HostAnimationAssets.compileLibrary("ysm:arm", armAnimations,
-                HostAnimationAssets.buildSkeleton(armModel), HostAnimationAssets.buildBindPose(armModel))
+                HostAnimationAssets.buildSkeleton(armModel), HostAnimationAssets.buildBindPose(armModel),
+                decodeLimits)
                 : null;
         this.conditionManager = conditionManager;
         this.animationEntries = animationEntries;

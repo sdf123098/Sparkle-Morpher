@@ -12,6 +12,7 @@ import com.micaftic.morpher.model.cache.LocalModelDataCache;
 import com.micaftic.morpher.model.format.UUIDComponentData;
 import com.micaftic.morpher.resource.YSMBinaryDeserializer;
 import com.micaftic.morpher.resource.YSMBinarySerializer;
+import com.micaftic.morpher.resource.MemoryModelParser;
 import com.micaftic.morpher.resource.bundle.GuiConfigMapper;
 import com.micaftic.morpher.resource.YSMFolderDeserializer;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
@@ -423,45 +424,23 @@ public final class LocalModelService {
     }
 
     private static RawYsmModel parseArchiveModel(byte[] raw, String source) throws Exception {
-        // 先嗅探 zip 内容：YSM 包走老路径，Figura/纯 bbmodel 包直接走 bbmodel 解析
-        com.micaftic.morpher.resource.bbmodel.ZipModelSniffer sniff =
-                com.micaftic.morpher.resource.bbmodel.ZipModelSniffer.sniff(raw, 64L * 1024L * 1024L);
-        switch (sniff.kind) {
-            case FIGURA_AVATAR:
-            case PLAIN_BBMODEL: {
-                YesSteveModel.LOGGER.info(
-                        "[SM] Server detected {} zip (bbmodel={}, textures={})",
-                        sniff.kind == com.micaftic.morpher.resource.bbmodel.ZipModelSniffer.Kind.FIGURA_AVATAR ? "Figura avatar" : "bbmodel",
-                        sniff.bbmodelPath, sniff.sideTextures.size());
-                String json = new String(sniff.bbmodelBytes, java.nio.charset.StandardCharsets.UTF_8);
-                com.micaftic.morpher.resource.bbmodel.BBModelFile bbmodel =
-                        com.micaftic.morpher.resource.bbmodel.BBModelParser.parse(json);
-                RawYsmModel rawModel = com.micaftic.morpher.resource.bbmodel.BBToRawConverter.convert(bbmodel, sniff.sideTextures);
-                rawModel.properties.sha256 = com.micaftic.morpher.resource.bbmodel.BBToRawConverter.importCacheSha256(raw);
-                if (sniff.kind == com.micaftic.morpher.resource.bbmodel.ZipModelSniffer.Kind.FIGURA_AVATAR) {
-                    rawModel.figuraArchiveBytes = raw;
-                    rawModel.figuraSourceName = source;
-                }
-                return rawModel;
-            }
-            case YSM_FOLDER:
-            case UNKNOWN:
-            default:
-                break;
+        // 分支由内核 PackageClassifier 的分类结果决定（宿主不再自己嗅探 zip 条目名）：
+        // YSM 原生与 Bedrock 包仍走各自入口，其余（Figura 包 / bbmodel 工程包 / 未识别）交内核。
+        com.micaftic.morpher.client.model.core.CoreModelSource.HostRoute route =
+                com.micaftic.morpher.client.model.core.CoreModelSource.route(raw, source);
+        if (route == com.micaftic.morpher.client.model.core.CoreModelSource.HostRoute.YSM_NATIVE
+                || route == com.micaftic.morpher.client.model.core.CoreModelSource.HostRoute.BEDROCK_PACK) {
+            return MemoryModelParser.parseLegacy(raw, source);
         }
-        try (YSMFolderDeserializer deserializer = new YSMFolderDeserializer(raw)) {
-            return deserializer.deserialize();
-        }
+        RawYsmModel imported = com.micaftic.morpher.client.model.core.CoreModelImporter.importModel(raw, source);
+        YesSteveModel.LOGGER.info("[SM] Server imported Core archive model (route={}, id={}, sha256={})",
+                route, imported.modelId, imported.properties.sha256);
+        return imported;
     }
 
     private static RawYsmModel parseBbModelImport(byte[] raw, String source) throws Exception {
         try {
-            String json = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
-            com.micaftic.morpher.resource.bbmodel.BBModelFile bbmodel =
-                    com.micaftic.morpher.resource.bbmodel.BBModelParser.parse(json);
-            RawYsmModel rawModel = com.micaftic.morpher.resource.bbmodel.BBToRawConverter.convert(bbmodel);
-            rawModel.properties.sha256 = com.micaftic.morpher.resource.bbmodel.BBToRawConverter.importCacheSha256(raw);
-            return rawModel;
+            return com.micaftic.morpher.client.model.core.CoreModelImporter.importModel(raw, source);
         } catch (Exception e) {
             throw new IllegalArgumentException("Invalid bbmodel file: " + source, e);
         }
@@ -681,13 +660,13 @@ public final class LocalModelService {
         createFolder(CACHE);
         createFolder(CACHE_SERVER);
         String currentIdentity = YsmCrypt.getModelCacheIdentity()
-                + "\nbbmodelImport=" + com.micaftic.morpher.resource.bbmodel.BBToRawConverter.importCacheIdentity();
+                + "\nbbmodelImport=" + com.micaftic.morpher.client.model.core.CoreModelImporter.importCacheIdentity();
         try {
             String existingIdentity = Files.exists(CACHE_BBMODEL_IMPORT_IDENTITY_FILE)
                     ? Files.readString(CACHE_BBMODEL_IMPORT_IDENTITY_FILE, StandardCharsets.UTF_8)
                     : "";
             if (!currentIdentity.equals(existingIdentity)) {
-                // BBToRawConverter.importCacheSha256 includes the converter revision; old cache files remain available.
+                // CoreModelImporter.importCacheSha256 内含适配层版本；旧缓存文件仍可读，但会被新哈希覆盖。
                 Files.writeString(CACHE_BBMODEL_IMPORT_IDENTITY_FILE, currentIdentity, StandardCharsets.UTF_8);
             }
         } catch (Exception e) {

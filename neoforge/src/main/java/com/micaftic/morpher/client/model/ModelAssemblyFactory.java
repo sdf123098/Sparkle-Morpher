@@ -226,9 +226,21 @@ public class ModelAssemblyFactory {
         ObjectSet<String> objectSetKeySet2 = armAnimations.keySet();
         Objects.requireNonNull(armorRegistry);
         objectSetKeySet2.forEach(armorRegistry::addCondition);
+        // 控制器合并：模型自带的控制器优先（computeIfAbsent 语义）。bbmodel 的控制器由
+        // CoreControllerAdapter 从内核 BbmodelControllerLibrary 产出，与 YSM 原生控制器共用这条槽；
+        // 同名冲突时保留先注册的（模型先于任何预设），并留一条可见告警而不是静默覆盖。
         Object2ReferenceOpenHashMap<String, ControllerSpec> animationControllers = new Object2ReferenceOpenHashMap<>();
         for (AnimationControllerSet animationControllerFile : hierarchyData.getAnimationControllers()) {
-            animationControllers.putAll(animationControllerFile.getAnimationControllers());
+            for (Map.Entry<String, ControllerSpec> controllerEntry
+                    : animationControllerFile.getAnimationControllers().entrySet()) {
+                ControllerSpec existing = animationControllers.putIfAbsent(controllerEntry.getKey(),
+                        controllerEntry.getValue());
+                if (existing != null && existing != controllerEntry.getValue()) {
+                    com.micaftic.morpher.YesSteveModel.LOGGER.warn(
+                            "[SM-ANIM] Controller '{}' declared twice; keeping the model's own definition",
+                            controllerEntry.getKey());
+                }
+            }
         }
         for (OuterFileTexture texture : hierarchyData.getTextureMap().values()) {
             textureList.add(texture);
@@ -253,7 +265,9 @@ public class ModelAssemblyFactory {
                 semanticSkeleton,
                 actionProfile == ModelActionProfile.VANILLA_HUMANOID
                         ? HandLocatorProfile.VANILLA_EQUIPMENT
-                        : HandLocatorProfile.ysmAuthored(hierarchyData.getSpecialHandLocatorProfile()));
+                        : HandLocatorProfile.ysmAuthored(hierarchyData.getSpecialHandLocatorProfile()),
+                // 模型 id 决定解码上限（peer: 前缀 → AnimationDecodeLimits.peer()）。
+                hierarchyData.getModelId());
     }
 
     private static ModelSourceFormat resolveSourceFormat(boolean bbModelImport, boolean primary) {
@@ -367,6 +381,14 @@ public class ModelAssemblyFactory {
         }
     }
 
+    /**
+     * BBMODEL / FIGURA 分支的唯一判据：导入期由 {@code CoreModelImporter}（内核
+     * {@code SpmModelParser} + Core 适配层）写入的 footer 标记。
+     *
+     * <p>宿主 legacy 的 bbmodel/figura 解析链（{@code BBModelParser} / {@code BBToRawConverter}
+     * / {@code ZipModelSniffer}）已删除，这里不再有第二套判型：标记存在即代表该模型来自内核原生导入，
+     * 动作预设走 {@link BuiltinBbmodelActionPreset} + vanilla humanoid 骨骼语义。</p>
+     */
     private static boolean isBbModelImport(ClientModelInfo clientModelInfo) {
         return clientModelInfo != null
                 && clientModelInfo.getInfo() != null
