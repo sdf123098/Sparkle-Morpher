@@ -168,6 +168,10 @@ processResources {
     }
 }
 
+// Whitespace-normalises the bundled Bedrock asset JSON after the resources are processed.
+// Applied symmetrically by :fabric; see gradle/resource-slimming.gradle.
+apply from: rootProject.file('gradle/resource-slimming.gradle')
+
 dependencies {
     // zstd-jni is not used: the project relies on YSM native / pure-Java ZstdUtil / raw-frame fallback.
     implementation "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
