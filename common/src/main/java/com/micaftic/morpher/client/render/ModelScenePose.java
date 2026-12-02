@@ -139,6 +139,8 @@ public final class ModelScenePose {
         float[] scale = pose.scales();
         boolean[] ownHidden = pose.ownHidden();
         boolean[] childrenHidden = pose.childrenHidden();
+        int[] glow = pose.glow();
+        List<BuiltModel.BakedBone> bakedBones = this.geoModel.bakedBones;
         for (int i = 0; i < count; i++) {
             int v = i * 3;
             int o = i * MATRIX_STRIDE;
@@ -176,6 +178,18 @@ public final class ModelScenePose {
             }
             this.matrixData[o + 9] = ownHidden[i] ? 1.0f : 0.0f;
             this.matrixData[o + 10] = childrenHidden[i] ? 1.0f : 0.0f;
+            // Encode dynamic ysm.bone_glow override into unused absPivotData[i*4+3] slot:
+            //   0.0f = static default, -1.0f = explicitly disable static glow, 1.0f..16.0f = glow level 0..15.
+            int glowOff = i * ABS_PIVOT_STRIDE + 3;
+            if (glowOff < this.absPivotData.length) {
+                boolean staticGlow = bakedBones != null && i < bakedBones.size() && bakedBones.get(i).glow;
+                int g = (glow != null && i < glow.length) ? glow[i] : (staticGlow ? 15 : 255);
+                if (g >= 0 && g <= 15) {
+                    this.absPivotData[glowOff] = (staticGlow && g == 15) ? 0.0f : (float) (g + 1);
+                } else {
+                    this.absPivotData[glowOff] = staticGlow ? -1.0f : 0.0f;
+                }
+            }
         }
     }
 

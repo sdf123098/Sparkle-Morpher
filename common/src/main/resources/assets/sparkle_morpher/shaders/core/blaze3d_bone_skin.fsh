@@ -28,9 +28,6 @@ void main() {
     if (color.a < 0.1) {
         discard;
     }
-    if (color.a < 0.99) {
-        discard;
-    }
 
     color *= vertexColor;
 

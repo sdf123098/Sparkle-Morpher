@@ -755,6 +755,11 @@ public final class HostMolangBindings {
         for (String[] entry : CTRL_STATE_ENTRIES) {
             values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
+        // YSM v2 PlayState constants for player_ctrl_* Molang controller scripts
+        values.put("ctrl.state_stop", MolangValue.number(1.0));
+        values.put("ctrl.state_continue", MolangValue.number(2.0));
+        values.put("ctrl.state_pause", MolangValue.number(3.0));
+        values.put("ctrl.state_bypass", MolangValue.number(4.0));
 
         // External compat vars: bulk-copy static constants from unloaded mods, only sample dynamic vars
         if (!STATIC_EXTRA_VALUES.isEmpty()) {
@@ -972,6 +977,9 @@ public final class HostMolangBindings {
 
         return switch (name) {
             case "query.debug_output" -> MolangValue.missing();
+            case "query.position" -> resolveVectorAxisCall(entity.position(), args);
+            case "query.position_delta" -> resolveVectorAxisCall(
+                    event.getAnimatable().getPositionTracker().getResolvedPositionDelta(entity), args);
             case "ysm.get_equipped_item_name" -> resolveYsmEquippedItemName(living, args);
             case "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds", "ysm.particle", "ysm.abs_particle" ->
                     MolangValue.bool(true);
@@ -1001,6 +1009,19 @@ public final class HostMolangBindings {
      * Avoids {@link MinecraftCoreQueryResolver}'s main-thread check that previously caused every
      * {@code CoreQueryFunctions} call to throw and silently return {@code MolangValue.missing()} off-thread.
      */
+    private static MolangValue resolveVectorAxisCall(Vec3 vec, List<MolangValue> args) {
+        if (vec == null || args == null || args.isEmpty()) {
+            return MolangValue.number(0.0);
+        }
+        int axis = (int) Math.round(args.getFirst().number());
+        return switch (axis) {
+            case 0 -> safeNumber(vec.x);
+            case 1 -> safeNumber(vec.y);
+            case 2 -> safeNumber(vec.z);
+            default -> MolangValue.number(0.0);
+        };
+    }
+
     private static MolangValue resolveCoreQuerySafely(LivingEntity living, MolangBindings.Call call, @Nullable FrameCallCache cache) {
         try {
             boolean needsItemTags = "query.equipped_item_all_tags".equals(call.name())

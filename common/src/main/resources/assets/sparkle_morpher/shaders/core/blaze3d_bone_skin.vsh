@@ -56,9 +56,10 @@ void main() {
     gl_Position = ProjMat * eyePos;
     sphericalVertexDistance = fog_spherical_distance(eyePos.xyz);
     cylindricalVertexDistance = fog_cylindrical_distance(eyePos.xyz);
-    vertexColor = minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
-    texCoord0 = UV0;
     packedLight = int(round(meta.x));
+    bool emissive = meta.z > 0.5;
+    vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
+    texCoord0 = UV0;
     cullable = Cullable;
     facingSign = determinant(mat3(boneTransform)) < 0.0 ? -1.0 : 1.0;
 }

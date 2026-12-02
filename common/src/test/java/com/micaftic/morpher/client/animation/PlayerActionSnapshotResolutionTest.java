@@ -114,8 +114,12 @@ class PlayerActionSnapshotResolutionTest {
         // IDLE, because authored idle controllers re-roll and then lock a 10-16 s idle clip.
         assertState(PlayerActionState.WALK, PlayerActionSnapshot.builder()
                 .moving(true).verticalSpeed(0.0f).build());
+        assertState(PlayerActionState.WALK, PlayerActionSnapshot.builder()
+                .moving(true).verticalSpeed(0.10f).build());
         assertState(PlayerActionState.RUN, PlayerActionSnapshot.builder()
                 .sprinting(true).moving(true).verticalSpeed(-0.3f).build());
+        assertState(PlayerActionState.RUN, PlayerActionSnapshot.builder()
+                .sprinting(true).moving(true).verticalSpeed(0.10f).build());
         // The leaked frame must also keep the crouch/sprint gait, not degrade to WALK or IDLE.
         assertState(PlayerActionState.SNEAK, PlayerActionSnapshot.builder()
                 .crouching(true).moving(true).verticalSpeed(-0.1f).build());

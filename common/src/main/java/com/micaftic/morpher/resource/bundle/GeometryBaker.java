@@ -69,20 +69,21 @@ public final class GeometryBaker {
 
             // TODO: 优化算法
 
-            boolean forceCull = allCutout;
-
             for (RawYsmModel.RawCube rc : rb.cubes) {
                 stats.cubes++;
                 BuiltModel.BakedCube bc = new BuiltModel.BakedCube();
 
                 int validFaceCount = 0;
                 boolean hasTranslucentFace = false;
+                boolean hasNegativeSizedFace = false;
+                boolean forceCull = allCutout;
 
                 for (RawYsmModel.RawFace rf : rc.faces) {
                     stats.quadsBefore++;
                     boolean negativeSizedFace = isNegativeSizedFace(rf);
                     if (negativeSizedFace) {
                         stats.negativeSizedFaces++;
+                        hasNegativeSizedFace = true;
                     }
                     int faceState = scanner != null ? scanner.scan(rf) : TextureAlphaAnalyzer.STATE_OPAQUE;
 
@@ -98,10 +99,7 @@ public final class GeometryBaker {
                         stats.opaqueFaces++;
                     }
 
-                    if (!forceCull && negativeSizedFace) {
-                        forceCull = true;
-                    }
-                    if (forceCull) {
+                    if (forceCull && !hasNegativeSizedFace) {
                         stats.cutoutFaces++;
                     }
                     if (bb.glow) {
@@ -151,14 +149,14 @@ public final class GeometryBaker {
                     isZeroThickness = false;
                 }
 
-                if (ConfigPolicies.disableModelFaceCulling()) {
+                if (ConfigPolicies.disableModelFaceCulling() || hasNegativeSizedFace) {
+                    bc.cullable = false;
+                } else if (hasTranslucentFace) {
                     bc.cullable = false;
                 } else if (forceCull) {
                     bc.cullable = true;
-                } else if (hasTranslucentFace) {
-                    bc.cullable = false;
                 } else if (isZeroThickness && validFaceCount > 1) {
-                    bc.cullable = true;
+                    bc.cullable = false;
                     stats.zeroThicknessFaces += validFaceCount;
                 } else {
                     bc.cullable = validFaceCount >= 5;

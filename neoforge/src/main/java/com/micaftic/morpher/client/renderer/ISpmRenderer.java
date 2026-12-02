@@ -51,9 +51,10 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                                              float red, float green, float blue, float alpha, Identifier textureLocation) {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
-        boolean splitEmissiveBones = vertexConsumer == null && textureLocation != null
-                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit()
-                && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel());
+        boolean hasEmissiveBones = vertexConsumer == null && textureLocation != null
+                && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
+        boolean splitEmissiveBones = hasEmissiveBones && !renderType.isOutline()
+                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit();
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
             float[] rawMatrixData = model.getMatrixData();
@@ -74,7 +75,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, ModelRendererBridge.BoneRenderPass.GLOW)) {
                         float[] matrixDataCopy = Arrays.copyOf(rawMatrixData, rawMatrixData.length);
                         float[] absPivotDataCopy = Arrays.copyOf(rawAbsPivotData, rawAbsPivotData.length);
-                        collector.submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
+                        collector.order(1).submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
                                 renderSubmittedGeometry(collector, buffer, pose, model, matrixDataCopy, absPivotDataCopy,
                                         textureIndex, packedLight, packedOverlay, red, green, blue, alpha,
                                         textureLocation, previewMode, extraPlayerMode, worldRenderMode,
@@ -114,7 +115,9 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                             extraPlayerMode, worldRenderMode, allowDirectGpuRenderer, basePass));
             if (splitEmissiveBones) {
                 RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
-                collector.submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
+                // Submit after order(0) so NON_GLOW (writeDepth=true) always draws before GLOW (writeDepth=false)
+                // instead of racing in SimpleFeatureRenderPhase's HashMap iteration order.
+                collector.order(1).submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
                         renderSubmittedGeometry(collector, buffer, pose, model, matrixData, absPivotData, textureIndex,
                                 packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,
                                 extraPlayerMode, worldRenderMode, false, ModelRendererBridge.BoneRenderPass.GLOW));
