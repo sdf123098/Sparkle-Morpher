@@ -61,7 +61,7 @@ public final class LocatorInference {
         RawYsmModel.RawBone locator = new RawYsmModel.RawBone();
         locator.name = ELYTRA_LOCATOR;
         locator.parentName = parent.name == null ? "" : parent.name;
-        locator.pivot = estimateElytraLocatorPivot(parent);
+        locator.pivot = estimateElytraLocatorPivot(geometry.bones, parent);
         locator.rotation = new float[]{0, 0, 0};
         geometry.bones.add(locator);
         com.micaftic.morpher.YesSteveModel.LOGGER.debug("[SM-IMPORT] synthesized " + ELYTRA_LOCATOR
@@ -81,7 +81,7 @@ public final class LocatorInference {
         RawYsmModel.RawBone locator = new RawYsmModel.RawBone();
         locator.name = locatorName;
         locator.parentName = parent.name == null ? "" : parent.name;
-        locator.pivot = estimateLocatorPivot(parent);
+        locator.pivot = estimateLocatorPivot(geometry.bones, parent);
         locator.rotation = new float[]{0, 0, 0};
         geometry.bones.add(locator);
     }
@@ -137,8 +137,11 @@ public final class LocatorInference {
     /** 挂点相对躯干背面的退让量（1/16 格）。原版鞘翅是贴着背板挂的，只需要一点缝避免穿插。 */
     private static final float ELYTRA_BACK_CLEARANCE = 0.25f;
 
-    private static float[] estimateElytraLocatorPivot(RawYsmModel.RawBone parent) {
-        Bounds bounds = Bounds.from(parent);
+    private static float[] estimateElytraLocatorPivot(List<RawYsmModel.RawBone> bones, RawYsmModel.RawBone parent) {
+        // 内核导入器把每个立方体拆成 parent@<uuid> 子骨，所以躯干骨本身通常没有 cube：
+        // 只看 parent.cubes 会得到「无包围盒」，挂点退回骨骼枢轴（= 腰），鞘翅就挂到了腰上。
+        // 因此这里按**子树**取包围盒。
+        Bounds bounds = subtreeBounds(bones, parent);
         float[] pivot = parent.pivot == null ? new float[]{0, 24, 2} : parent.pivot.clone();
         if (pivot.length < 3) {
             pivot = new float[]{0, 24, 2};
@@ -160,8 +163,8 @@ public final class LocatorInference {
         return pivot;
     }
 
-    private static float[] estimateLocatorPivot(RawYsmModel.RawBone parent) {
-        Bounds bounds = Bounds.from(parent);
+    private static float[] estimateLocatorPivot(List<RawYsmModel.RawBone> bones, RawYsmModel.RawBone parent) {
+        Bounds bounds = subtreeBounds(bones, parent);
         if (bounds.valid) {
             String normalized = GeometryBaker.normalizeBoneName(parent.name);
             boolean armBone = normalized.contains("arm") && !normalized.contains("hand")
@@ -174,6 +177,33 @@ public final class LocatorInference {
             };
         }
         return parent.pivot == null ? new float[]{0, 0, 0} : parent.pivot.clone();
+    }
+
+    /**
+     * 父骨自身的几何，加上内核导入器为它拆出的立方体子骨（{@code parent@<uuid>}）的几何。
+     *
+     * <p>内核导入器把立方体挂到 {@code bone@<uuid>} 子骨上，躯干/手臂这类结构骨自身没有 cube；
+     * 只取 {@code bone.cubes} 会误判为“无几何”，鞘翅挂点退回腰、手部挂点退回肩。</p>
+     *
+     * <p>只认 {@code parent@…} 这一层：不能沿 {@code parentName} 递归到底，否则躯干的包围盒会把
+     * 头、手臂、腿、披风一起算进去（示例模型里会把鞘翅顶到旗帜顶端）。</p>
+     */
+    private static Bounds subtreeBounds(List<RawYsmModel.RawBone> bones, RawYsmModel.RawBone root) {
+        Bounds bounds = new Bounds();
+        if (root == null || root.name == null || bones == null) {
+            return bounds;
+        }
+        bounds.includeAll(Bounds.from(root));
+        String cubePrefix = root.name + "@";
+        for (RawYsmModel.RawBone bone : bones) {
+            if (bone == null || bone.name == null || bone == root) {
+                continue;
+            }
+            if (bone.name.startsWith(cubePrefix)) {
+                bounds.includeAll(Bounds.from(bone));
+            }
+        }
+        return bounds;
     }
 
     private static final class Bounds {
@@ -217,6 +247,14 @@ public final class LocatorInference {
             maxY = Math.max(maxY, y);
             maxZ = Math.max(maxZ, z);
             valid = true;
+        }
+
+        private void includeAll(Bounds other) {
+            if (other == null || !other.valid) {
+                return;
+            }
+            include(other.minX, other.minY, other.minZ);
+            include(other.maxX, other.maxY, other.maxZ);
         }
     }
 }
