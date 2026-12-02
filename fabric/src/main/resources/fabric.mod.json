@@ -4,13 +4,18 @@
   "version": "${version}",
   "name": "Sparkle's Morpher",
   "description": "Sparkle's Morpher (花火火的变身器) - Custom player model system for Minecraft.",
-  "authors": ["Micaftic"],
+  "authors": [
+    "Micaftic"
+  ],
   "contact": {
     "homepage": "https://github.com/sdf123098/Sparkle-Morpher",
     "sources": "https://github.com/sdf123098/Sparkle-Morpher",
     "issues": "https://github.com/sdf123098/Sparkle-Morpher/issues"
   },
-  "license": ["All-Rights-Reserved", "MIT"],
+  "license": [
+    "All-Rights-Reserved",
+    "MIT"
+  ],
   "icon": "sparkle_morpher.png",
   "environment": "client",
   "entrypoints": {
@@ -34,11 +39,11 @@
     "minecraft": "~1.21.1",
     "java": ">=21",
     "fabric-api": "*",
-    "architectury": ">=13.0.8",
-    "forgeconfigapiport": ">=21.1.0"
+    "architectury": ">=13.0.8"
   },
   "suggests": {
     "modmenu": "*",
-    "touhou_little_maid": "*"
+    "touhou_little_maid": "*",
+    "forgeconfigapiport": ">=21.1.0"
   }
 }
