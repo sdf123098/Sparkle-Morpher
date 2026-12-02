@@ -82,6 +82,11 @@ public final class BuiltinBbmodelActionPreset {
                 // 预设动画的 rotation keyframe 是 Blockbench 原始欧拉角(THREE 'XYZ' 序)，
                 // 必须转换为 YSM 渲染端语义，否则多轴旋转动画镜像。
                 com.micaftic.morpher.client.model.core.CoreEulerCompat.convertRawAnimationFile(rawFile);
+                // 内置预设的作者角按 Java 模型的俯仰语义书写（手臂前举 = 负 X），而宿主/内核这条链
+                // 用的是 Bedrock 侧约定，差一个 X 符号：不翻的话挥手抬到身后、挥剑从背后起手。
+                // 这一翻放在这里而不是 CoreEulerCompat —— 后者是「宿主 clip 采样 == 内核采样」
+                // 等价测试的换算常数，动它会同时改掉模型自带动画。
+                flipPresetPitch(rawFile);
                 Map<String, ClipSpec> animations = AnimationMapper.buildAnimations(rawFile, false);
                 animations.values().forEach(animation -> {
                     if (animation.sourceKey() == null) {
@@ -105,6 +110,45 @@ public final class BuiltinBbmodelActionPreset {
         // 第一人称手臂动画（fp_arm 条目全部进 arm 表：并行槽 + 武器兜底）
         files.put("fp_arm", "fp.arm.animation.json");
         return Collections.unmodifiableMap(files);
+    }
+
+    /**
+     * 内置预设的俯仰符号修正：把每个 rotation 关键帧的 X 取负（pre/post 都取）。
+     *
+     * <p>预设文件按 Java 模型的俯仰语义作者化（手臂前举 = 负 X），而宿主存储/内核这条链是
+     * Bedrock 侧约定。差一个 X 符号的后果是整条动作链前后颠倒：挥手的右手抬到身后、
+     * 挥剑从背后起手、持盾手臂背在身后（2026-12-02 录屏实测）。</p>
+     *
+     * <p>只动 X：Y/Z 与位置/缩放按原样进宿主，多轴姿态由 {@code CoreEulerCompat} 的欧拉重排负责。</p>
+     */
+    private static void flipPresetPitch(RawYsmModel.RawAnimationFile file) {
+        if (file == null || file.animations == null) {
+            return;
+        }
+        for (RawYsmModel.RawAnimation animation : file.animations.values()) {
+            if (animation == null || animation.boneAnimations == null) {
+                continue;
+            }
+            for (RawYsmModel.RawBoneAnimation boneAnimation : animation.boneAnimations) {
+                if (boneAnimation == null || boneAnimation.rotation == null) {
+                    continue;
+                }
+                for (RawYsmModel.RawKeyframe keyframe : boneAnimation.rotation) {
+                    negatePitch(keyframe, keyframe == null ? null : keyframe.postData);
+                    if (keyframe != null && keyframe.hasPreData) {
+                        negatePitch(keyframe, keyframe.preData);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 数值分量才取负；Molang 字符串保持原样。 */
+    private static void negatePitch(RawYsmModel.RawKeyframe keyframe, Object[] data) {
+        if (keyframe == null || data == null || data.length < 3 || !(data[0] instanceof Number value)) {
+            return;
+        }
+        data[0] = -value.floatValue();
     }
 
     private static byte[] readResource(String path) {
