@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "Recharger les modeles locaux",
   "gui.sparkle_morpher.model_panel.selected_count": "%s selectionnes",
   "gui.sparkle_morpher.model_panel.details": "Détails",
+  "gui.sparkle_morpher.model_panel.preview_loading": "Chargement de l'aperçu 3D…",
   "gui.sparkle_morpher.model_panel.select_model": "Selectionnez un modele",
   "gui.sparkle_morpher.model_panel.authors": "Auteurs",
   "gui.sparkle_morpher.model_panel.info": "Infos",

@@ -44,6 +44,10 @@ public final class EmbeddedModelPreview {
         // This scope installs no model, native mesh, runtime, script or texture registration.
         try (PeerDecodeScope ignored = new PeerDecodeScope()) {
             return extract(MemoryModelParser.parseLegacy(source, fileName));
+        } catch (RuntimeException | java.io.IOException unavailable) {
+            // bbmodel / figura / zip 现在由内核判型解析：内核拒绝该文件时，卡片退回「没有内嵌封面」，
+            // 而不是让一次预览把一个导入队列条目抛成异常。作者 GUI 背景图仍由 extract(RawYsmModel) 优先取。
+            return null;
         }
     }
 

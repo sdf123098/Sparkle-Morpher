@@ -49,6 +49,7 @@ class ModelPresentationCapabilitiesTest {
                     ModelSourceFormat.BBMODEL,
                     ModelActionProfile.VANILLA_HUMANOID,
                     null,
+                    null,
                     null);
         } finally {
             ModelActionProviderRegistry.register(ModelActionProfile.VANILLA_HUMANOID, previousProvider);

@@ -5,9 +5,7 @@ import com.micaftic.morpher.client.ClientModelInfo;
 import com.micaftic.morpher.client.model.MainModelData;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
 import com.micaftic.morpher.core.compat.oculus.ShadersTextureType;
-import com.micaftic.morpher.resource.bbmodel.BBModelFile;
-import com.micaftic.morpher.resource.bbmodel.BBModelParser;
-import com.micaftic.morpher.resource.bbmodel.BBToRawConverter;
+import com.micaftic.morpher.client.model.core.CoreModelImporter;
 import com.micaftic.morpher.resource.bundle.ClientModelBundleAssembler;
 import com.micaftic.morpher.resource.bundle.TextureDecoder;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
@@ -260,8 +258,15 @@ class ImportPipelineGoldenTest {
             }
             """;
 
-    /** bbmodel 合成样本：1 骨骼 + 1 cube（6 面）+ 1 声明动画 + 1 控制器；贴图走 sideTextures。 */
-    private static final String BBMODEL_JSON = """
+    /**
+     * bbmodel 合成样本：1 骨骼 + 1 cube（6 面）+ 1 声明动画 + 1 控制器。
+     *
+     * <p>贴图走 bbmodel 内嵌 base64（Blockbench 自己的表达方式）：内核负责把 base64 解成
+     * {@code embedded/...png} 资源键并挂到 {@code Material.resources}，宿主只按逻辑键取字节。</p>
+     */
+    private static String bbmodelJson(byte[] skinPng) {
+        String source = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(skinPng);
+        return """
             {
               "meta": { "format_version": "4.5", "model_format": "free" },
               "resolution": { "width": 32, "height": 32 },
@@ -289,7 +294,7 @@ class ImportPipelineGoldenTest {
                 { "name": "bb_bone", "uuid": "bb-group", "origin": [0, 12, 0], "children": [ "bb-cube" ] }
               ],
               "textures": [
-                { "uuid": "bb-tex-1", "name": "skin", "width": 32, "height": 32 }
+                { "uuid": "bb-tex-1", "name": "skin", "width": 32, "height": 32, "source": "%s" }
               ],
               "animations": [
                 {
@@ -306,7 +311,8 @@ class ImportPipelineGoldenTest {
                 }
               ]
             }
-            """;
+            """.formatted(source);
+    }
 
     @TempDir
     Path tempDir;
@@ -539,14 +545,12 @@ class ImportPipelineGoldenTest {
 
     @Test
     void bbmodelPipeline_matchesGolden() throws Exception {
-        BBModelFile bb = BBModelParser.parse(BBMODEL_JSON);
         byte[] skin = pngOf(32, 32, 0xFF88CC44);
-        RawYsmModel raw = BBToRawConverter.convert(bb, Map.of("skin", skin));
-        // 生产路径（LocalModelService 导入/装配）在装配前必须补上
-        // import cache sha256——ModelMetadata 由它派生 hashId。此处按同一顺序复现，保证走的是
-        // 完整导入管线而非半截。
-        raw.properties.sha256 = BBToRawConverter.importCacheSha256(BBMODEL_JSON.getBytes(StandardCharsets.UTF_8));
-        ClientModelInfo info = ClientModelBundleAssembler.buildParsedBundle(raw, "golden_bb");
+        byte[] bbmodel = bbmodelJson(skin).getBytes(StandardCharsets.UTF_8);
+        // 新链路：内核判型 + 解析（CoreModelSource）→ Core 适配层（几何/贴图/动画）→ 宿主模型。
+        CoreModelImporter.Assembly assembly = CoreModelImporter.assemble(bbmodel, "golden.bbmodel", "golden_bb");
+        RawYsmModel raw = assembly.raw();
+        ClientModelInfo info = ClientModelBundleAssembler.buildCoreBundle(assembly);
 
         RawYsmModel.RawGeometry geo = raw.mainEntity.mainModel;
         int cubes = 0;
@@ -592,10 +596,12 @@ class ImportPipelineGoldenTest {
         if (DISCOVER) {
             return;
         }
-        assertEquals(1, geo.bones.size(), "bbmodel 骨骼数");
+        // 内核把「元素」也建成骨骼（元素自身的 pivot/rotation 是作者数据），所以这里比 legacy 多一层：
+        // outliner 的组 bb_bone → 元素 bb_body → 面；ElytraLocator 由导入策略的 locator 推断补出。
+        assertEquals(3, geo.bones.size(), "bbmodel 骨骼数");
         assertEquals(1, cubes, "bbmodel 立方体数");
         assertEquals(6, faces, "bbmodel 面数");
-        assertEquals(List.of("bb_bone"), boneNames, "bbmodel 骨骼名");
+        assertEquals(List.of("bb_bone", "bb_body", "ElytraLocator"), boneNames, "bbmodel 骨骼名");
         assertEquals(32.0f, geo.textureWidth, "resolution.width");
         assertEquals(32.0f, geo.textureHeight, "resolution.height");
         assertEquals(1, raw.mainEntity.textures.size(), "bbmodel 贴图数");
@@ -607,13 +613,13 @@ class ImportPipelineGoldenTest {
                 "自带动画 wave 保留 + 导入兜底动作补齐");
         assertEquals(0, raw.mainEntity.animationControllerFiles.size(), "样本无控制器 → 0");
         assertEquals(2, data.getModels().size(), "主 + 手臂两条 mesh");
-        assertEquals(1, info.getInfo().getMainModelInfo().bones(), "元数据骨骼数");
+        assertEquals(3, info.getInfo().getMainModelInfo().bones(), "元数据骨骼数");
         assertEquals(1, info.getInfo().getMainModelInfo().cubes(), "元数据立方体数");
         assertEquals(6, info.getInfo().getMainModelInfo().faces(), "元数据面数");
         assertEquals(1, data.getTextureMap().size(), "bbmodel 纹理映射表大小");
-        assertEquals(Set.of("skin"), data.getTextureMap().keySet(), "bbmodel 纹理键（borne name）");
-        assertTrue(tex != null && TextureDecoder.isPng(tex.getResourceData()), "bbmodel 纹理必须是 PNG 字节");
+        assertEquals(Set.of("skin"), data.getTextureMap().keySet(), "bbmodel 纹理键（作者 name）");
         assertNotNull(tex);
+        assertTrue(TextureDecoder.isPng(tex.getResourceData()), "bbmodel 纹理必须是 PNG 字节");
         assertArrayEquals(new int[]{32, 32}, pngSize(tex.getResourceData()), "bbmodel 纹理尺寸");
     }
 
