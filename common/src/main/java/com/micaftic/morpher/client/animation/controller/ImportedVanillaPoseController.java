@@ -129,6 +129,48 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         this.rightLowerLeg.apply(pose.rightLowerLegX, pose.rightLowerLegY, pose.rightLowerLegZ, scenePose, this.fallbackOnly);
         this.leftFoot.apply(pose.leftFootX, pose.leftFootY, pose.leftFootZ, scenePose, this.fallbackOnly);
         this.rightFoot.apply(pose.rightFootX, pose.rightFootY, pose.rightFootZ, scenePose, this.fallbackOnly);
+        logPoseDiagnostics(scenePose, pose);
+    }
+
+    /**
+     * 姿态诊断（每秒最多一条）：谁在驱动手臂、最终落在骨骼上的角度是多少。
+     *
+     * <p>「挥手方向不对」这类问题必须区分三件事：内置 clip 有没有真的落到骨头上、兜底姿态有没有把它覆盖、
+     * 以及最终角度是正是负。日志里这三项一次给全，比截图猜方向可靠。</p>
+     */
+    private void logPoseDiagnostics(ModelScenePose scenePose, PoseValues pose) {
+        // 只在该模型的调试日志被打开时输出：正式发行版默认静默，排查姿态问题时再打开。
+        if (!com.micaftic.morpher.YesSteveModel.LOGGER.isDebugEnabled()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - LAST_DIAGNOSTIC_MS < 1000L) {
+            return;
+        }
+        LAST_DIAGNOSTIC_MS = now;
+        String rightArm = describeBone(scenePose, "rightarm");
+        String leftArm = describeBone(scenePose, "leftarm");
+        String rightLeg = describeBone(scenePose, "rightleg");
+        String body = describeBone(scenePose, "body");
+        com.micaftic.morpher.YesSteveModel.LOGGER.debug(
+                "[SM-POSE] pose={} driven[rightarm]={} fallbackOnly={} rightarm={} leftarm={} rightleg={} body={}",
+                pose.name,
+                scenePose.isRotationDriven("rightarm"),
+                this.fallbackOnly,
+                rightArm, leftArm, rightLeg, body);
+    }
+
+    private static volatile long LAST_DIAGNOSTIC_MS = 0L;
+
+    private static String describeBone(ModelScenePose scenePose, String name) {
+        ModelBoneView bone = scenePose.getBone(name);
+        if (bone == null) {
+            return "absent";
+        }
+        return String.format("(%.1f,%.1f,%.1f)",
+                Math.toDegrees(bone.getRotationX()),
+                Math.toDegrees(bone.getRotationY()),
+                Math.toDegrees(bone.getRotationZ()));
     }
 
     @Override
