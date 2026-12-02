@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "Перезагрузить локальные модели",
   "gui.sparkle_morpher.model_panel.selected_count": "Выбрано: %s",
   "gui.sparkle_morpher.model_panel.details": "Сведения",
+  "gui.sparkle_morpher.model_panel.preview_loading": "Загрузка 3D-предпросмотра…",
   "gui.sparkle_morpher.model_panel.select_model": "Выберите модель",
   "gui.sparkle_morpher.model_panel.authors": "Авторы",
   "gui.sparkle_morpher.model_panel.info": "Информация",

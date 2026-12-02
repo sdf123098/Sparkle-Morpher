@@ -634,6 +634,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         return clip != null ? clip.loopMode() : CodedLoopMode.LOOP;
     }
 
+    /**
+     * 解析脚本调用参数里的循环模式（{@code ctrl.play_animation('x', 'loop')}）。
+     *
+     * <p><b>为什么不改成读 {@code AnimationCapabilities}</b>：这不是「这个模型的动画文件里有没有
+     * 某种数据」的猜测，而是宿主运行时对一个**脚本实参**的解释（Molang 调用传进来的字符串/数字）。
+     * 内核能力摘要描述的是文档的动画能力，与「某一行脚本要求这次播放怎么循环」是两件事，
+     * 也不存在第二个真相来源。文档级的循环语义仍然只有一处：{@code ClipSpec.loopMode()}（来自
+     * 内核 {@code BbmodelAnimationLibrary.loop(name)}）。</p>
+     */
     private static @Nullable CodedLoopMode parseControllerLoopMode(MolangValue value) {
         if (value instanceof MolangValue.TextValue tv) {
             return switch (tv.value().trim().toLowerCase(Locale.ROOT)) {

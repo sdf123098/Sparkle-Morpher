@@ -36,7 +36,10 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         this.data = Objects.requireNonNull(data, "Texture source data must not be null");
         if (data.length == 0) throw new IllegalArgumentException("Texture source data must not be empty");
         this.modelId = modelId;
-        this.peerTexture = com.micaftic.morpher.peer.PeerDecodeScope.active() || modelId != null && modelId.startsWith("peer:");
+        // 「这个贴图是不是对等网来源」只有一处判定：AnimationDecodeLimitsPolicy 的同一个 Origin。
+        // 以前这里自己写 modelId.startsWith("peer:")，与动画解码上限各判一次，容易漂移。
+        this.peerTexture = com.micaftic.morpher.peer.PeerDecodeScope.active()
+                || com.micaftic.morpher.client.core.AnimationDecodeLimitsPolicy.peerScope(modelId);
     }
 
     @Override

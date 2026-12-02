@@ -1,7 +1,7 @@
 package com.micaftic.morpher.peer;
 
+import com.micaftic.morpher.client.model.core.CoreModelImporter;
 import com.micaftic.morpher.resource.*;
-import com.micaftic.morpher.resource.bbmodel.*;
 import com.micaftic.morpher.resource.gltf.GltfLoader;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import com.micaftic.morpher.core.security.YsmCrypt;
@@ -49,8 +49,9 @@ class PeerProfileFixturesTest {
                 PeerModelPreflight.validate(new PeerModelIdentity(asset.manifest().contentRoot(),profile),asset);RawYsmModel parsed;
                 if(profile.equals("ysm-v1")){try(var decoder=new YSMBinaryDeserializer(YsmCrypt.decryptYsmFile(entry.getValue()))){parsed=decoder.deserializeKeepOpen();decoder.parseYSMFooter(parsed);}}
                 else if(profile.equals("ysm-zip-v1")){try(var decoder=new YSMFolderDeserializer(asset.entrypoint())){parsed=decoder.deserialize();}}
-                else if(profile.equals("bbmodel-v1"))parsed=BBToRawConverter.convert(BBModelParser.parse(bb));
-                else {var sniff=ZipModelSniffer.sniff(entry.getValue(),PeerLimits.EXPANDED_BYTES);if(profile.equals("bedrock-v1")){parsed=new RawYsmModel();parsed.mainEntity.mainModel=com.micaftic.morpher.resource.YsmGeometryParsing.parseBedrockGeometry(sniff.bedrockGeoBytes,"geometry.peer");parsed.mainEntity.textures.put("texture",com.micaftic.morpher.resource.YsmTextureParsing.parseBedrockTexture(texture,"texture.png"));}else parsed=BBToRawConverter.convert(BBModelParser.parse(new String(sniff.bbmodelBytes,StandardCharsets.UTF_8)),sniff.sideTextures);}
+                else if(profile.equals("bbmodel-v1"))parsed=CoreModelImporter.importModel(bb.getBytes(StandardCharsets.UTF_8),"model.bbmodel");
+                else if(profile.equals("bedrock-v1")){parsed=MemoryModelParser.parseLegacy(entry.getValue(),"model.zip");}
+                else parsed=CoreModelImporter.importModel(entry.getValue(),"model.zip");
                 PeerModelPreflight.validateParsed(parsed);assertFalse(parsed.mainEntity.mainModel.bones.isEmpty(),profile);
             }
         }

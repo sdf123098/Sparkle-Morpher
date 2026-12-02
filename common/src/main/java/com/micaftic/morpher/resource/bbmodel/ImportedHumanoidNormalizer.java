@@ -43,6 +43,16 @@ public final class ImportedHumanoidNormalizer {
         raw.footer.extra = IMPORT_SOURCE_EXTRA;
     }
 
+    /** 导入模型的统一玩家缩放（核心适配层构造 {@code ModelProperties} 时需要同一口径）。 */
+    public static float importedPlayerScale() {
+        return IMPORTED_PLAYER_SCALE;
+    }
+
+    /** 导入产物的 footer 标记：{@code ModelSourceFormat} 判型与动作预设选择都读它。 */
+    public static String importSourceExtra() {
+        return IMPORT_SOURCE_EXTRA;
+    }
+
     /**
      * 给导入模型补默认表情轮盘，使其内置 bbmodel 表情可通过轮盘 / 热键触发。
      * 使用 {@code putIfAbsent}，保留模型作者自带的条目。

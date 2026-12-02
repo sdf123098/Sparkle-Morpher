@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 
 /**
@@ -188,9 +189,12 @@ public final class GeometryBaker {
         int[] parentFirstOrder = BuiltModel.buildParentFirstBoneOrder(bakedBones);
         for (int idx : parentFirstOrder) {
             BuiltModel.BakedBone b = bakedBones.get(idx);
-            if (b.name.equalsIgnoreCase("LeftArm")) b.partMask = 1;
-            else if (b.name.equalsIgnoreCase("RightArm")) b.partMask = 2;
-            else if (b.name.equals("Background")) b.partMask = 3;
+            // 骨名按归一化比较：YSM 原生写 LeftArm，bbmodel / Figura 导入写 rightArm / right_arm，
+            // 只比大小写会让导入模型的左右臂分区落空（第一人称手部按 partMask 取几何，会一根骨头都取不到）。
+            String normalizedBoneName = normalizeBoneName(b.name);
+            if (normalizedBoneName.equals("leftarm")) b.partMask = 1;
+            else if (normalizedBoneName.equals("rightarm")) b.partMask = 2;
+            else if (normalizedBoneName.equals("background")) b.partMask = 3;
             else if (b.parentIdx != -1) b.partMask = bakedBones.get(b.parentIdx).partMask;
             else b.partMask = 0;
             geoBones.get(idx).partMask = b.partMask;
@@ -216,8 +220,79 @@ public final class GeometryBaker {
 
     public static BuiltModel buildMesh(ModelBone[] bones, Map<String, String> parentMap, GeometryDescription context, boolean[] translucencyArray, SpecialHandLocatorProfile specialHandLocatorProfile) {
         String[][] boneNameArrays = buildBoneNameArrays(parentMap, specialHandLocatorProfile);
-        boolean[] flags = new boolean[]{parentMap.containsKey("LeftArm"), parentMap.containsKey("RightArm"), parentMap.containsKey("Background")};
-        return new BuiltModel(bones, boneNameArrays, flags, context, translucencyArray);
+        // 这里的三面旗标决定「这个模型有没有自定义左右手 / 有没有 Background 层」，是第一人称手部
+        // （ReplacePlayerHandRenderEvent#hasArmBone）与首身后景渲染的总开关。
+        // 不能直接用 parentMap.containsKey：YSM 原生骨名是 LeftArm/RightArm，bbmodel 与 Figura
+        // 导入普遍是 rightArm / right_arm / Left Arm，精确键比对会一律判 false，
+        // 表现为 bbmodel 在第一人称下不渲染自定义手、只剩原版史蒂夫的手。
+        boolean[] flags = new boolean[]{
+                hasNormalizedExactBone(parentMap, "LeftArm"),
+                hasNormalizedExactBone(parentMap, "RightArm"),
+                hasNormalizedExactBone(parentMap, "Background")};
+        BuiltModel mesh = new BuiltModel(bones, boneNameArrays, flags, context, translucencyArray);
+        applyArmPartMasks(bones, parentMap);
+        return mesh;
+    }
+
+    /**
+     * 给 {@link ModelBone} 打左右臂 / 背景分区标记（{@code partMask} 1/2/3，子骨继承父骨）。
+     *
+     * <p>烘焙路径（{@code bake}）在 {@code BakedBone} 上已经做过同样的判定并通过
+     * {@code parentIdx} 继承；本方法服务不经过烘焙的 {@code buildMesh(ModelBone[], ...)} 调用方，
+     * 两处共用同一套归一化判定，避免「裸骨名 + 大写」才生效的隐形约定。</p>
+     */
+    public static void applyArmPartMasks(ModelBone[] bones, Map<String, String> parentMap) {
+        if (bones == null) {
+            return;
+        }
+        for (ModelBone bone : bones) {
+            if (bone == null) {
+                continue;
+            }
+            String normalized = normalizeBoneName(bone.getName());
+            if (normalized.equals("leftarm")) {
+                bone.partMask = 1;
+            } else if (normalized.equals("rightarm")) {
+                bone.partMask = 2;
+            } else if (normalized.equals("background")) {
+                bone.partMask = 3;
+            }
+        }
+        if (parentMap == null || parentMap.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> masksByName = new HashMap<>();
+        for (ModelBone bone : bones) {
+            if (bone != null && bone.partMask != 0) {
+                masksByName.putIfAbsent(bone.getName(), bone.partMask);
+            }
+        }
+        for (ModelBone bone : bones) {
+            if (bone == null || bone.partMask != 0) {
+                continue;
+            }
+            Integer inherited = inheritedPartMask(bone.getName(), parentMap, masksByName);
+            if (inherited != null) {
+                bone.partMask = inherited;
+            }
+        }
+    }
+
+    /** 沿 parentMap 向上找第一个带分区标记的祖先（循环/深度保护）。 */
+    private static Integer inheritedPartMask(String boneName, Map<String, String> parentMap, Map<String, Integer> masksByName) {
+        String current = parentMap.get(boneName);
+        for (int depth = 0; current != null && !current.isEmpty() && depth < 64; depth++) {
+            Integer mask = masksByName.get(current);
+            if (mask != null) {
+                return mask;
+            }
+            String next = parentMap.get(current);
+            if (Objects.equals(next, current)) {
+                return null;
+            }
+            current = next;
+        }
+        return null;
     }
 
     public static GeometryDescription buildContext(RawYsmModel.RawGeometry model) {

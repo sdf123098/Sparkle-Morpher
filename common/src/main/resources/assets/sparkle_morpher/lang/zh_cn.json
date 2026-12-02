@@ -457,6 +457,7 @@
   "gui.sparkle_morpher.model_panel.upload_cloud.empty": "请先选择至少一个仅本地模型",
   "gui.sparkle_morpher.model_panel.selected_count": "已选择 %s 个",
   "gui.sparkle_morpher.model_panel.details": "详情",
+  "gui.sparkle_morpher.model_panel.preview_loading": "加载 3D 预览…",
   "gui.sparkle_morpher.model_panel.select_model": "选择一个模型",
   "gui.sparkle_morpher.model_panel.authors": "作者",
   "gui.sparkle_morpher.model_panel.info": "信息",

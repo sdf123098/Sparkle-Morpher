@@ -42,8 +42,8 @@ import java.util.Map;
  * {@code ModelImportFilePicker.class} 这一把锁保护的状态现集中于本类；Backend 只在本包内协作。
  */
 public final class FilePickerCoordinator {
-    static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb"};
-    static final String FILE_FILTER_DESCRIPTION = "Model (*.ysm, *.zip, *.bbmodel, *.gltf, *.glb)";
+    static final String[] IMPORT_EXTENSIONS = {".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"};
+    static final String FILE_FILTER_DESCRIPTION = "Model (*.ysm, *.zip, *.bbmodel, *.gltf, *.glb, *.figura)";
     static final int MAX_FOLDER_DEPTH = 16;
     static final int MAX_FOLDER_FILE_COUNT = 4096;
     private static final long PICKER_REOPEN_GRACE_MS = 1_000L;

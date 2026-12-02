@@ -42,6 +42,31 @@ public final class ClientModelBundleAssembler {
     private ClientModelBundleAssembler() {
     }
 
+    /**
+     * 内核原生导入分支（bbmodel / figura / 模型 zip）。
+     *
+     * <p>legacy 的 {@code BBModelParser} → {@code BBToRawConverter} 链已删除：这里把字节直接交给
+     * {@code CoreModelImporter}，几何由 {@code CoreGeometryBaker} 从 {@code ModelDocument.Mesh} 烘成
+     * {@link BuiltModel}，动画由 {@code CoreAnimationAdapter} 走内核 {@code BbmodelAnimationLibrary}
+     * 采样后写成 {@link ClipSpec}，贴图由 {@code CoreTextureBinder} 从 {@code Material.resources} 绑成
+     * {@link OuterFileTexture}。</p>
+     *
+     * @param data       原始模型字节
+     * @param sourceName 判型用的条目名（决定内核 {@code FormatHint}）
+     * @param modelId    宿主模型 id
+     */
+    public static ClientModelInfo buildCoreBundle(byte[] data, String sourceName, String modelId) throws java.io.IOException {
+        com.micaftic.morpher.client.model.core.CoreModelImporter.Assembly assembly =
+                com.micaftic.morpher.client.model.core.CoreModelImporter.assemble(data, sourceName, modelId);
+        assembly.logDiagnostics(modelId);
+        return assembly.bundle();
+    }
+
+    /** 已装配的 Core 结果取 bundle（调用方已持有 raw / 诊断时用）。 */
+    public static ClientModelInfo buildCoreBundle(com.micaftic.morpher.client.model.core.CoreModelImporter.Assembly assembly) {
+        return assembly.bundle();
+    }
+
     public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId) {
         com.micaftic.morpher.client.peer.PeerMotionSync.register(modelId, com.micaftic.morpher.peer.PeerModelPolicy.from(raw));
         Map<String, OuterFileTexture> mainTextures = new LinkedHashMap<>();
@@ -129,7 +154,7 @@ public final class ClientModelBundleAssembler {
             }
         }
 
-        MainModelData mainModelData = new MainModelData(meshes, animations, controllersList.toArray(new AnimationControllerSet[0]), textureMap, specialHandLocatorProfile);
+        MainModelData mainModelData = new MainModelData(meshes, animations, controllersList.toArray(new AnimationControllerSet[0]), textureMap, specialHandLocatorProfile, modelId);
 
         ModelMetadata modelInfo = GuiConfigMapper.buildModelInfo(raw);
         ExtraResourceBundleSpec extraResources = buildExtraResources(raw);
@@ -143,6 +168,18 @@ public final class ClientModelBundleAssembler {
 
     // ---- 导入策略：特殊手部 locator 推断 ----
 
+    /**
+     * 判断是否需要「Carry On 隐藏手部 locator」兼容档。
+     *
+     * <p><b>已知能力退化（第二波记录）</b>：第二条启发式——扫描动画里
+     * {@code Left/RightHandLocator} 的 scale 0 关键帧、且只有 {@code carryon:} 开头的动画才允许——
+     * 依赖 legacy {@code BBToRawConverter} 产出的动画结构（每个动画文件独立、按键名索引原始数值），
+     * A 链删除后不再存在。{@link com.micaftic.morpher.client.model.core.CoreModelImporter} 现在只做
+     * 几何判定（双手 locator 存在且没有剑类骨），因此 bbmodel / figura 模型不会进入
+     * {@link SpecialHandLocatorProfile#HAND_LOCATOR_HIDDEN_BY_CARRYON}。
+     * 影响面：Carry On 期间作者希望隐藏手部 locator 几何的 bbmodel 会保留手部几何；
+     * YSM 原生模型（走本方法）不受影响。恢复方式见 docs/2026-12-02/PLAN_drop-legacy-bbmodel-chain.md。</p>
+     */
     public static SpecialHandLocatorProfile detectSpecialHandLocatorProfile(RawYsmModel raw, Map<String, String> parentMap) {
         if (raw == null || raw.mainEntity == null || parentMap == null || parentMap.isEmpty()) {
             return SpecialHandLocatorProfile.NONE;

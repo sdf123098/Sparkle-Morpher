@@ -1105,7 +1105,7 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     /** 去掉导入文件名末尾的模型扩展名（原 Screen 内 {@code stripImportExtension}）。 */
     static String stripImportExtension(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb"}) {
+        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
             if (lower.endsWith(extension)) {
                 return fileName.substring(0, fileName.length() - extension.length());
             }

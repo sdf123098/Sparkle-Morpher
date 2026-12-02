@@ -431,6 +431,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "Muat ulang model lokal",
   "gui.sparkle_morpher.model_panel.selected_count": "%s dipilih",
   "gui.sparkle_morpher.model_panel.details": "Detail",
+  "gui.sparkle_morpher.model_panel.preview_loading": "Memuat pratinjau 3D…",
   "gui.sparkle_morpher.model_panel.select_model": "Pilih model",
   "gui.sparkle_morpher.model_panel.authors": "Penulis",
   "gui.sparkle_morpher.model_panel.info": "Informasi",

@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture;
  * {@code FileBrowser.Builder} 的 FCL 文件浏览器。仅在 Android/FCL 运行时可用，方法与反射目标原样保留。
  */
 public final class FclPickerBackend {
-    private static final String[] IMPORT_SUFFIXES = {"ysm", "zip", "bbmodel", "gltf", "glb"};
+    private static final String[] IMPORT_SUFFIXES = {"ysm", "zip", "bbmodel", "gltf", "glb", "figura"};
 
     static boolean tryStartFclSystemPicker() {
         try {
