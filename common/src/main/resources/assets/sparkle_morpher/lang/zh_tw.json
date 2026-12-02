@@ -446,6 +446,7 @@
   "gui.sparkle_morpher.model_panel.reload_models": "重新載入本機模型",
   "gui.sparkle_morpher.model_panel.selected_count": "已選取 %s",
   "gui.sparkle_morpher.model_panel.details": "詳細資料",
+  "gui.sparkle_morpher.model_panel.preview_loading": "載入 3D 預覽…",
   "gui.sparkle_morpher.model_panel.select_model": "選取一個模型",
   "gui.sparkle_morpher.model_panel.authors": "作者",
   "gui.sparkle_morpher.model_panel.info": "資訊",

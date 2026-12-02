@@ -62,6 +62,12 @@ public final class HostAnimationAssets {
         private boolean fromPrimaryAssembly;
         private boolean stableKipfelAttachments;
         private @Nullable AnimationProgramPlan programPlan;
+        /**
+         * 内核实测的动画能力（bbmodel/Figura 导入时由 {@code CoreAnimationAdapter} 挂上）。
+         * 「有没有 timeline / 有没有 sound cue」这两个问题优先问它；{@code null} 表示这条 clip
+         * 不是内核导入产物（YSM 原生 / 内建预设 / 测试夹具），只能沿用 {@code raw} 里的数据。
+         */
+        private @Nullable AnimationCapabilityProfile capabilities;
 
         public ClipSpec(
                 String name,
@@ -147,15 +153,61 @@ public final class HostAnimationAssets {
         }
 
         public boolean hasEvents() {
-            return !this.raw.soundEffects.isEmpty() || !this.raw.timelineEvents.isEmpty();
+            return hasSoundCues() || hasTimelineEvents();
         }
 
+        /**
+         * 这套动画有没有 timeline 事件 —— 宿主侧唯一的判断入口。
+         *
+         * <p>内核导入的 clip 读 {@link AnimationCapabilityProfile#hasTimeline()}（内核实测）；
+         * 非内核来源（YSM 原生 / 内建预设 / 夹具）没有摘要，才回退到 {@code raw.timelineEvents}
+         * 这份宿主自己的数据。两条路径都在这里，别处不得再判。</p>
+         */
         public boolean hasTimelineEvents() {
+            AnimationCapabilityProfile measured = this.capabilities;
+            if (measured != null && measured.authoritative()) {
+                return measured.hasTimeline();
+            }
             return !this.raw.timelineEvents.isEmpty();
+        }
+
+        /** 有没有生效的 sound cue：语义同 {@link #hasTimelineEvents()}。 */
+        public boolean hasSoundCues() {
+            AnimationCapabilityProfile measured = this.capabilities;
+            if (measured != null && measured.authoritative()) {
+                return measured.hasSoundCues();
+            }
+            return !this.raw.soundEffects.isEmpty();
+        }
+
+        /**
+         * 有没有生效的 particle cue：语义同 {@link #hasTimelineEvents()}。
+         *
+         * <p>注意这是**与 timeline 不同的通道**：内核 bbmodel 不执行 timeline 指令
+         * （{@code capabilities.timeline} 恒为 false），而作者写的 {@code particle_effects} 是
+         * 真实生效的 cue，适配层把它写成 lowered-particle 事件；因此
+         * {@code hasTimelineEvents()=false} 与 {@code hasParticleCues()=true} 可以同时成立。</p>
+         */
+        public boolean hasParticleCues() {
+            AnimationCapabilityProfile measured = this.capabilities;
+            if (measured != null && measured.authoritative()) {
+                return measured.hasParticleCues();
+            }
+            return false;
         }
 
         public boolean isEmpty() {
             return this.raw.boneAnimations.isEmpty() && !hasEvents();
+        }
+
+        /** 内核实测的动画能力；{@code null} 表示这条 clip 不是内核导入产物。 */
+        public @Nullable AnimationCapabilityProfile capabilities() {
+            return this.capabilities;
+        }
+
+        /** 由 Core 适配层在装配时挂上内核实测能力（其它来源保持 {@code null}）。 */
+        public void setCapabilities(@Nullable AnimationCapabilityProfile capabilities) {
+            this.capabilities = capabilities;
         }
 
         public boolean drivesBone(String boneName) {
@@ -520,6 +572,34 @@ public final class HostAnimationAssets {
         return new BonePose(rotations, translations, scales, ownHidden, childrenHidden, glow);
     }
 
+    /**
+     * 采样一条 clip，并把**真实帧 delta** 交给求值器（{@code anim_time_update} 读的就是它）。
+     *
+     * <p>内核 1.3.6 的 {@code PoseAnimationLibrary} 在每次采样前按
+     * {@code anim_time_update} 改写键的求值时间，{@code query.delta_time} 取自
+     * {@link MolangContext}。因此宿主只要在采样时把这一帧的 delta 放进上下文，
+     * 写成 {@code ClipSpec} 的 {@code anim_time_update} 就真的生效；不写该字段的 clip
+     * 行为逐位不变（内核有专门回归）。</p>
+     *
+     * <p>注意：这里**不改** {@code CodedAnimationCollection}/{@code PoseAnimationPlayer} 的
+     * 固定 60Hz 时钟语义——那是控制器时钟，内核明确由它自己拥有。逐帧渲染路径用本方法
+     * 采样「这一帧的姿态」。</p>
+     *
+     * @param localTime     动画局部时间（秒），由调用方的播放头给出
+     * @param deltaSeconds  本帧真实 delta（秒）
+     */
+    public static BonePose sampleClipAt(PoseAnimationLibrary library, String clip, double localTime,
+                                        double deltaSeconds, BonePose bindPose) {
+        if (library == null || clip == null) {
+            return bindPose;
+        }
+        ScriptBudget budget = new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken());
+        dev.spm.core.scene.MolangContext context = new dev.spm.core.scene.MolangContext(
+                Map.of("anim_time", localTime, "life_time", localTime, "delta_time", deltaSeconds),
+                Map.of(), Map.of(), budget);
+        return library.sample(clip, localTime, context, bindPose);
+    }
+
     public static final String PARTICLE_LOCATOR_SEPARATOR = "\u0000";
 
     /**
@@ -553,25 +633,41 @@ public final class HostAnimationAssets {
             Map<String, ClipSpec> clipsByKey,
             Skeleton skeleton,
             BonePose bindPose) {
+        return compileLibrary(identity, clipsByKey, skeleton, bindPose, AnimationDecodeLimits.localYsm());
+    }
+
+    /**
+     * Compiles with an explicit decode-limit profile.
+     *
+     * <p>{@link AnimationDecodeLimitsPolicy} decides which profile a model gets: a local model keeps
+     * {@code localYsm()}, a peer/network model uses {@code peer()} (with an explicit off switch).
+     * Everything else in this method is unchanged, so the two paths cannot drift.</p>
+     */
+    public static PoseAnimationLibrary compileLibrary(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            dev.spm.core.scene.AnimationDecodeLimits limits) {
         if (clipsByKey == null || clipsByKey.isEmpty()) {
             return PoseAnimationLibrary.fromModel(
                     emptyModelDocument(identity, skeleton, bindPose),
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                    AnimationDecodeLimits.localYsm());
+                    limits);
         }
         try {
             ModelDocument doc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, false, false);
             return PoseAnimationLibrary.fromModel(
                     doc,
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                    AnimationDecodeLimits.localYsm());
+                    limits);
         } catch (RuntimeException bulkFailure) {
             try {
                 ModelDocument normalizedDoc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, true, false);
                 PoseAnimationLibrary normalizedLib = PoseAnimationLibrary.fromModel(
                         normalizedDoc,
                         new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                        AnimationDecodeLimits.localYsm());
+                        limits);
                 YesSteveModel.LOGGER.warn(
                         "[SM-ANIM] Normalized legacy Molang in '{}' after bulk decode failure: {}",
                         identity, bulkFailure.getMessage());
@@ -593,7 +689,7 @@ public final class HostAnimationAssets {
                     PoseAnimationLibrary.fromModel(
                             single,
                             new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                            AnimationDecodeLimits.localYsm());
+                            limits);
                     keptClips.put(clipKey, clip);
                 } catch (RuntimeException clipFailure) {
                     try {
@@ -601,7 +697,7 @@ public final class HostAnimationAssets {
                         PoseAnimationLibrary.fromModel(
                                 singleSanitized,
                                 new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                                AnimationDecodeLimits.localYsm());
+                                limits);
                         keptClips.put(clipKey, clip);
                         useSanitized = true;
                         YesSteveModel.LOGGER.warn(
@@ -620,7 +716,7 @@ public final class HostAnimationAssets {
                     return PoseAnimationLibrary.fromModel(
                             filteredDoc,
                             new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                            AnimationDecodeLimits.localYsm());
+                            limits);
                 } catch (RuntimeException sanitizedFailure) {
                     YesSteveModel.LOGGER.warn(
                             "[SM-ANIM] Sanitized clip batch failed for '{}' ({}); retrying with full sanitization",
@@ -630,7 +726,7 @@ public final class HostAnimationAssets {
                         return PoseAnimationLibrary.fromModel(
                                 strictDoc,
                                 new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                                AnimationDecodeLimits.localYsm());
+                                limits);
                     } catch (RuntimeException fatal) {
                         YesSteveModel.LOGGER.warn("[SM-ANIM] Falling back to empty PoseAnimationLibrary for '{}'", identity, fatal);
                     }
@@ -639,7 +735,7 @@ public final class HostAnimationAssets {
             return PoseAnimationLibrary.fromModel(
                     emptyModelDocument(identity, skeleton, bindPose),
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                    AnimationDecodeLimits.localYsm());
+                    limits);
         }
     }
 
@@ -698,6 +794,12 @@ public final class HostAnimationAssets {
             default -> "play_once";
         };
         map.put("loop", new ModelDocument.JsonString(loop));
+
+        // 内核 1.3.6 起 PoseAnimationLibrary 会真的按 anim_time_update 改写键求值时间（缺省时逐位零回归）。
+        // 宿主只要把作者原文透传过去，delta_time 由求值时的 MolangContext 提供。
+        if (ra.animTimeUpdate != null && !ra.animTimeUpdate.isBlank()) {
+            map.put("anim_time_update", safeExprJson(ra.animTimeUpdate, normalizeLegacy, sanitizeInvalid));
+        }
 
         if (ra.blendWeight instanceof Number n && Double.isFinite(n.doubleValue())) {
             map.put("blend_weight", new ModelDocument.JsonNumber(n.doubleValue()));

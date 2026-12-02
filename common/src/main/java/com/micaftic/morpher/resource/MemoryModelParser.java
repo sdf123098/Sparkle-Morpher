@@ -1,18 +1,15 @@
 package com.micaftic.morpher.resource;
 
 import com.micaftic.morpher.client.animation.BedrockAnimationMapping;
+import com.micaftic.morpher.client.model.core.CoreModelImporter;
+import com.micaftic.morpher.client.model.core.CoreModelSource;
 import com.micaftic.morpher.core.security.YsmCrypt;
 import com.micaftic.morpher.legacy.compat.LegacyCompatModelFormat;
-import com.micaftic.morpher.resource.bbmodel.BBModelFile;
-import com.micaftic.morpher.resource.bbmodel.BBModelParser;
-import com.micaftic.morpher.resource.bbmodel.BBToRawConverter;
-import com.micaftic.morpher.resource.bbmodel.ZipModelSniffer;
 import com.micaftic.morpher.resource.gltf.GltfLoadResult;
 import com.micaftic.morpher.resource.gltf.GltfLoader;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +17,10 @@ import java.util.Map;
 /**
  * 从内存字节解析模型（M2）：不写临时文件，按文件名分发 YSM / ZIP / bbmodel /
  * Bedrock geometry / 自包含 glTF。
+ *
+ * <p>bbmodel、Figura 与模型 zip 一律交给内核（{@link CoreModelImporter} →
+ * {@code SpmModelParser} 的 {@code FormatHint.AUTO} 判型）；宿主自己的 legacy
+ * {@code ZipModelSniffer} / {@code BBModelParser} / {@code BBToRawConverter} 已删除。</p>
  *
  * <p>ZIP 展开复用 {@link ModelResourceContainer#zipBytes(byte[])} 的限额与根目录剥离语义；
  * glTF 只接受自包含 GLB 或 data-URI，外部 buffer/image 直接报不支持。</p>
@@ -63,7 +64,7 @@ public final class MemoryModelParser {
         return switch (detectKind(fileName)) {
             case YSM -> parseYsm(data, fileName);
             case ZIP -> parseZip(data, fileName);
-            case BBMODEL -> parseBbModel(data, fileName);
+            case BBMODEL -> CoreModelImporter.importModel(data, fileName);
             case BEDROCK_GEO -> parseBedrockGeo(data, fileName);
             case GLTF -> throw new IllegalArgumentException(
                     "glTF must be parsed through the glTF pipeline: " + fileName);
@@ -102,77 +103,108 @@ public final class MemoryModelParser {
         }
     }
 
+    /**
+     * zip 分发：分支由内核 {@link CoreModelSource#route} 的分类结果决定（宿主不再自己嗅探条目名）。
+     *
+     * <ul>
+     *   <li>{@code YSM_NATIVE}（{@code ysm.json} / {@code main.json}+{@code arm.json}）→ 宿主 YSM 原生；</li>
+     *   <li>{@code BEDROCK_PACK} → 宿主既有 Bedrock 直读；</li>
+     *   <li>{@code GLTF} → 不支持（glTF 必须单文件走 {@link #parseGltf}）；</li>
+     *   <li>其余（Figura 包 / bbmodel 工程包 / 未识别）→ 内核导入。</li>
+     * </ul>
+     */
     private static RawYsmModel parseZip(byte[] data, String fileName) throws Exception {
-        ZipModelSniffer sniff = ZipModelSniffer.sniff(data, ZIP_ENTRY_LIMIT_BYTES);
-        return switch (sniff.kind) {
-            case FIGURA_AVATAR, PLAIN_BBMODEL -> parseSniffedBbModel(sniff, data, fileName);
-            case BEDROCK_PACK -> parseBedrockPack(sniff);
-            // YSM_FOLDER / UNKNOWN：交给内存 YSM 容器（坏 zip 在容器构造时报错）
-            default -> {
+        CoreModelSource.HostRoute route = CoreModelSource.route(data, fileName);
+        return switch (route) {
+            case YSM_NATIVE -> {
                 try (YSMFolderDeserializer deserializer = new YSMFolderDeserializer(data)) {
                     yield deserializer.deserialize();
                 }
             }
+            // Bedrock 包：内核 1.3.6 的 BEDROCK 适配器输出已是 YSM 骨骼空间，与宿主旧直读 1e-4 内一致
+            // （BedrockGeometryComparisonTest 的黄金值），因此切到内核，宿主不再自己解 bedrock 包。
+            case BEDROCK_PACK -> CoreModelImporter.importModel(data, fileName);
+            case GLTF -> throw new IllegalArgumentException(
+                    "glTF must be parsed through the glTF pipeline: " + fileName);
+            case FIGURA_PACKAGE, BBMODEL_PROJECT, BBMODEL_PACK, KERNEL_AS_IS ->
+                    CoreModelImporter.importModel(data, fileName);
         };
     }
 
-    private static RawYsmModel parseSniffedBbModel(ZipModelSniffer sniff, byte[] archiveBytes, String fileName) {
-        String json = new String(sniff.bbmodelBytes, StandardCharsets.UTF_8);
-        BBModelFile bbmodel = BBModelParser.parse(json);
-        RawYsmModel rawModel = BBToRawConverter.convert(bbmodel, sniff.sideTextures);
-        rawModel.properties.sha256 = BBToRawConverter.importCacheSha256(archiveBytes);
-        if (sniff.kind == ZipModelSniffer.Kind.FIGURA_AVATAR) {
-            rawModel.figuraArchiveBytes = archiveBytes;
-            rawModel.figuraSourceName = fileName;
-        }
-        return rawModel;
-    }
-
-    private static RawYsmModel parseBbModel(byte[] data, String source) {
-        try {
-            String json = new String(data, StandardCharsets.UTF_8);
-            BBModelFile bbmodel = BBModelParser.parse(json);
-            RawYsmModel rawModel = BBToRawConverter.convert(bbmodel);
-            rawModel.properties.sha256 = BBToRawConverter.importCacheSha256(data);
-            return rawModel;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid bbmodel file: " + source, e);
-        }
-    }
-
-    private static RawYsmModel parseBedrockGeo(byte[] data, String fileName) {
-        String identifier = bedrockIdentifierFromFileName(fileName);
-        RawYsmModel.RawGeometry geometry = com.micaftic.morpher.resource.YsmGeometryParsing.parseBedrockGeometry(data, identifier);
-        if (geometry == null || geometry.bones.isEmpty()) {
+    /**
+     * 单文件 Bedrock 几何：切到内核 BEDROCK 适配器（不再调用 {@code YsmGeometryParsing}）。
+     *
+     * <p>{@code YsmGeometryParsing} 仍保留给 YSM 自己的 bedrock-格式几何使用（{@code parseGeometry}），
+     * 只是不再服务独立的 {@code .geo.json} / bedrock 包导入。</p>
+     */
+    private static RawYsmModel parseBedrockGeo(byte[] data, String fileName) throws Exception {
+        RawYsmModel raw = CoreModelImporter.importModel(data, geoEntryName(fileName));
+        if (raw.mainEntity == null || raw.mainEntity.mainModel == null
+                || raw.mainEntity.mainModel.bones.isEmpty()) {
             throw new IllegalArgumentException("Invalid Bedrock geometry: " + fileName);
         }
-        RawYsmModel raw = assembleBedrockModel(geometry, null, null);
-        normalizeBedrockCase(raw);
-        raw.properties.sha256 = BBToRawConverter.importCacheSha256(data);
         return raw;
     }
 
-    private static RawYsmModel parseBedrockPack(ZipModelSniffer sniff) {
-        String identifier = bedrockIdentifierFromFileName(sniff.bedrockGeoPath);
+    /** 单文件几何的条目名：内核按 {@code *.geo.json} 判定 BEDROCK，需要保住扩展名。 */
+    private static String geoEntryName(String fileName) {
+        String name = fileName == null ? "geometry.geo.json" : fileName;
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".geo.json") || lower.endsWith("geometry.json")
+                ? name : "geometry.geo.json";
+    }
+
+    private static RawYsmModel parseBedrockPack(byte[] data, String fileName) throws IOException {
+        ModelResourceContainer container = ModelResourceContainer.zipBytes(data);
+        String geoPath = null;
+        for (String name : container.names()) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            String base = lower.substring(lower.lastIndexOf('/') + 1);
+            if (lower.endsWith(".geo.json") || base.equals("geometry.json")) {
+                geoPath = name;
+                break;
+            }
+        }
+        if (geoPath == null) {
+            throw new IllegalArgumentException("Invalid Bedrock pack (no geometry): " + fileName);
+        }
+        byte[] geoBytes = container.read(geoPath);
+        if (geoBytes == null || geoBytes.length > ZIP_ENTRY_LIMIT_BYTES) {
+            throw new IllegalArgumentException("Invalid Bedrock pack (unreadable geometry): " + geoPath);
+        }
+        String identifier = bedrockIdentifierFromFileName(geoPath);
         RawYsmModel.RawGeometry geometry =
-                com.micaftic.morpher.resource.YsmGeometryParsing.parseBedrockGeometry(sniff.bedrockGeoBytes, identifier);
+                com.micaftic.morpher.resource.YsmGeometryParsing.parseBedrockGeometry(geoBytes, identifier);
         if (geometry == null || geometry.bones.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Invalid Bedrock pack (no usable geometry): " + sniff.bedrockGeoPath);
+            throw new IllegalArgumentException("Invalid Bedrock pack (no usable geometry): " + geoPath);
         }
 
         Map<String, RawYsmModel.RawTexture> textures = new LinkedHashMap<>();
-        for (Map.Entry<String, byte[]> entry : sniff.sideTextures.entrySet()) {
-            RawYsmModel.RawTexture texture =
-                    com.micaftic.morpher.resource.YsmTextureParsing.parseBedrockTexture(entry.getValue(), entry.getKey());
-            if (texture.data != null) {
-                textures.put(entry.getKey(), texture);
+        Map<String, byte[]> animationEntries = new LinkedHashMap<>();
+        for (String name : container.names()) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            String base = lower.substring(lower.lastIndexOf('/') + 1);
+            if (base.endsWith(".png") || base.endsWith(".jpg") || base.endsWith(".jpeg")) {
+                byte[] bytes = container.read(name);
+                if (bytes == null || bytes.length == 0) {
+                    continue;
+                }
+                RawYsmModel.RawTexture texture =
+                        com.micaftic.morpher.resource.YsmTextureParsing.parseBedrockTexture(bytes, name);
+                if (texture.data != null) {
+                    textures.put(name, texture);
+                }
+            } else if (lower.endsWith(".json") && lower.contains("animation") && !lower.equals(geoPath)) {
+                byte[] bytes = container.read(name);
+                if (bytes != null && bytes.length > 0) {
+                    animationEntries.put(name, bytes);
+                }
             }
         }
 
         Map<String, RawYsmModel.RawAnimationFile> animationFiles = new LinkedHashMap<>();
         int index = 0;
-        for (Map.Entry<String, byte[]> entry : sniff.bedrockAnimations.entrySet()) {
+        for (Map.Entry<String, byte[]> entry : animationEntries.entrySet()) {
             try {
                 RawYsmModel.RawAnimationFile animationFile =
                         com.micaftic.morpher.resource.YsmAnimationParsing.parseAnimationFile(entry.getValue());
@@ -188,7 +220,7 @@ public final class MemoryModelParser {
         animationFiles = BedrockAnimationMapping.remapToActions(animationFiles);
         RawYsmModel raw = assembleBedrockModel(geometry, textures, animationFiles);
         normalizeBedrockCase(raw);
-        raw.properties.sha256 = BBToRawConverter.importCacheSha256(sniff.bedrockGeoBytes);
+        raw.properties.sha256 = CoreModelImporter.importCacheSha256(geoBytes);
         return raw;
     }
 
