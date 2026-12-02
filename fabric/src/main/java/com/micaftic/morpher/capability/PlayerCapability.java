@@ -335,6 +335,8 @@ public final class PlayerCapability extends CustomPlayerEntity {
     public void copyFrom(PlayerCapability playerCapability) {
         this.molangVarsMap.putAll(playerCapability.molangVarsMap);
         initModelWithTexture(playerCapability.getModelId(), playerCapability.currentTextureName);
+        clearModelSwitch();
+        getPositionTracker().reset();
         setForceDisabled(playerCapability.isForceDisabled());
         playerCapability.molangVarsMap.clear();
         playerCapability.serverVarContainer = null;

@@ -23,6 +23,7 @@ public final class HudPoseCache {
 
     private static final float PARTIAL_TICK_EPSILON = 1.0e-3f;
     private static final float SEEK_TIME_EPSILON = 1.0e-3f;
+    private static final float HEAD_ANGLE_REUSE_EPSILON_DEG = 1.5f;
 
     private static volatile boolean valid;
     /** Set while the local player is rendered in first person, where the world pose cannot serve the HUD. */
@@ -36,6 +37,8 @@ public final class HudPoseCache {
     private static float seekTime;
     private static float headBaseX;
     private static float headBaseY;
+    private static float worldHeadPitch;
+    private static float worldNetHeadYaw;
     private static float[] matrixData = new float[0];
     private static float[] absPivotData = new float[0];
     private static int matrixLength;
@@ -97,6 +100,15 @@ public final class HudPoseCache {
         seekTime = animatable.getSeekTime();
         headBaseX = living.getHeadBaseRotationX();
         headBaseY = living.getHeadBaseRotationY();
+        float pTick = sanitizePartialTick(worldPartialTick);
+        worldHeadPitch = Mth.lerp(pTick, entity.xRotO, entity.getXRot());
+        if (entity instanceof net.minecraft.world.entity.LivingEntity le) {
+            float bodyRot = Mth.rotLerp(pTick, le.yBodyRotO, le.yBodyRot);
+            float headRot = Mth.rotLerp(pTick, le.yHeadRotO, le.yHeadRot);
+            worldNetHeadYaw = Mth.wrapDegrees(headRot - bodyRot);
+        } else {
+            worldNetHeadYaw = 0.0f;
+        }
         valid = true;
     }
 
@@ -130,6 +142,11 @@ public final class HudPoseCache {
         System.arraycopy(matrixData, 0, currentModel.getMatrixData(), 0, matrixLength);
         System.arraycopy(absPivotData, 0, currentModel.getAbsPivotData(), 0, absPivotLength);
         return true;
+    }
+
+    public static boolean headAnglesMatch(float hudHeadPitch, float hudNetHeadYaw) {
+        return Math.abs(hudHeadPitch - worldHeadPitch) <= HEAD_ANGLE_REUSE_EPSILON_DEG
+                && Math.abs(Mth.wrapDegrees(hudNetHeadYaw - worldNetHeadYaw)) <= HEAD_ANGLE_REUSE_EPSILON_DEG;
     }
 
     public static float headBaseX() {

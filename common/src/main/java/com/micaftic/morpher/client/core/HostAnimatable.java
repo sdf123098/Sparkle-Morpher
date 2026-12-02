@@ -360,6 +360,17 @@ public abstract class HostAnimatable<TEntity extends Entity> {
             this.rateLimiter.setRefreshRate(getRefreshRate());
             this.isFirstFrameAfterReset = this.needsReset;
             this.needsReset = false;
+        } else if (currentTick < this.lastTick - 1.0f) {
+            // Entity tickCount reset (e.g. respawn or dimension change): re-anchor clock instead of freezing seekTime.
+            this.hasUpdatedThisTick = false;
+            this.isTickTriggered = false;
+            this.lastTick = currentTick;
+            if (this.startTick != -1.0f) {
+                this.startTick = currentTick - this.limbSwingTracked;
+            }
+            this.rateLimiter.setRefreshRate(getRefreshRate());
+            this.isFirstFrameAfterReset = true;
+            this.needsReset = false;
         } else {
             currentTick = this.lastTick;
         }

@@ -47,8 +47,9 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
         boolean splitEmissiveBones = vertexConsumer == null && textureLocation != null
+                && !renderType.isOutline()
                 && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit()
-                && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel());
+                && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
             float[] matrixData = Arrays.copyOf(model.getMatrixData(), model.getMatrixData().length);
@@ -65,7 +66,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                             extraPlayerMode, worldRenderMode, allowDirectGpuRenderer, basePass));
             if (splitEmissiveBones) {
                 RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
-                collector.submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
+                collector.order(1).submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
                         renderSubmittedGeometry(collector, buffer, pose, model, matrixData, absPivotData, textureIndex,
                                 packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,
                                 extraPlayerMode, worldRenderMode, false, ModelRendererBridge.BoneRenderPass.GLOW));

@@ -748,8 +748,14 @@ public final class HostAnimationAssets {
         if (ra.timelineEvents != null && !ra.timelineEvents.isEmpty()) {
             Map<String, List<ModelDocument.JsonValue>> timelineByTime = new LinkedHashMap<>();
             Map<String, List<ModelDocument.JsonValue>> particlesByTime = new LinkedHashMap<>();
+            boolean clampLoopTimeline = ra.loopMode == 1 && Float.isFinite(ra.length) && ra.length > 0.0f;
+            float maxLoopEventTime = clampLoopTimeline ? Math.max(0.0f, ra.length - Math.min(1.0e-4f, ra.length * 0.01f)) : Float.POSITIVE_INFINITY;
             for (RawYsmModel.RawTimelineEvent tl : ra.timelineEvents) {
-                String timeKey = formatTimeKey(tl.timestamp);
+                float eventTime = tl.timestamp;
+                if (clampLoopTimeline && Float.isFinite(eventTime) && eventTime >= ra.length) {
+                    eventTime = maxLoopEventTime;
+                }
+                String timeKey = formatTimeKey(eventTime);
                 for (String event : tl.events) {
                     if (event == null || event.isBlank()) {
                         continue;

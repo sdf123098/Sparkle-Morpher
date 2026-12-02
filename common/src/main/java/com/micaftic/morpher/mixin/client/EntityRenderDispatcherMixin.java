@@ -76,18 +76,23 @@ public class EntityRenderDispatcherMixin {
         MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
         if (entity instanceof Projectile projectile) {
             if (!ConfigPolicies.render().disableProjectileModel()) {
-                if (projectile instanceof FishingHook fishingHook) {
-                    boolean shouldRenderVanilla = CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                com.micaftic.morpher.client.renderer.SubmitRenderContext.set(collector);
+                try {
+                    if (projectile instanceof FishingHook fishingHook) {
+                        boolean shouldRenderVanilla = CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                        if (!shouldRenderVanilla) {
+                            bufferSource.endBatch();
+                        }
+                        return shouldRenderVanilla;
+                    }
+                    boolean shouldRenderVanilla = CustomProjectileRenderer.renderProjectile(projectile, entityYaw, partialTick, poseStack, bufferSource, packedLight);
                     if (!shouldRenderVanilla) {
                         bufferSource.endBatch();
                     }
                     return shouldRenderVanilla;
+                } finally {
+                    com.micaftic.morpher.client.renderer.SubmitRenderContext.set(null);
                 }
-                boolean shouldRenderVanilla = CustomProjectileRenderer.renderProjectile(projectile, entityYaw, partialTick, poseStack, bufferSource, packedLight);
-                if (!shouldRenderVanilla) {
-                    bufferSource.endBatch();
-                }
-                return shouldRenderVanilla;
             }
         }
         boolean maidVanilla = MaidEntityRenderer.tryRender(entity, entityYaw, partialTick, poseStack, bufferSource, collector, packedLight);

@@ -17,9 +17,11 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
 
     private PlayerDisplayState displayState = PlayerDisplayState.UNKNOWN;
 
-    private static float headYawDelta;
+    private float headYawDelta;
 
-    private static float lastYRot;
+    private float lastYRot;
+
+    private static volatile float lastLocalHeadYawDelta;
 
     public PlayerEntityFrameState(Player player, boolean isLocalPlayer) {
         super(player);
@@ -29,6 +31,8 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
     @Override
     public void reset() {
         super.reset();
+        this.headYawDelta = 0.0f;
+        this.lastYRot = this.entity != null ? this.entity.getYRot() : 0.0f;
         clearDisplayState();
     }
 
@@ -62,8 +66,11 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
     private static float inputOrZero(Float value) { return value == null ? 0 : value; }
     public boolean isFlying() { return isLocalPlayer ? entity.getAbilities().flying : Boolean.TRUE.equals(displayState.flying()); }
     public int getExperienceLevel() { return isLocalPlayer ? entity.experienceLevel : displayState.experienceLevel() == null ? 0 : displayState.experienceLevel(); }
-    public int getHealth() { return (int) (isLocalPlayer ? entity.getHealth() : displayState.health() == null ? 0 : displayState.health()); }
-    public int getMaxHealth() { return (int) (isLocalPlayer ? entity.getMaxHealth() : displayState.maxHealth() == null ? 0 : displayState.maxHealth()); }
+    public int getHealth() { return (int) (isLocalPlayer ? entity.getHealth() : displayState.health() == null ? entity.getHealth() : displayState.health()); }
+    public int getMaxHealth() {
+        float max = isLocalPlayer ? entity.getMaxHealth() : displayState.maxHealth() == null ? entity.getMaxHealth() : displayState.maxHealth();
+        return (int) (max > 0.0f ? max : 20.0f);
+    }
     public int getFoodLevel() { return isLocalPlayer ? entity.getFoodData().getFoodLevel() : displayState.foodLevel() == null ? 0 : displayState.foodLevel(); }
     public float getStrafeInput() { return inputOrZero(isLocalPlayer ? input(entity.xxa) : displayState.strafeInput()); }
     public float getVerticalInput() { return inputOrZero(isLocalPlayer ? input(entity.yya) : displayState.verticalInput()); }
@@ -88,15 +95,22 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
         super.onTickUpdate(currentTick, previousTick);
     }
 
-    private static void updateHeadYaw(Player player, int currentTick, int previousTick) {
+    private void updateHeadYaw(Player player, int currentTick, int previousTick) {
         float yRot = player.getYRot();
         if (previousTick > 0) {
-            headYawDelta = (Mth.wrapDegrees(yRot - lastYRot) * 20.0f) / Math.max(1, currentTick - previousTick);
+            this.headYawDelta = (Mth.wrapDegrees(yRot - this.lastYRot) * 20.0f) / Math.max(1, currentTick - previousTick);
+            if (this.isLocalPlayer) {
+                lastLocalHeadYawDelta = this.headYawDelta;
+            }
         }
-        lastYRot = yRot;
+        this.lastYRot = yRot;
+    }
+
+    public float getEntityHeadYawDelta() {
+        return this.headYawDelta;
     }
 
     public static float getHeadYawDelta() {
-        return headYawDelta;
+        return lastLocalHeadYawDelta;
     }
 }

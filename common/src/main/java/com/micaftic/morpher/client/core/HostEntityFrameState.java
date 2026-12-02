@@ -172,8 +172,12 @@ public class HostEntityFrameState<T extends Entity> {
             boolean suppressSyntheticWalk) {
         if (!suppressSyntheticWalk) {
             double trackerHorizSq = trackerDelta.x * trackerDelta.x + trackerDelta.z * trackerDelta.z;
-            if (trackerHorizSq < 1.0E-6d && (tickDelta.x * tickDelta.x + tickDelta.z * tickDelta.z) > 1.0E-4d) {
-                return tickDelta;
+            double tickHorizSq = tickDelta.x * tickDelta.x + tickDelta.z * tickDelta.z;
+            if (tickHorizSq > 1.0E-4d) {
+                double dot = trackerDelta.x * tickDelta.x + trackerDelta.z * tickDelta.z;
+                if (trackerHorizSq < 1.0E-6d || dot < 0.0d) {
+                    return tickDelta;
+                }
             }
         }
         if (hasMovement(trackerDelta)) {
@@ -211,7 +215,10 @@ public class HostEntityFrameState<T extends Entity> {
             float partialTick = event != null ? event.getPartialTick() : 1.0f;
             walkSpeed = Math.abs(livingEntity.walkAnimation.speed(partialTick));
         }
-        return resolveGroundSpeed(trackerSpeed, tickSpeed, velocitySpeed, limbSwingAmount, walkSpeed, false);
+        boolean hasMovementInput = this instanceof PlayerEntityFrameState playerState
+                && playerState.isLocalPlayer()
+                && playerState.hasMovementInput();
+        return resolveGroundSpeed(trackerSpeed, tickSpeed, velocitySpeed, limbSwingAmount, walkSpeed, false, hasMovementInput);
     }
 
     static float resolveGroundSpeed(
@@ -221,6 +228,17 @@ public class HostEntityFrameState<T extends Entity> {
             float limbSwingAmount,
             float walkAnimSpeed,
             boolean suppressSyntheticWalk) {
+        return resolveGroundSpeed(trackerSpeed, tickSpeed, velocitySpeed, limbSwingAmount, walkAnimSpeed, suppressSyntheticWalk, false);
+    }
+
+    static float resolveGroundSpeed(
+            float trackerSpeed,
+            float tickSpeed,
+            float velocitySpeed,
+            float limbSwingAmount,
+            float walkAnimSpeed,
+            boolean suppressSyntheticWalk,
+            boolean hasMovementInput) {
         if (Float.isFinite(trackerSpeed) && trackerSpeed > WALK_DROP_GUARD_SPEED) {
             return trackerSpeed;
         }
@@ -235,19 +253,28 @@ public class HostEntityFrameState<T extends Entity> {
         if (Float.isFinite(velocitySpeed) && velocitySpeed > WALK_DROP_GUARD_SPEED) {
             return Math.max(Float.isFinite(trackerSpeed) ? trackerSpeed : 0.0f, velocitySpeed);
         }
+        if (hasMovementInput) {
+            float animFallback = isUsable(limbSwingAmount) ? limbSwingAmount
+                    : (isUsable(walkAnimSpeed) ? walkAnimSpeed : 0.0f);
+            if (animFallback > WALK_DROP_GUARD_SPEED) {
+                return animFallback;
+            }
+        }
         if (isUsable(trackerSpeed)) {
             return trackerSpeed;
         }
-        if (isUsable(limbSwingAmount)) {
-            return limbSwingAmount;
-        }
-        if (isUsable(walkAnimSpeed)) {
-            return walkAnimSpeed;
-        }
+        // When physical movement (tracker/tick/velocity) has all dropped to <= WALK_DROP_GUARD_SPEED
+        // and the player is not holding movement keys, do not let Minecraft's slowly-decaying
+        // walkAnimation/limbSwingAmount bounce ctrl.idle back to ctrl.walk on zero-delta frames.
         if (isUsable(velocitySpeed)) {
             return velocitySpeed;
         }
-        return Float.isFinite(tickSpeed) && tickSpeed > 0.0f ? tickSpeed : 0.0f;
+        if (Float.isFinite(tickSpeed) && tickSpeed > 0.0f) {
+            return tickSpeed;
+        }
+        float animFallback = isUsable(limbSwingAmount) ? limbSwingAmount
+                : (isUsable(walkAnimSpeed) ? walkAnimSpeed : 0.0f);
+        return Math.min(animFallback, WALK_DROP_GUARD_SPEED);
     }
 
     public float getPhysicalGroundSpeed(Entity entity) {
@@ -271,21 +298,41 @@ public class HostEntityFrameState<T extends Entity> {
 
     public float getVerticalSpeed(Entity entity) {
         Vec3 trackerDelta = sanitize(this.positionDelta);
-        float dt = getNormalizedTimeDelta();
-        if (dt > EPSILON && Math.abs(trackerDelta.y) > EPSILON) {
-            float trackerSpeed = (20.0f * (float) trackerDelta.y) / dt;
+        Vec3 deltaMovement = sanitize(entity.getDeltaMovement());
+        double tickDy = entity.getY() - entity.yo;
+        return resolveVerticalSpeed(trackerDelta.y, getNormalizedTimeDelta(), deltaMovement.y, tickDy,
+                entity.onGround(), entity.fallDistance);
+    }
+
+    static float resolveVerticalSpeed(
+            double trackerDy,
+            float dt,
+            double velocityY,
+            double tickDy,
+            boolean onGround,
+            double fallDistance) {
+        if (dt > EPSILON && Math.abs(trackerDy) > EPSILON) {
+            float trackerSpeed = (20.0f * (float) trackerDy) / dt;
             if (Float.isFinite(trackerSpeed)) {
                 return trackerSpeed;
             }
         }
-        Vec3 deltaMovement = sanitize(entity.getDeltaMovement());
-        if (Math.abs(deltaMovement.y) > 0.1) {
-            float velocitySpeed = 20.0f * (float) deltaMovement.y;
+        if (velocityY > 0.1d) {
+            float velocitySpeed = 20.0f * (float) velocityY;
             if (Float.isFinite(velocitySpeed)) {
                 return velocitySpeed;
             }
         }
-        float tickSpeed = 20.0f * (float) (entity.getY() - entity.yo);
+        // Only trust negative gravity velocity when the entity has actually displaced downward
+        // or accumulated real fall distance; a single leaked onGround=false frame on flat terrain
+        // carries deltaMovement.y ~= -0.155 with y == yo, which must not fabricate a -3.1 b/s fall.
+        if (velocityY < -0.1d && (tickDy < -EPSILON || (!onGround && fallDistance > 0.25d))) {
+            float velocitySpeed = 20.0f * (float) velocityY;
+            if (Float.isFinite(velocitySpeed)) {
+                return velocitySpeed;
+            }
+        }
+        float tickSpeed = 20.0f * (float) tickDy;
         return Float.isFinite(tickSpeed) ? tickSpeed : 0.0f;
     }
 

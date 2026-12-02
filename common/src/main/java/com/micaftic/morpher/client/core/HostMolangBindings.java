@@ -972,6 +972,9 @@ public final class HostMolangBindings {
 
         return switch (name) {
             case "query.debug_output" -> MolangValue.missing();
+            case "query.position" -> resolveVectorAxisCall(entity.position(), args);
+            case "query.position_delta" -> resolveVectorAxisCall(
+                    event.getAnimatable().getPositionTracker().getResolvedPositionDelta(entity), args);
             case "ysm.get_equipped_item_name" -> resolveYsmEquippedItemName(living, args);
             case "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds", "ysm.particle", "ysm.abs_particle" ->
                     MolangValue.bool(true);
@@ -1001,6 +1004,19 @@ public final class HostMolangBindings {
      * Avoids {@link MinecraftCoreQueryResolver}'s main-thread check that previously caused every
      * {@code CoreQueryFunctions} call to throw and silently return {@code MolangValue.missing()} off-thread.
      */
+    private static MolangValue resolveVectorAxisCall(Vec3 vec, List<MolangValue> args) {
+        if (vec == null || args == null || args.isEmpty()) {
+            return MolangValue.number(0.0);
+        }
+        int axis = (int) Math.round(args.getFirst().number());
+        return switch (axis) {
+            case 0 -> safeNumber(vec.x);
+            case 1 -> safeNumber(vec.y);
+            case 2 -> safeNumber(vec.z);
+            default -> MolangValue.number(0.0);
+        };
+    }
+
     private static MolangValue resolveCoreQuerySafely(LivingEntity living, MolangBindings.Call call, @Nullable FrameCallCache cache) {
         try {
             boolean needsItemTags = "query.equipped_item_all_tags".equals(call.name())
