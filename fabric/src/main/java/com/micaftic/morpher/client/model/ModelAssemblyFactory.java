@@ -1,6 +1,7 @@
 package com.micaftic.morpher.client.model;
 
 import com.micaftic.morpher.client.ClientModelInfo;
+import com.micaftic.morpher.client.action.binding.ModelBindingCompiler;
 import com.micaftic.morpher.client.animation.condition.ArmorConditions;
 import com.micaftic.morpher.client.animation.condition.ConditionManager;
 import com.micaftic.morpher.client.compat.ClientRenderCompatibilityRegistry;
@@ -17,10 +18,23 @@ import com.micaftic.morpher.client.render.ModelBone;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
 import com.micaftic.morpher.resource.models.Metadata;
 import com.micaftic.morpher.util.FileTypeUtil;
+import dev.spm.core.api.action.ActionBindingTable;
+import dev.spm.core.api.action.ActionCatalog;
+import dev.spm.core.api.action.ActionDescriptor;
+import dev.spm.core.api.action.ActionFormatKind;
+import dev.spm.core.api.action.ActionId;
+import dev.spm.core.api.action.ActionResolutionSource;
+import dev.spm.core.api.action.ActionResolver;
+import dev.spm.core.api.action.ResolvedClipName;
+import dev.spm.core.api.skeleton.BoneAliasTable;
+import dev.spm.core.api.skeleton.BoneNode;
+import dev.spm.core.api.skeleton.BoneSemantic;
+import dev.spm.core.api.skeleton.SkeletonBinding;
 import it.unimi.dsi.fastutil.objects.*;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import org.apache.commons.lang3.StringUtils;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
@@ -28,101 +42,6 @@ public class ModelAssemblyFactory {
 
     private static final String FIRST_PERSON_ARM_BONE = "fp_arm";
     private static final String BBMODEL_IMPORT_EXTRA = "sparkle_morpher:bbmodel_import";
-
-    /**
-     * bbmodel 动作预设里的 vanilla 规范骨骼名（归一化后）到语义部位的映射，
-     * 用于把预设动画重映射到目标模型的实际骨骼名。
-     */
-    private static final Map<String, String> PRESET_BONE_SEMANTICS = Map.ofEntries(
-            Map.entry("head", "HEAD"),
-            Map.entry("allhead", "HEAD"),
-            Map.entry("body", "BODY"),
-            Map.entry("waist", "BODY"),
-            Map.entry("torso", "BODY"),
-            Map.entry("upperbody", "BODY"),
-            Map.entry("chest", "BODY"),
-            Map.entry("leftarm", "LEFT_UPPER_ARM"),
-            Map.entry("rightarm", "RIGHT_UPPER_ARM"),
-            Map.entry("armleft", "LEFT_UPPER_ARM"),
-            Map.entry("armright", "RIGHT_UPPER_ARM"),
-            Map.entry("leftforearm", "LEFT_FOREARM"),
-            Map.entry("rightforearm", "RIGHT_FOREARM"),
-            Map.entry("lefthand", "LEFT_HAND"),
-            Map.entry("righthand", "RIGHT_HAND"),
-            Map.entry("leftleg", "LEFT_UPPER_LEG"),
-            Map.entry("rightleg", "RIGHT_UPPER_LEG"),
-            Map.entry("legleft", "LEFT_UPPER_LEG"),
-            Map.entry("legright", "RIGHT_UPPER_LEG"),
-            Map.entry("leftlowerleg", "LEFT_LOWER_LEG"),
-            Map.entry("rightlowerleg", "RIGHT_LOWER_LEG"),
-            Map.entry("leftfoot", "LEFT_FOOT"),
-            Map.entry("rightfoot", "RIGHT_FOOT"),
-            Map.entry("leftitem", "LEFT_HAND_LOCATOR"),
-            Map.entry("rightitem", "RIGHT_HAND_LOCATOR"),
-            Map.entry("lefthandlocator", "LEFT_HAND_LOCATOR"),
-            Map.entry("righthandlocator", "RIGHT_HAND_LOCATOR")
-    );
-
-    private static final Map<String, String> FIRST_PERSON_WEAPON_ARM_BONE_TARGETS = Map.ofEntries(
-            Map.entry("LeftArm", "LeftArm"),
-            Map.entry("LeftForeArm", "LeftForeArm"),
-            Map.entry("LeftHand", "LeftHand"),
-            Map.entry("LeftHandLocator", "LeftHandLocator"),
-            Map.entry("LeftItem", "LeftHandLocator"),
-            Map.entry("RightArm", "RightArm"),
-            Map.entry("RightForeArm", "RightForeArm"),
-            Map.entry("RightHand", "RightHand"),
-            Map.entry("RightHandLocator", "RightHandLocator"),
-            Map.entry("RightItem", "RightHandLocator"),
-            Map.entry("leftArm", "LeftArm"),
-            Map.entry("leftarm", "LeftArm"),
-            Map.entry("leftForeArm", "LeftForeArm"),
-            Map.entry("leftforearm", "LeftForeArm"),
-            Map.entry("leftHand", "LeftHand"),
-            Map.entry("lefthand", "LeftHand"),
-            Map.entry("leftHandLocator", "LeftHandLocator"),
-            Map.entry("lefthandlocator", "LeftHandLocator"),
-            Map.entry("leftItem", "LeftHandLocator"),
-            Map.entry("leftitem", "LeftHandLocator"),
-            Map.entry("rightArm", "RightArm"),
-            Map.entry("rightarm", "RightArm"),
-            Map.entry("rightForeArm", "RightForeArm"),
-            Map.entry("rightforearm", "RightForeArm"),
-            Map.entry("rightHand", "RightHand"),
-            Map.entry("righthand", "RightHand"),
-            Map.entry("rightHandLocator", "RightHandLocator"),
-            Map.entry("righthandlocator", "RightHandLocator"),
-            Map.entry("rightItem", "RightHandLocator"),
-            Map.entry("rightitem", "RightHandLocator")
-    );
-    private static final Map<String, String> FIRST_PERSON_WEAPON_ARM_NORMALIZED_TARGETS = Map.ofEntries(
-            Map.entry("leftarm", "LeftArm"),
-            Map.entry("leftupperarm", "LeftArm"),
-            Map.entry("leftuparm", "LeftArm"),
-            Map.entry("leftshoulder", "LeftArm"),
-            Map.entry("leftbicep", "LeftArm"),
-            Map.entry("leftforearm", "LeftForeArm"),
-            Map.entry("leftlowerarm", "LeftForeArm"),
-            Map.entry("leftelbow", "LeftForeArm"),
-            Map.entry("lefthand", "LeftHand"),
-            Map.entry("leftwrist", "LeftHand"),
-            Map.entry("leftpalm", "LeftHand"),
-            Map.entry("lefthandlocator", "LeftHandLocator"),
-            Map.entry("leftitem", "LeftHandLocator"),
-            Map.entry("rightarm", "RightArm"),
-            Map.entry("rightupperarm", "RightArm"),
-            Map.entry("rightuparm", "RightArm"),
-            Map.entry("rightshoulder", "RightArm"),
-            Map.entry("rightbicep", "RightArm"),
-            Map.entry("rightforearm", "RightForeArm"),
-            Map.entry("rightlowerarm", "RightForeArm"),
-            Map.entry("rightelbow", "RightForeArm"),
-            Map.entry("righthand", "RightHand"),
-            Map.entry("rightwrist", "RightHand"),
-            Map.entry("rightpalm", "RightHand"),
-            Map.entry("righthandlocator", "RightHandLocator"),
-            Map.entry("rightitem", "RightHandLocator")
-    );
 
     private static final String MACE_MAINHAND_HOLD_ID = "hold_mainhand$minecraft:mace";
     private static final String MACE_OFFHAND_HOLD_ID = "hold_offhand$minecraft:mace";
@@ -211,7 +130,8 @@ public class ModelAssemblyFactory {
             applyBuiltinDefaultActionPreset(object2ReferenceOpenHashMap, armAnimations);
         }
         if (useBbmodelActionPreset) {
-            applyBbmodelActionPreset(object2ReferenceOpenHashMap, armAnimations, semanticSkeleton);
+            applyBbmodelActionPreset(object2ReferenceOpenHashMap, armAnimations, semanticSkeleton,
+                    sourceFormat, hierarchyData.getModelId());
         }
         if (!externalPlayerModel || useBuiltinDefaultActionPreset || useBbmodelActionPreset) {
             addWeaponAnimationAliases(object2ReferenceOpenHashMap);
@@ -248,6 +168,11 @@ public class ModelAssemblyFactory {
         }
         String defaultTextureName = (StringUtils.isEmpty(clientModelInfo.getInfo().getModelProperties().getDefaultTexture()) || !hierarchyData.getTextureMap().containsKey(clientModelInfo.getInfo().getModelProperties().getDefaultTexture())) ? hierarchyData.getTextureMap().getKeyAt(0) : clientModelInfo.getInfo().getModelProperties().getDefaultTexture();
         ModelActionProfile actionProfile = resolveActionProfile(sourceFormat);
+        ModelBindingCompiler.CompiledModelActions compiledActions = ModelBindingCompiler.compile(
+                hierarchyData.getModelId(),
+                sourceFormat,
+                object2ReferenceOpenHashMap.keySet(),
+                armAnimations.keySet());
         return new PlayerModelBundle(
                 mainModel,
                 armModel,
@@ -267,7 +192,10 @@ public class ModelAssemblyFactory {
                         ? HandLocatorProfile.VANILLA_EQUIPMENT
                         : HandLocatorProfile.ysmAuthored(hierarchyData.getSpecialHandLocatorProfile()),
                 // 模型 id 决定解码上限（peer: 前缀 → AnimationDecodeLimits.peer()）。
-                hierarchyData.getModelId());
+                hierarchyData.getModelId(),
+                compiledActions.catalog(),
+                compiledActions.bindingTable(),
+                compiledActions.thirdPersonReport());
     }
 
     private static ModelSourceFormat resolveSourceFormat(boolean bbModelImport, boolean primary) {
@@ -297,19 +225,107 @@ public class ModelAssemblyFactory {
     }
 
     /**
-     * 把 bbmodel 专属动作预设注入模型动画表。预设动画以 vanilla 规范骨骼名作者化，
-     * 注入前按 {@link SemanticSkeleton} 重映射到当前模型的实际骨骼名；
-     * 使用 {@code computeIfAbsent} 保证不覆盖模型自带的同名动画。
+     * 2.4.0 按 {@link ActionId} 经内核 {@link ActionResolver} 解析并注入 bbmodel 专属动作预设。
+     *
+     * <p>模型自有片段优先（{@code computeIfAbsent} 不覆盖）；注入前按 {@link SemanticSkeleton}
+     * 将 vanilla 规范骨骼名重映射到当前模型的实际骨骼并做侧向镜像修正。</p>
      */
     private static void applyBbmodelActionPreset(Object2ReferenceLinkedOpenHashMap<String, ClipSpec> mainAnimations,
                                                  Object2ReferenceLinkedOpenHashMap<String, ClipSpec> armAnimations,
-                                                 SemanticSkeleton semanticSkeleton) {
-        for (Object2ReferenceMap.Entry<String, ClipSpec> entry : BuiltinBbmodelActionPreset.mainAnimations().object2ReferenceEntrySet()) {
-            mainAnimations.computeIfAbsent(entry.getKey(), key -> remapPresetAnimationBones(entry.getValue(), semanticSkeleton));
+                                                 SemanticSkeleton semanticSkeleton,
+                                                 ModelSourceFormat sourceFormat,
+                                                 @Nullable String modelId) {
+        ModelBindingCompiler.CompiledModelActions initial = ModelBindingCompiler.compile(
+                modelId,
+                sourceFormat,
+                mainAnimations.keySet(),
+                armAnimations.keySet(),
+                Map.of(),
+                Map.of(),
+                BuiltinBbmodelActionPreset.engineActionLibrary());
+        ActionCatalog catalog = initial.catalog();
+        ActionResolver resolver = initial.resolver();
+        ActionFormatKind format = initial.format();
+        ActionBindingTable bindings = initial.bindingTable();
+        Map<ActionId, ClipSpec> mainById = BuiltinBbmodelActionPreset.mainActionsById();
+        Map<ActionId, ClipSpec> armById = BuiltinBbmodelActionPreset.armActionsById();
+        Object2ReferenceMap<String, ClipSpec> rawMainPreset = BuiltinBbmodelActionPreset.mainAnimations();
+        Object2ReferenceMap<String, ClipSpec> rawArmPreset = BuiltinBbmodelActionPreset.armAnimations();
+
+        for (ActionDescriptor descriptor : catalog.descriptors()) {
+            ActionId id = descriptor.id();
+            if (!descriptor.supports(format)) {
+                continue;
+            }
+            ResolvedClipName tpResolved = resolver.resolveThirdPerson(id, format, bindings);
+            if (tpResolved.source() == ActionResolutionSource.ENGINE_LIBRARY && tpResolved.clipName() != null) {
+                ClipSpec presetClip = mainById.get(id);
+                if (presetClip == null) {
+                    presetClip = rawMainPreset.get(tpResolved.clipName());
+                }
+                if (presetClip != null) {
+                    ClipSpec finalClip = presetClip;
+                    mainAnimations.computeIfAbsent(tpResolved.clipName(),
+                            key -> remapPresetAnimationBones(finalClip, semanticSkeleton));
+                    injectOffhandCounterpart(mainAnimations, rawMainPreset, tpResolved.clipName(), semanticSkeleton);
+                }
+            }
+            ResolvedClipName fpResolved = resolver.resolveFirstPerson(id, format, bindings);
+            if (fpResolved.source() == ActionResolutionSource.ENGINE_LIBRARY && fpResolved.clipName() != null) {
+                ClipSpec presetClip = armById.get(id);
+                if (presetClip == null) {
+                    presetClip = rawArmPreset.get(fpResolved.clipName());
+                }
+                if (presetClip != null) {
+                    ClipSpec finalClip = presetClip;
+                    armAnimations.computeIfAbsent(fpResolved.clipName(),
+                            key -> remapPresetAnimationBones(finalClip, semanticSkeleton));
+                    injectOffhandCounterpart(armAnimations, rawArmPreset, fpResolved.clipName(), semanticSkeleton);
+                }
+            }
         }
-        for (Object2ReferenceMap.Entry<String, ClipSpec> entry : BuiltinBbmodelActionPreset.armAnimations().object2ReferenceEntrySet()) {
-            armAnimations.computeIfAbsent(entry.getKey(), key -> remapPresetAnimationBones(entry.getValue(), semanticSkeleton));
+        // 补齐副手/并行槽伴生片段（hold_offhand:* / use_offhand:* / swing_offhand / parallel0..7），
+        // 保持 LEGACY 逃生阀与双持路径等价。
+        for (Object2ReferenceMap.Entry<String, ClipSpec> entry : rawMainPreset.object2ReferenceEntrySet()) {
+            if (isAuxiliaryPresetClip(entry.getKey())) {
+                mainAnimations.computeIfAbsent(entry.getKey(),
+                        key -> remapPresetAnimationBones(entry.getValue(), semanticSkeleton));
+            }
         }
+        for (Object2ReferenceMap.Entry<String, ClipSpec> entry : rawArmPreset.object2ReferenceEntrySet()) {
+            if (isAuxiliaryPresetClip(entry.getKey())) {
+                armAnimations.computeIfAbsent(entry.getKey(),
+                        key -> remapPresetAnimationBones(entry.getValue(), semanticSkeleton));
+            }
+        }
+    }
+
+    private static void injectOffhandCounterpart(
+            Object2ReferenceLinkedOpenHashMap<String, ClipSpec> target,
+            Object2ReferenceMap<String, ClipSpec> presetSource,
+            String mainClipName,
+            SemanticSkeleton semanticSkeleton) {
+        String offhandName = null;
+        if (mainClipName.startsWith("hold_mainhand")) {
+            offhandName = "hold_offhand" + mainClipName.substring("hold_mainhand".length());
+        } else if (mainClipName.startsWith("use_mainhand")) {
+            offhandName = "use_offhand" + mainClipName.substring("use_mainhand".length());
+        } else if ("swing_hand".equals(mainClipName)) {
+            offhandName = "swing_offhand";
+        }
+        if (offhandName != null) {
+            ClipSpec offhandClip = presetSource.get(offhandName);
+            if (offhandClip != null) {
+                target.computeIfAbsent(offhandName, key -> remapPresetAnimationBones(offhandClip, semanticSkeleton));
+            }
+        }
+    }
+
+    private static boolean isAuxiliaryPresetClip(String clipName) {
+        return clipName.startsWith("hold_offhand")
+                || clipName.startsWith("use_offhand")
+                || "swing_offhand".equals(clipName)
+                || clipName.startsWith("parallel");
     }
 
     private static ClipSpec remapPresetAnimationBones(ClipSpec source, SemanticSkeleton semanticSkeleton) {
@@ -317,14 +333,14 @@ public class ModelAssemblyFactory {
             return source;
         }
         // 预设以 vanilla 人形参照系作者化（右肢 −X）；模型左右相反时符号必须一起镜像，
-        // 否则挥手朝反方向摆、腾空双腿由张开变内收。判据在 SemanticSkeleton 里（可单测）。
+        // 否则挥手朝反方向摆、腾空双腿由张开变内收。判据在 SemanticSkeleton / 内核 SkeletonBinding 里。
         return source.withMirroredBoneRemap(
                 boneName -> presetBoneTarget(boneName, semanticSkeleton),
                 semanticSkeleton::mirrorsPresetBone);
     }
 
     private static String presetBoneTarget(String presetBoneName, SemanticSkeleton semanticSkeleton) {
-        String semantic = PRESET_BONE_SEMANTICS.get(normalizeBoneName(presetBoneName));
+        BoneSemantic semantic = BoneAliasTable.semanticOf(presetBoneName);
         if (semantic != null) {
             String actual = semanticSkeleton.getTarget(semantic);
             if (actual != null) {
@@ -342,50 +358,24 @@ public class ModelAssemblyFactory {
     }
 
     private static SemanticSkeleton buildSemanticSkeleton(BuiltModel mainModel) {
-        LinkedHashMap<String, String> normalizedToActual = new LinkedHashMap<>();
-        LinkedHashMap<String, Float> sideByActual = new LinkedHashMap<>();
-        if (mainModel != null && mainModel.bones != null) {
-            for (ModelBone bone : mainModel.bones) {
-                String actual = bone.getName();
-                if (actual == null || actual.isEmpty()) {
-                    continue;
-                }
-                String normalized = normalizeBoneName(actual);
-                if (!normalized.isEmpty()) {
-                    normalizedToActual.putIfAbsent(normalized, actual);
-                    // 侧向 = 枢轴 X 的符号（模型空间，1/16 格）。0 表示正中骨骼，按"不镜像"处理。
-                    sideByActual.putIfAbsent(actual, Math.signum(bone.getPivotX()));
-                }
-            }
+        if (mainModel == null || mainModel.bones == null || mainModel.bones.isEmpty()) {
+            return SemanticSkeleton.EMPTY;
         }
-        LinkedHashMap<String, String> bones = new LinkedHashMap<>();
-        registerSemanticBone(normalizedToActual, bones, "HEAD", "head", "allhead", "vanillahead");
-        registerSemanticBone(normalizedToActual, bones, "BODY", "body", "torso", "chest", "upperbody", "vanillabody", "waist");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_UPPER_ARM", "leftarm", "leftupperarm", "leftshoulder", "vanillaleftarm", "armleft");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_UPPER_ARM", "rightarm", "rightupperarm", "rightshoulder", "vanillarightarm", "armright");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_FOREARM", "leftforearm", "leftlowerarm", "leftelbow");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_FOREARM", "rightforearm", "rightlowerarm", "rightelbow");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_HAND", "lefthand", "leftwrist", "leftpalm");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_HAND", "righthand", "rightwrist", "rightpalm");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_UPPER_LEG", "leftleg", "leftupperleg", "leftthigh", "vanillaleftleg", "legleft");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_UPPER_LEG", "rightleg", "rightupperleg", "rightthigh", "vanillarightleg", "legright");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_LOWER_LEG", "leftlowerleg", "leftshin", "leftcalf");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_LOWER_LEG", "rightlowerleg", "rightshin", "rightcalf");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_FOOT", "leftfoot", "leftboot");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_FOOT", "rightfoot", "rightboot");
-        registerSemanticBone(normalizedToActual, bones, "LEFT_HAND_LOCATOR", "lefthandlocator", "leftitem");
-        registerSemanticBone(normalizedToActual, bones, "RIGHT_HAND_LOCATOR", "righthandlocator", "rightitem");
-        return bones.isEmpty() ? SemanticSkeleton.EMPTY : new SemanticSkeleton(bones, sideByActual);
-    }
-
-    private static void registerSemanticBone(Map<String, String> normalizedToActual, Map<String, String> out, String semanticName, String... candidates) {
-        for (String candidate : candidates) {
-            String actual = normalizedToActual.get(candidate);
-            if (actual != null) {
-                out.putIfAbsent(semanticName, actual);
-                return;
+        List<BoneNode> nodes = new ArrayList<>(mainModel.bones.size());
+        for (ModelBone bone : mainModel.bones) {
+            String actual = bone.getName();
+            if (actual == null || actual.isBlank()) {
+                continue;
             }
+            float pivotX = Float.isFinite(bone.getPivotX()) ? bone.getPivotX() : 0.0f;
+            nodes.add(new BoneNode(actual, bone.parentName, pivotX));
         }
+        if (nodes.isEmpty()) {
+            return SemanticSkeleton.EMPTY;
+        }
+        // 2.4.0 阶段 BoneWeightProbe 传 null（1.4.0 蒙皮阶段再接真值）。
+        SkeletonBinding binding = SkeletonBinding.resolve(nodes, null);
+        return SemanticSkeleton.fromBinding(binding);
     }
 
     /**
@@ -546,24 +536,6 @@ public class ModelAssemblyFactory {
     }
 
     private static String firstPersonArmTarget(String boneName) {
-        String direct = FIRST_PERSON_WEAPON_ARM_BONE_TARGETS.get(boneName);
-        if (direct != null) {
-            return direct;
-        }
-        return FIRST_PERSON_WEAPON_ARM_NORMALIZED_TARGETS.get(normalizeBoneName(boneName));
-    }
-
-    private static String normalizeBoneName(String name) {
-        if (name == null || name.isEmpty()) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder(name.length());
-        for (int i = 0; i < name.length(); i++) {
-            char c = Character.toLowerCase(name.charAt(i));
-            if (Character.isLetterOrDigit(c)) {
-                out.append(c);
-            }
-        }
-        return out.toString();
+        return BoneAliasTable.firstPersonArmTarget(boneName);
     }
 }

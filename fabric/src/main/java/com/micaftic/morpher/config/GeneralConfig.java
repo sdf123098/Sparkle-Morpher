@@ -1,5 +1,6 @@
 package com.micaftic.morpher.config;
 
+import com.micaftic.morpher.client.action.ActionEngineMode;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import com.micaftic.morpher.core.render.SmRenderBackendMode;
 
@@ -107,6 +108,8 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ModConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
+
+    public static ModConfigSpec.EnumValue<ActionEngineMode> ACTION_ENGINE_MODE;
 
     public static ModConfigSpec.EnumValue<RouletteContentMode> ROULETTE_CONTENT_MODE;
 
@@ -249,6 +252,8 @@ public class GeneralConfig {
         WARN_REPEATED_ANIMATION_EVALUATION = builder.define("WarnRepeatedAnimationEvaluation", true);
         builder.comment("Reduce animation update rates for distant entities. Disabled by default for smoother animation.");
         ANIMATION_DISTANCE_LOD = builder.define("AnimationDistanceLod", false);
+        builder.comment("Action engine selection mode: NEW (2.4.0 semantic ActionStateMachine, default), SHADOW (dual-run diff recording), or LEGACY (escape hatch to legacy predicate stack).");
+        ACTION_ENGINE_MODE = builder.defineEnum("ActionEngineMode", ActionEngineMode.NEW);
         builder.comment("Use the incubating Java Vector API for part of the Java fallback renderer. Experimental and default off; if the module is unavailable, Sparkle Morpher automatically falls back to scalar Java math.");
         EXPERIMENTAL_JAVA_VECTOR_RENDERER = builder.define("ExperimentalJavaVectorRenderer", false);
         builder.comment("Print [SM-NATIVE-COMPAT] diagnostics when a model uses Native SIMD compatibility culling safeguards. Intended for model troubleshooting only.");

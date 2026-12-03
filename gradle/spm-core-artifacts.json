@@ -1,12 +1,12 @@
 {
-  "sourceRevision": "552db1d1b7a9389707640f2e77d33ed1120e4e3a",
-  "version": "1.3.7",
-  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/ce69a0ea7170bef3f440eb23481e5aa10988a533/",
-  "artifactCommit": "ce69a0ea7170bef3f440eb23481e5aa10988a533",
-  "manifestSha256": "8e30db628502a724ca2e19b7715f5d2792ff58c4350f9f287e588562c123c8ae",
+  "sourceRevision": "b3aebfd083af2ae3d5321ad881e367cc1dc226ac",
+  "version": "1.3.8",
+  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/4014631e029a47d905dfffa489477832351d2789/",
+  "artifactCommit": "4014631e029a47d905dfffa489477832351d2789",
+  "manifestSha256": "bbb26879bd37370c7e18794368a5c4a7b20a8a13723eea8d3b8a37da751b1cda",
   "sha256": {
     "acceleration-api": "30463582cfcf933741b679ebc0f174ec5d7d278debfd882aac843b438ef856cd",
-    "api": "911daca0c6cb67464700d5d60c7259ef5f0ce70c2f62bbbd3f1f8e8250a8c4c4",
+    "api": "1d425872b28d3779d6c433eeb588efee476e59bd772d0185cb8f73a2636c1d4f",
     "codec": "20fd06df48e7cdc63397288e106fe42fa94e0bc74a70a02a929bbd997dab6d6c",
     "format-bbmodel": "6461d252b2caee8edb01530cdd198058c010f39e0987415664f2ab7481993268",
     "format-bedrock": "35c71d5d1d725b73ea0d80df06e066d536a1b853af79ab419eaf138d9faa285a",
@@ -19,7 +19,7 @@
     "parser": "5ee8339af7a0a298991a7277457117b1193569b8c5c1e6bf387ff14295fead9c",
     "render-cpu": "df5d9676d25fb331864432f3b0b0a1260a9907e3dd81c28694fd696cd8f239d1",
     "runtime": "b58981c4796c1ce1e97a5b74be30486d4bf22de17a62f22f09b0404d86235476",
-    "scene": "6c5c232f253bb37980518b9c4be6da278f6d34b840e78532da1cd51ebb471732",
+    "scene": "8232a8c1d1b74eb644645d458a83d066523bf55fafee3012de3f35a7107d47c1",
     "script-lua": "0e5ed9ebf1ab345793602dd1d844d196b6e4a9d85f513d5ee175114f66c43f1b"
   }
 }

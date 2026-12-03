@@ -1438,44 +1438,8 @@ public final class HostAnimationAssets {
         copy.bezierLeftTime = src.bezierLeftTime;
         copy.bezierRightTime = src.bezierRightTime;
         copy.bezierLinked = src.bezierLinked;
-        copy.postData = mirrorTriplet(src.postData, flipYZ);
-        copy.preData = mirrorTriplet(src.preData, flipYZ);
+        copy.postData = dev.spm.core.scene.ClipOps.mirrorTriplet(src.postData, flipYZ);
+        copy.preData = dev.spm.core.scene.ClipOps.mirrorTriplet(src.preData, flipYZ);
         return copy;
-    }
-
-    /**
-     * {@code flipYZ=true}（rotation）：{@code (x,y,z) → (x,-y,-z)}；
-     * {@code flipYZ=false}（position）：{@code (x,y,z) → (-x,y,z)}。
-     * 任一分量不是数值（Molang）时整组保持原样。
-     */
-    private static Object[] mirrorTriplet(Object[] data, boolean flipYZ) {
-        if (data == null || data.length < 3) {
-            return data;
-        }
-        if (!(data[0] instanceof Number) || !(data[1] instanceof Number) || !(data[2] instanceof Number)) {
-            return data;
-        }
-        Object[] out = data.clone();
-        if (flipYZ) {
-            out[1] = negateNumber((Number) data[1]);
-            out[2] = negateNumber((Number) data[2]);
-        } else {
-            out[0] = negateNumber((Number) data[0]);
-        }
-        return out;
-    }
-
-    /** 取负并保持原数值类型，避免下游按 {@code Double} 强转时炸。 */
-    private static Number negateNumber(Number value) {
-        if (value instanceof Double) {
-            return -(Double) value;
-        }
-        if (value instanceof Long) {
-            return -(Long) value;
-        }
-        if (value instanceof Integer) {
-            return -(Integer) value;
-        }
-        return -(Float) value.floatValue();
     }
 }

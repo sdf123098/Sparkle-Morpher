@@ -18,6 +18,10 @@ public final class TacCompat {
     private TacCompat() {
     }
 
+    public static boolean ownsFirstPersonViewmodel(LivingEntity entity) {
+        return false;
+    }
+
     public static boolean isLoaded() {
         return false;
     }
