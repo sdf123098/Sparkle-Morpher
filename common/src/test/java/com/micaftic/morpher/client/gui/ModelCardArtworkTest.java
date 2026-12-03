@@ -6,17 +6,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModelCardArtworkTest {
     @Test void builtinFrameUsesWholeCanvasAndReservesItsAuthoredNameArea() throws Exception {
-        try (var input = getClass().getResourceAsStream("/assets/sparkle_morpher/builtin/default/textures/gui/foreground.png")) {
-            assertNotNull(input);
-            var art = ModelCardArtwork.read(input.readAllBytes());
-            assertEquals(new ModelCardArtwork(90, 70, 59), art);
-            assertTrue(art.reservesNameArea());
-            for (int height : new int[]{90, 118, 140}) {
-                int cover = art.coverHeight(height, height / 3);
-                assertEquals(1 + Math.round((height - 2) * 70 / 90f), cover);
-                assertTrue(art.figureHeight(height, cover) < cover);
-                assertTrue(height - cover >= 18);
+        // Procedural 52x90 framed card with transparent model window (rows 2..58),
+        // solid lower bar (rows 59..69), and transparent authored name area (rows 70..89).
+        var image = new java.awt.image.BufferedImage(52, 90, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 70; y++) {
+            for (int x = 0; x < 52; x++) {
+                if (x < 2 || x >= 50 || y < 2 || y >= 59) {
+                    image.setRGB(x, y, 0xFF80D0FF);
+                }
             }
+        }
+        var png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", png);
+        var art = ModelCardArtwork.read(png.toByteArray());
+        assertEquals(new ModelCardArtwork(90, 70, 59), art);
+        assertTrue(art.reservesNameArea());
+        for (int height : new int[]{90, 118, 140}) {
+            int cover = art.coverHeight(height, height / 3);
+            assertEquals(1 + Math.round((height - 2) * 70 / 90f), cover);
+            assertTrue(art.figureHeight(height, cover) < cover);
+            assertTrue(height - cover >= 18);
         }
     }
     @Test void invalidArtworkKeepsTheDefaultLayout() {

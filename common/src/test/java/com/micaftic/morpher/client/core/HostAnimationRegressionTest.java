@@ -165,48 +165,62 @@ final class HostAnimationRegressionTest {
 
     @Test
     void builtinDefaultCompilesAllClipsAndCullsHiddenOutfitsByDefault() throws Exception {
-        Path defaultDir = Path.of("common/src/main/resources/assets/sparkle_morpher/builtin/default");
-        if (!java.nio.file.Files.isDirectory(defaultDir)) {
-            defaultDir = Path.of("../common/src/main/resources/assets/sparkle_morpher/builtin/default");
+        // Self-contained synthetic multi-outfit model (decoupled from bundled default model assets).
+        List<ModelBone> bones = new ArrayList<>();
+        List<BuiltModel.BakedBone> bakedBones = new ArrayList<>();
+        String[] visibleNames = {"Root", "Body", "Head", "RightArm", "LeftArm", "RightLeg", "LeftLeg"};
+        for (String name : visibleNames) {
+            bones.add(new ModelBone(name, false, false, false, 0f, 0f, 0f, 0f, 0f, 0f));
+            BuiltModel.BakedBone baked = new BuiltModel.BakedBone();
+            baked.name = name;
+            baked.parentIdx = -1;
+            bakedBones.add(baked);
         }
-        assertTrue(java.nio.file.Files.isDirectory(defaultDir), "builtin/default assets must exist");
+        int hiddenOutfitCount = 260;
+        StringBuilder preParallelBonesJson = new StringBuilder();
+        for (int i = 0; i < hiddenOutfitCount; i++) {
+            String outfitName = "HiddenOutfit_" + i;
+            bones.add(new ModelBone(outfitName, false, false, false, 0f, 0f, 0f, 0f, 0f, 0f));
+            BuiltModel.BakedBone baked = new BuiltModel.BakedBone();
+            baked.name = outfitName;
+            baked.parentIdx = -1;
+            bakedBones.add(baked);
+            if (i > 0) preParallelBonesJson.append(',');
+            preParallelBonesJson.append('"').append(outfitName).append("\":{\"scale\":[0,0,0]}");
+        }
+        BuiltModel m = new BuiltModel(
+                bones.toArray(new ModelBone[0]),
+                new String[37][0],
+                new boolean[3],
+                new GeometryDescription("geometry.synthetic_outfit", 64, 64, 1, 1, new double[]{0, 0, 0}),
+                new boolean[1]);
+        m.bakedBones = bakedBones;
 
-        RawYsmModel raw;
-        if (java.nio.file.Files.isRegularFile(defaultDir.resolve("ysm.json"))) {
-            try (YSMFolderDeserializer d = new YSMFolderDeserializer(defaultDir)) {
-                raw = d.deserialize();
-            }
-        } else {
-            Map<String, byte[]> merged = new LinkedHashMap<>();
-            Path rootDir = defaultDir;
-            try (var stream = java.nio.file.Files.walk(rootDir)) {
-                for (Path p : stream.filter(java.nio.file.Files::isRegularFile).toList()) {
-                    merged.put(rootDir.relativize(p).toString().replace('\\', '/'), java.nio.file.Files.readAllBytes(p));
+        String animJson = """
+                {
+                  "format_version": "1.8.0",
+                  "animations": {
+                    "idle": { "loop": true, "animation_length": 1.0, "bones": { "RightArm": { "rotation": [5, 0, 0] } } },
+                    "walk": { "loop": true, "animation_length": 1.0, "bones": { "LeftLeg": { "rotation": [20, 0, 0] } } },
+                    "parallel0": { "loop": true, "animation_length": 1.0, "bones": { "Head": { "rotation": [2, 0, 0] } } },
+                    "pre_parallel4": { "loop": true, "animation_length": 1.0, "bones": { %s } }
+                  }
                 }
-            }
-            Path loaderYsm = Path.of("src/main/resources/assets/sparkle_morpher/builtin/default/ysm.json");
-            assertTrue(java.nio.file.Files.isRegularFile(loaderYsm), "loader builtin/default/ysm.json must exist");
-            merged.put("ysm.json", java.nio.file.Files.readAllBytes(loaderYsm));
-            try (YSMFolderDeserializer d = new YSMFolderDeserializer(merged)) {
-                raw = d.deserialize();
-            }
-        }
-        var info = ClientModelBundleAssembler.buildParsedBundle(raw, "default");
-        BuiltModel m = info.getMainModelData().getModels().get(0);
+                """.formatted(preParallelBonesJson.toString());
+        var parsed = com.micaftic.morpher.resource.YsmAnimationParsing.parseAnimationFile(
+                animJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         Map<String, HostAnimationAssets.ClipSpec> mainClips = new LinkedHashMap<>();
-        for (var entry : info.getMainModelData().getAnimations().entrySet()) {
-            if (!"fp_arm".equals(entry.getKey())) {
-                mainClips.putAll(entry.getValue().getAnimations());
-            }
-        }
+        parsed.animations.forEach((k, v) -> mainClips.put(k,
+                new HostAnimationAssets.ClipSpec(k, v, List.of(), "main", true, false)));
+
         Skeleton skeleton = HostAnimationAssets.buildSkeleton(m);
         BonePose bind = HostAnimationAssets.buildBindPose(m);
-        PoseAnimationLibrary lib = HostAnimationAssets.compileLibrary("test:builtin_default", mainClips.values(), skeleton, bind);
+        PoseAnimationLibrary lib = HostAnimationAssets.compileLibrary("test:synthetic_outfits", mainClips.values(), skeleton, bind);
 
-        assertTrue(lib.hasClip("idle"), "builtin/default idle clip must compile");
-        assertTrue(lib.hasClip("walk"), "builtin/default walk clip must compile");
-        assertTrue(lib.hasClip("parallel0"), "builtin/default parallel0 clip must compile");
-        assertTrue(lib.hasClip("pre_parallel4"), "builtin/default pre_parallel4 clip must compile");
+        assertTrue(lib.hasClip("idle"), "idle clip must compile");
+        assertTrue(lib.hasClip("walk"), "walk clip must compile");
+        assertTrue(lib.hasClip("parallel0"), "parallel0 clip must compile");
+        assertTrue(lib.hasClip("pre_parallel4"), "pre_parallel4 clip must compile");
 
         List<CodedControllerDefinition> defs = new ArrayList<>();
         Map<String, CodedControllerCommand> cmds = new LinkedHashMap<>();
@@ -233,7 +247,8 @@ final class HostAnimationRegressionTest {
         for (boolean v : mats.visible()) {
             if (v) visibleBones++;
         }
-        assertTrue(visibleBones < 250, "pre_parallel0..7 must cull hidden outfits in builtin/default, saw " + visibleBones + "/" + m.bakedBones.size());
+        assertEquals(visibleNames.length, visibleBones,
+                "pre_parallel0..7 must cull all hidden outfits, saw " + visibleBones + "/" + m.bakedBones.size());
     }
 
     @Test

@@ -206,7 +206,8 @@ public class ModelAssemblyFactory {
     }
 
     private static boolean shouldUseBuiltinDefaultActionPreset(ModelSourceFormat sourceFormat, boolean externalPlayerModel) {
-        return externalPlayerModel && sourceFormat == ModelSourceFormat.YSM_NATIVE;
+        return externalPlayerModel
+                && (sourceFormat == ModelSourceFormat.YSM_NATIVE || sourceFormat == ModelSourceFormat.BUILTIN_SAMPLE);
     }
 
     private static void applyBuiltinDefaultActionPreset(Object2ReferenceLinkedOpenHashMap<String, ClipSpec> mainAnimations,

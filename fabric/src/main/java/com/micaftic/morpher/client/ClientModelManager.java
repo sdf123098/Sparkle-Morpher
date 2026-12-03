@@ -313,62 +313,12 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
         defaultModelLoadAttempted = true;
         YesSteveModel.LOGGER.info("[SM] Loading builtin default model...");
         try {
-            String resourcePath = "/assets/sparkle_morpher/builtin/default";
-            // 生产环境（jar / NeoForge 模块类加载器）下对"目录"做 getResource 经常解析不到
-            // （目录不是可枚举的 classpath 条目），因此改为探测目录内的真实文件 ysm.json，
-            // 再从它的 URL 推导出目录路径。
-            String probeFile = "/ysm.json";
-            URL probeUrl = YesSteveModel.class.getResource(resourcePath + probeFile);
-            if (probeUrl == null) {
-                YesSteveModel.LOGGER.warn("[SM] Builtin default model not found in classpath: " + resourcePath
-                        + " (client will rely on local models)");
+            ClientModelInfo parsedBundle = com.micaftic.morpher.client.model.BuiltinDefaultModelLoader.loadDefaultModel();
+            if (parsedBundle == null) {
                 return;
             }
-            URI uri = probeUrl.toURI();
-            if ("union".equals(uri.getScheme())) {
-                // NeoForge 模块类加载器（HMCL 外部启动，jar 放 mods/）返回 union: URL：
-                // union:/path/to/sparkle-morpher-*.jar%23<idx>!/assets/.../ysm.json
-                // 将其转换为标准 jar:file: URL，后续统一走 jar 分支处理。
-                String urlStr = probeUrl.toString();
-                String inner = urlStr.substring("union:".length());
-                int bang = inner.indexOf('!');
-                if (bang <= 0) {
-                    YesSteveModel.LOGGER.warn("[SM] Malformed union URL: " + probeUrl
-                            + " (client will rely on local models)");
-                    return;
-                }
-                String filePart = inner.substring(0, bang).replaceAll("%23\\d+$", "");
-                uri = URI.create("jar:file:" + filePart + inner.substring(bang));
-            }
-            Path defaultPath;
-            FileSystem jarFs = null;
-            if ("jar".equals(uri.getScheme())) {
-                // jar:file:/.../sparkle-morpher-*.jar!/assets/.../default/ysm.json -> 去掉文件名得到目录 URI
-                URI dirUri = URI.create(uri.toString().substring(0, uri.toString().length() - probeFile.length()));
-                try {
-                    jarFs = FileSystems.getFileSystem(dirUri);
-                } catch (FileSystemNotFoundException e) {
-                    jarFs = FileSystems.newFileSystem(dirUri, Collections.emptyMap());
-                }
-                defaultPath = jarFs.getPath(resourcePath);
-            } else if ("file".equals(uri.getScheme())) {
-                defaultPath = Paths.get(uri).getParent();
-            } else {
-                YesSteveModel.LOGGER.warn("[SM] Unsupported builtin default model resource URL scheme: " + probeUrl
-                        + " (client will rely on local models)");
-                return;
-            }
-
-            try (YSMFolderDeserializer deserializer = new YSMFolderDeserializer(defaultPath)) {
-                RawYsmModel rawModel = deserializer.deserialize();
-
-                ClientModelInfo parsedBundle = ClientModelBundleAssembler.buildParsedBundle(rawModel, "default");
-
-                onModelDataReceived(parsedBundle, "default", true, false);
-                YesSteveModel.LOGGER.info("[SM] Successfully pushed Default Model to render queue.");
-            } catch (Exception e) {
-                YesSteveModel.LOGGER.error("[SM] Failed to dispatch Default Model", e);
-            }
+            onModelDataReceived(parsedBundle, "default", true, false);
+            YesSteveModel.LOGGER.info("[SM] Successfully pushed Default Model to render queue.");
         } catch (Exception e) {
             YesSteveModel.LOGGER.error("[SM] Failed to load builtin default model", e);
         }

@@ -193,8 +193,6 @@
         "render_layers_first": false,
         "all_cutout": false,
         "disable_preview_rotation": false,
-        "gui_foreground": "textures/gui/foreground.png",
-        "gui_background": "textures/gui/background.png",
         "default_texture": "xiduo"
     },
     "files": {
