@@ -70,19 +70,18 @@ class SwingAndSpearRegressionTest {
 
     @Test
     void swordSwingRestartsCleanlyEvenWhenTriggeredOnZeroStepFrameAt120Hz() throws Exception {
-        Path defaultDir = Path.of("../common/src/main/resources/assets/sparkle_morpher/builtin/default");
-        RawYsmModel raw;
-        try (var d = new YSMFolderDeserializer(defaultDir)) {
-            raw = d.deserialize();
-        }
-        var info = ClientModelBundleAssembler.buildParsedBundle(raw, "default");
-        BuiltModel model = info.getMainModelData().getModels().get(0);
-        var clips = new LinkedHashMap<String, HostAnimationAssets.ClipSpec>();
-        for (var e : info.getMainModelData().getAnimations().entrySet()) {
-            if (!"fp_arm".equals(e.getKey())) {
-                clips.putAll(e.getValue().getAnimations());
-            }
-        }
+        // Uses standalone BuiltinDefaultActionPreset + synthetic model (decoupled from bundled default model).
+        BuiltModel model = new BuiltModel(
+                new com.micaftic.morpher.client.render.ModelBone[]{
+                        new com.micaftic.morpher.client.render.ModelBone("Body", false, false, false, 0f, 0f, 0f, 0f, 0f, 0f),
+                        new com.micaftic.morpher.client.render.ModelBone("RightArm", false, false, false, 0f, 0f, 0f, 0f, 0f, 0.3f),
+                        new com.micaftic.morpher.client.render.ModelBone("LeftArm", false, false, false, 0f, 0f, 0f, 0f, 0f, -0.3f)
+                },
+                new String[37][0],
+                new boolean[3],
+                new com.micaftic.morpher.resource.models.GeometryDescription("geometry.swing_fixture", 64, 64, 1, 1, new double[]{0, 0, 0}),
+                new boolean[1]);
+        var clips = new LinkedHashMap<>(com.micaftic.morpher.client.model.BuiltinDefaultActionPreset.mainAnimations());
         Skeleton sk = HostAnimationAssets.buildSkeleton(model);
         BonePose bind = HostAnimationAssets.buildBindPose(model);
         PoseAnimationLibrary lib = HostAnimationAssets.compileLibrary("test:swing-120hz", clips.values(), sk, bind);
