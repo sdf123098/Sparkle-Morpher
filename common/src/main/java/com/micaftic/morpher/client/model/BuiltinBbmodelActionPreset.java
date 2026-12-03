@@ -5,6 +5,14 @@ import com.micaftic.morpher.client.core.HostAnimationAssets.AnimationClipSet;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
 import com.micaftic.morpher.resource.bundle.AnimationMapper;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
+import dev.spm.core.api.action.ActionBindingTable;
+import dev.spm.core.api.action.ActionCatalog;
+import dev.spm.core.api.action.ActionDescriptor;
+import dev.spm.core.api.action.ActionId;
+import dev.spm.core.api.action.ActionPerspective;
+import dev.spm.core.api.action.EngineActionLibrary;
+import dev.spm.core.api.action.ModelClipInventory;
+import dev.spm.core.api.action.YsmBinder;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
@@ -23,8 +31,10 @@ import java.util.Map;
  * （{@code Head/Body/LeftArm/RightArm/LeftLeg/RightLeg} 等）作者化，
  * 不复用、不依赖 YSM 的骨骼层级与动作内容。</p>
  *
- * <p>缺失的资源文件会被安全跳过（记 warn 后继续），因此在动作内容尚未
- * 完整补齐前，本类也能正常加载已存在的部分。</p>
+ * <p>2.4.0 起额外提供 {@link #mainActionsById()} / {@link #armActionsById()} /
+ * {@link #engineActionLibrary()}，将 {@code extra0..extra3} 映射为语义表情目录项
+ * （{@code action.wave} / {@code action.sit_emote} / {@code action.cheer} / {@code action.point}），
+ * 原方法保留供 {@code LEGACY} 逃生阀与既有测试使用。</p>
  */
 public final class BuiltinBbmodelActionPreset {
 
@@ -33,6 +43,9 @@ public final class BuiltinBbmodelActionPreset {
     private static final Map<String, String> PLAYER_ANIMATION_FILES = createPlayerAnimationFiles();
 
     private static volatile Map<String, AnimationClipSet> playerAnimations;
+    private static volatile Map<ActionId, ClipSpec> cachedMainActionsById;
+    private static volatile Map<ActionId, ClipSpec> cachedArmActionsById;
+    private static volatile EngineActionLibrary cachedEngineLibrary;
 
     private BuiltinBbmodelActionPreset() {
     }
@@ -67,6 +80,128 @@ public final class BuiltinBbmodelActionPreset {
             return Object2ReferenceMaps.emptyMap();
         }
         return Object2ReferenceMaps.unmodifiable(new Object2ReferenceLinkedOpenHashMap<>(armFile.getAnimations()));
+    }
+
+    /** 2.4.0 语义动作映射：bbmodel 内置第三人称预设按 {@link ActionId} 索引。 */
+    public static Map<ActionId, ClipSpec> mainActionsById() {
+        Map<ActionId, ClipSpec> cached = cachedMainActionsById;
+        if (cached == null) {
+            synchronized (BuiltinBbmodelActionPreset.class) {
+                cached = cachedMainActionsById;
+                if (cached == null) {
+                    ensureActionIndexLoaded();
+                    cached = cachedMainActionsById;
+                }
+            }
+        }
+        return cached;
+    }
+
+    /** 2.4.0 语义动作映射：bbmodel 内置第一人称手臂预设按 {@link ActionId} 索引。 */
+    public static Map<ActionId, ClipSpec> armActionsById() {
+        Map<ActionId, ClipSpec> cached = cachedArmActionsById;
+        if (cached == null) {
+            synchronized (BuiltinBbmodelActionPreset.class) {
+                cached = cachedArmActionsById;
+                if (cached == null) {
+                    ensureActionIndexLoaded();
+                    cached = cachedArmActionsById;
+                }
+            }
+        }
+        return cached;
+    }
+
+    /** 2.4.0 内核 {@link EngineActionLibrary} 适配视图，供 {@code ActionResolver} 二级回落使用。 */
+    public static EngineActionLibrary engineActionLibrary() {
+        EngineActionLibrary cached = cachedEngineLibrary;
+        if (cached == null) {
+            synchronized (BuiltinBbmodelActionPreset.class) {
+                cached = cachedEngineLibrary;
+                if (cached == null) {
+                    ensureActionIndexLoaded();
+                    cached = cachedEngineLibrary;
+                }
+            }
+        }
+        return cached;
+    }
+
+    private static void ensureActionIndexLoaded() {
+        Object2ReferenceMap<String, ClipSpec> main = mainAnimations();
+        Object2ReferenceMap<String, ClipSpec> arm = armAnimations();
+        ActionCatalog catalog = ActionCatalog.defaultCatalog();
+
+        LinkedHashMap<ActionId, String> explicitTp = new LinkedHashMap<>();
+        putIfPresent(explicitTp, main, "action.wave", "extra0");
+        putIfPresent(explicitTp, main, "action.sit_emote", "extra1");
+        putIfPresent(explicitTp, main, "action.cheer", "extra2");
+        putIfPresent(explicitTp, main, "action.point", "extra3");
+        putIfPresent(explicitTp, main, "action.item_hold:fishing", "hold_mainhand:fishing_rod");
+        putIfPresent(explicitTp, main, "action.lance_hold", "hold_mainhand:lance");
+        putIfPresent(explicitTp, main, "action.lance_charge", "use_mainhand:lance");
+        putIfPresent(explicitTp, main, "action.lance_thrust", "swing:lance");
+        putIfPresent(explicitTp, main, "action.lance_jab", "swing:lance");
+        putIfPresent(explicitTp, main, "action.lance_lunge", "swing:lance");
+        putIfPresent(explicitTp, main, "action.lance_ride_hold", "hold_mainhand:lance");
+        putIfPresent(explicitTp, main, "action.lance_ride_charge", "use_mainhand:lance");
+        putIfPresent(explicitTp, main, "action.lance_fall_flying_charge", "use_mainhand:lance");
+
+        LinkedHashMap<ActionId, String> explicitFp = new LinkedHashMap<>();
+        putIfPresent(explicitFp, arm, "action.item_hold:fishing", "hold_mainhand:fishing_rod");
+        putIfPresent(explicitFp, arm, "action.lance_hold", "hold_mainhand:lance");
+        putIfPresent(explicitFp, arm, "action.lance_charge", "use_mainhand:lance");
+        putIfPresent(explicitFp, arm, "action.lance_thrust", "swing:lance");
+        putIfPresent(explicitFp, arm, "action.lance_jab", "swing:lance");
+        putIfPresent(explicitFp, arm, "action.lance_lunge", "swing:lance");
+        putIfPresent(explicitFp, arm, "action.lance_ride_hold", "hold_mainhand:lance");
+        putIfPresent(explicitFp, arm, "action.lance_ride_charge", "use_mainhand:lance");
+        putIfPresent(explicitFp, arm, "action.lance_fall_flying_charge", "use_mainhand:lance");
+        for (int i = 0; i < 8; i++) {
+            putIfPresent(explicitFp, arm, "action.parallel_slot:" + i, "parallel" + i);
+        }
+
+        ActionBindingTable bound = YsmBinder.INSTANCE.bind(
+                catalog,
+                ModelClipInventory.of(main.keySet(), arm.keySet()),
+                explicitTp,
+                explicitFp);
+
+        LinkedHashMap<ActionId, ClipSpec> mainById = new LinkedHashMap<>();
+        LinkedHashMap<ActionId, ClipSpec> armById = new LinkedHashMap<>();
+        EngineActionLibrary.Builder libBuilder = EngineActionLibrary.builder();
+
+        for (ActionDescriptor descriptor : catalog.descriptors()) {
+            ActionId id = descriptor.id();
+            bound.resolveClip(id, ActionPerspective.THIRD_PERSON).ifPresent(clipName -> {
+                ClipSpec spec = main.get(clipName);
+                if (spec != null) {
+                    mainById.put(id, spec);
+                    libBuilder.thirdPerson(id, clipName);
+                }
+            });
+            bound.resolveClip(id, ActionPerspective.FIRST_PERSON).ifPresent(clipName -> {
+                ClipSpec spec = arm.get(clipName);
+                if (spec != null) {
+                    armById.put(id, spec);
+                    libBuilder.firstPerson(id, clipName);
+                }
+            });
+        }
+
+        cachedMainActionsById = Collections.unmodifiableMap(mainById);
+        cachedArmActionsById = Collections.unmodifiableMap(armById);
+        cachedEngineLibrary = libBuilder.build();
+    }
+
+    private static void putIfPresent(
+            Map<ActionId, String> target,
+            Object2ReferenceMap<String, ClipSpec> clips,
+            String actionKey,
+            String clipName) {
+        if (clips.containsKey(clipName)) {
+            target.put(ActionId.of(actionKey), clipName);
+        }
     }
 
     private static Map<String, AnimationClipSet> loadPlayerAnimations() {

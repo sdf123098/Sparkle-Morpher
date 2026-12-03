@@ -1,7 +1,9 @@
 package com.micaftic.morpher.client.animation.controller;
 
-import com.micaftic.morpher.client.animation.AnimationManager;
+import com.micaftic.morpher.client.action.ActionMainChannelPredicate;
 import com.micaftic.morpher.client.animation.StopAnimationPredicate;
+import dev.spm.core.api.action.ActionCatalog;
+import dev.spm.core.api.action.ActionChannel;
 import com.micaftic.morpher.client.animation.condition.ConditionArmor;
 import com.micaftic.morpher.client.animation.predicate.ArmorPredicate;
 import com.micaftic.morpher.client.animation.predicate.InteractionHandAnimationPredicate;
@@ -54,7 +56,7 @@ public class PlayerAnimationController {
         });
         registerController("vehicle", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new LivingMovementAnimationPredicate()));
         registerSlotController("pre_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
-        registerController("main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 2.0f, new AnimationManager()));
+        registerController("main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 2.0f, new ActionMainChannelPredicate()));
         registerSlotController("post_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerSlotController("pre_hold", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerController("hold_offhand", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new OffHandHoldPredicate()));
@@ -76,6 +78,17 @@ public class PlayerAnimationController {
         registerController("gui_focus", true, (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new PlayerIdleAnimationPredicate()));
         registerParallelController("parallel", (animationEntryKey, entity, linkedAnimationName) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, linkedAnimationName != null ? new NamedAnimationPredicate<>(linkedAnimationName) : new StopAnimationPredicate<>(), true));
         registerArmorController("armor", (animationEntryKey, entity, equipmentSlot) -> new HostControllerSlot(entity, animationEntryKey, 0.0f, new ArmorPredicate(equipmentSlot)));
+    }
+
+    public static java.util.List<ActionChannel> deriveChannelOrder(ActionCatalog catalog) {
+        ActionCatalog effective = catalog != null ? catalog : ActionCatalog.defaultCatalog();
+        java.util.List<ActionChannel> ordered = new java.util.ArrayList<>();
+        for (ActionChannel channel : ActionChannel.values()) {
+            if (!effective.channel(channel).isEmpty() && channel != ActionChannel.FIRST_PERSON) {
+                ordered.add(channel);
+            }
+        }
+        return java.util.List.copyOf(ordered);
     }
 
     public static Consumer<CustomPlayerEntity> buildControllers(PlayerModelBundle modelBundle, ModelResourceBundle resourceBundle) {

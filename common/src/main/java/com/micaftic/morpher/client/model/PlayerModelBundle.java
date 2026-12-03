@@ -17,6 +17,12 @@ import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.client.render.ModelBone;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import com.micaftic.morpher.util.data.OrderedStringMap;
+import dev.spm.core.api.action.ActionAvailabilityReport;
+import dev.spm.core.api.action.ActionBindingTable;
+import dev.spm.core.api.action.ActionCatalog;
+import dev.spm.core.api.action.ActionFormatKind;
+import dev.spm.core.api.action.ActionPerspective;
+import dev.spm.core.api.action.ActionResolver;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -61,6 +67,12 @@ public class PlayerModelBundle {
 
     private final RidingAnimationPlan ridingAnimationPlan;
 
+    private final ActionCatalog actionCatalog;
+
+    private final ActionBindingTable actionBindingTable;
+
+    private final ActionAvailabilityReport actionAvailabilityReport;
+
     private final Consumer<CustomPlayerEntity> playerControllerInstaller;
 
     private final Consumer<SpmPlayerEntity> armControllerInstaller;
@@ -79,6 +91,27 @@ public class PlayerModelBundle {
                              ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
                              SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
                              @org.jetbrains.annotations.Nullable String modelId) {
+        this(mainModel, armModel, mainAnimations, armAnimations, conditionManager, modelProcessor,
+                animationEntries, textures, defaultTextureName, defaultTexture, modelResourceBundle,
+                sourceFormat, actionProfile, semanticSkeleton, handLocatorProfile, modelId,
+                null, null, null);
+    }
+
+    public PlayerModelBundle(BuiltModel mainModel,
+                             BuiltModel armModel,
+                             Object2ReferenceMap<String, ClipSpec> mainAnimations,
+                             Object2ReferenceMap<String, ClipSpec> armAnimations,
+                             ConditionManager conditionManager,
+                             ArmorConditions modelProcessor,
+                             Object2ReferenceMap<String, ControllerSpec> animationEntries,
+                             OrderedStringMap<String, ? extends AbstractTexture> textures,
+                             String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle,
+                             ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
+                             SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
+                             @org.jetbrains.annotations.Nullable String modelId,
+                             @org.jetbrains.annotations.Nullable ActionCatalog actionCatalog,
+                             @org.jetbrains.annotations.Nullable ActionBindingTable actionBindingTable,
+                             @org.jetbrains.annotations.Nullable ActionAvailabilityReport actionAvailabilityReport) {
         this.mainModel = mainModel;
         this.armModel = armModel;
         this.mainAnimations = mainAnimations;
@@ -112,6 +145,16 @@ public class PlayerModelBundle {
             return animation != null ? animation
                     : BedrockAnimationMapping.findByAction(mainAnimations, action);
         });
+        this.actionCatalog = actionCatalog != null ? actionCatalog : ActionCatalog.defaultCatalog();
+        this.actionBindingTable = actionBindingTable != null ? actionBindingTable : ActionBindingTable.empty();
+        if (actionAvailabilityReport != null) {
+            this.actionAvailabilityReport = actionAvailabilityReport;
+        } else {
+            String safeModelId = (modelId == null || modelId.isEmpty()) ? "unknown" : modelId;
+            this.actionAvailabilityReport = new ActionResolver(this.actionCatalog)
+                    .inspect(safeModelId, toActionFormatKind(sourceFormat), this.actionBindingTable,
+                            ActionPerspective.THIRD_PERSON);
+        }
         this.playerControllerInstaller = UnifiedPlayerActionController.buildControllers(this, modelResourceBundle);
         this.armControllerInstaller = FirstPersonArmAnimationController.buildControllers(this, modelResourceBundle);
         this.maidControllerInstaller = actionProfile == ModelActionProfile.VANILLA_HUMANOID ? null : TouhouLittleMaidClientCompat.buildControllers(this, modelResourceBundle);
@@ -196,6 +239,31 @@ public class PlayerModelBundle {
 
     public RidingAnimationPlan getRidingAnimationPlan() {
         return this.ridingAnimationPlan;
+    }
+
+    public ActionCatalog getActionCatalog() {
+        return this.actionCatalog;
+    }
+
+    public ActionBindingTable getActionBindingTable() {
+        return this.actionBindingTable;
+    }
+
+    public ActionAvailabilityReport getActionAvailabilityReport() {
+        return this.actionAvailabilityReport;
+    }
+
+    private static @org.jetbrains.annotations.Nullable ActionFormatKind toActionFormatKind(
+            @org.jetbrains.annotations.Nullable ModelSourceFormat sourceFormat) {
+        if (sourceFormat == null) {
+            return null;
+        }
+        return switch (sourceFormat) {
+            case YSM_NATIVE, BUILTIN_SAMPLE -> ActionFormatKind.YSM;
+            case BBMODEL -> ActionFormatKind.BBMODEL;
+            case FIGURA_BBMODEL -> ActionFormatKind.FIGURA;
+            case UNKNOWN -> null;
+        };
     }
 
     private static boolean detectsFallFlyingRootRotation(BuiltModel model, Object2ReferenceMap<String, ClipSpec> animations) {

@@ -1,6 +1,6 @@
 package com.micaftic.morpher.client.animation.controller;
 
-import com.micaftic.morpher.client.animation.predicate.ImportedWeaponAnimationPredicate;
+import com.micaftic.morpher.client.action.ActionImportedWeaponPredicate;
 import com.micaftic.morpher.client.core.HostControllerSlot;
 import com.micaftic.morpher.client.entity.CustomPlayerEntity;
 import com.micaftic.morpher.client.model.ModelResourceBundle;
@@ -43,7 +43,7 @@ public class VanillaHumanoidActionProvider implements PlayerActionProvider {
             authored.accept(entity);
             // 通用 2 tick 过渡与 YSM 原生 hold/use 槽一致，避免动作切换时抽帧。
             entity.addAnimationController(new HostControllerSlot<>(entity, IMPORTED_WEAPON_SLOT, 2.0f,
-                    new ImportedWeaponAnimationPredicate()));
+                    new ActionImportedWeaponPredicate()));
             entity.addAnimationController(new ImportedVanillaPoseController(
                     entity, UnifiedPlayerActionController.VANILLA_FALLBACK_CONTROLLER_KEY, true));
         };
