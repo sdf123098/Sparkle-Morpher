@@ -46,6 +46,17 @@ public final class TacCompatImpl {
         return LOADED;
     }
 
+    public static boolean ownsFirstPersonViewmodel(LivingEntity entity) {
+        if (!isLoaded() || entity == null) {
+            return false;
+        }
+        try {
+            return IGun.getIGunOrNull(entity.getMainHandItem()) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static void registerControllerFunctions(HostMolangSink binding) {
         if (!isLoaded()) {
             registerUnavailableFunctions(binding);

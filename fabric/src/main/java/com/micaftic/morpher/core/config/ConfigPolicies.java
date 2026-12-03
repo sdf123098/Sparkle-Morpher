@@ -1,8 +1,10 @@
 package com.micaftic.morpher.core.config;
 
+import com.micaftic.morpher.client.action.ActionEngineMode;
 import com.micaftic.morpher.config.GeneralConfig;
 import com.micaftic.morpher.core.render.NativeSimdPolicy;
 import net.minecraftforge.common.ForgeConfigSpec;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Stable policy boundary over the legacy Forge Config API values.
@@ -16,6 +18,7 @@ public final class ConfigPolicies {
     private static volatile GraphicsPolicy cachedGraphics;
     private static volatile AudioPolicy cachedAudio;
     private static volatile FeaturePolicy cachedFeatures;
+    private static volatile @Nullable ActionEngineMode actionEngineModeOverride;
 
     private ConfigPolicies() {
     }
@@ -87,6 +90,25 @@ public final class ConfigPolicies {
 
     public static boolean isAnimationFrameProfiler() {
         return bool(GeneralConfig.ANIMATION_FRAME_PROFILER, false);
+    }
+
+    /** 2.4.0 action engine switch; defaults to {@link ActionEngineMode#NEW}. */
+    public static ActionEngineMode actionEngineMode() {
+        ActionEngineMode override = actionEngineModeOverride;
+        if (override != null) {
+            return override;
+        }
+        ActionEngineMode configured = value(GeneralConfig.ACTION_ENGINE_MODE, ActionEngineMode.NEW);
+        return configured == null ? ActionEngineMode.NEW : configured;
+    }
+
+    /** Deterministic test-time override for {@link #actionEngineMode()}. Pass {@code null} to clear. */
+    public static void setActionEngineModeOverride(@Nullable ActionEngineMode mode) {
+        actionEngineModeOverride = mode;
+    }
+
+    public static void clearActionEngineModeOverride() {
+        actionEngineModeOverride = null;
     }
 
     public static FeaturePolicy features() {

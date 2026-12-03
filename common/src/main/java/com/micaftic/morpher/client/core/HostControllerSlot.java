@@ -28,6 +28,8 @@ public class HostControllerSlot<T extends HostAnimatable<?>> {
     private CodedLoopMode requestedLoopMode = CodedLoopMode.CLIP_DEFAULT;
     private double requestedTransitionTicks;
     private double requestedSpeed = 1.0;
+    private float weight = 1.0f;
+    private boolean lockedUntilFinished;
     private boolean pendingReset;
     private boolean pendingReload;
     private String currentAnimationName = "";
@@ -97,6 +99,32 @@ public class HostControllerSlot<T extends HostAnimatable<?>> {
         setAnimationTickOverride(speed);
     }
 
+    public float getWeight() {
+        return this.weight;
+    }
+
+    public void setWeight(float weight) {
+        if (Float.isFinite(weight)) {
+            this.weight = Math.max(0.0f, Math.min(1.0f, weight));
+        }
+    }
+
+    public boolean isLockedUntilFinished() {
+        return this.lockedUntilFinished;
+    }
+
+    public void setLockedUntilFinished(boolean lockedUntilFinished) {
+        this.lockedUntilFinished = lockedUntilFinished;
+    }
+
+    public boolean canInterrupt() {
+        return !this.lockedUntilFinished || this.finished || !this.currentlyPlaying;
+    }
+
+    public String getRequestedAnimation() {
+        return this.requestedAnimation;
+    }
+
     public void stopTransition() {
         this.pendingReload = true;
     }
@@ -111,6 +139,8 @@ public class HostControllerSlot<T extends HostAnimatable<?>> {
         this.requestedLoopMode = CodedLoopMode.CLIP_DEFAULT;
         this.requestedTransitionTicks = this.defaultTransitionTicks;
         this.requestedSpeed = 1.0;
+        this.weight = 1.0f;
+        this.lockedUntilFinished = false;
         this.pendingReset = true;
         this.pendingReload = false;
         this.currentAnimationName = "";
@@ -168,6 +198,8 @@ public class HostControllerSlot<T extends HostAnimatable<?>> {
             if (hasSoundOverride && !(PLAYER_SWING_CONTROLLER.equals(this.name)
                     && com.micaftic.morpher.client.input.InputStateKey.isLocalAnyHandSwinging())) {
                 decision = HostPlayState.Decision.BYPASS;
+            } else if (this.lockedUntilFinished && this.currentlyPlaying && !this.finished) {
+                decision = HostPlayState.Decision.CONTINUE;
             } else {
                 decision = this.predicate.predicate(event, this.animatable);
             }
@@ -206,10 +238,14 @@ public class HostControllerSlot<T extends HostAnimatable<?>> {
     }
 
     public void updateFeedback(String activeClipName, double localTimeSeconds, boolean contributing, boolean finished) {
+        boolean wasPlaying = this.currentlyPlaying;
         this.currentAnimationName = activeClipName == null ? "" : activeClipName;
         this.currentAnimTimeSeconds = localTimeSeconds;
         this.currentlyPlaying = contributing && !this.currentAnimationName.isEmpty();
         this.finished = finished;
+        if (wasPlaying && finished) {
+            this.lockedUntilFinished = false;
+        }
     }
 
     /** Optional procedural post-step hook for subclasses (e.g. {@code VehicleRotationController}). */

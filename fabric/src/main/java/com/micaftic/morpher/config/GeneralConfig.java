@@ -1,5 +1,6 @@
 package com.micaftic.morpher.config;
 
+import com.micaftic.morpher.client.action.ActionEngineMode;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 public class GeneralConfig {
@@ -39,6 +40,8 @@ public class GeneralConfig {
     public static ForgeConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ForgeConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
+
+    public static ForgeConfigSpec.EnumValue<ActionEngineMode> ACTION_ENGINE_MODE;
 
     public static ForgeConfigSpec.BooleanValue EXPERIMENTAL_JAVA_VECTOR_RENDERER;
 
@@ -215,6 +218,8 @@ public class GeneralConfig {
         WARN_REPEATED_ANIMATION_EVALUATION = builder.define("WarnRepeatedAnimationEvaluation", true);
         builder.comment("Reduce animation update rates for distant entities. Disabled by default for smoother animation.");
         ANIMATION_DISTANCE_LOD = builder.define("AnimationDistanceLod", false);
+        builder.comment("Action engine selection mode: NEW (2.4.0 semantic ActionStateMachine, default), SHADOW (dual-run diff recording), or LEGACY (escape hatch to legacy predicate stack).");
+        ACTION_ENGINE_MODE = builder.defineEnum("ActionEngineMode", ActionEngineMode.NEW);
         builder.comment("Use the incubating Java Vector API for part of the Java fallback renderer. Experimental, default off, and requires launching with --add-modules jdk.incubator.vector.");
         EXPERIMENTAL_JAVA_VECTOR_RENDERER = builder.define("ExperimentalJavaVectorRenderer", false);
         builder.comment("Verbose resource station network/probe logging. Default off.");

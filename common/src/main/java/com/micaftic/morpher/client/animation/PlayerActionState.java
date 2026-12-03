@@ -1,5 +1,6 @@
 package com.micaftic.morpher.client.animation;
 
+import dev.spm.core.api.action.ActionId;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -56,6 +57,23 @@ public enum PlayerActionState {
     /** 是否为无动作占位状态。 */
     public boolean isEmpty() {
         return this == NONE;
+    }
+
+    /**
+     * 映射为 {@code spm-core} 1.3.8 稳定语义动作 ID；{@link #NONE} 返回 {@code null}。
+     */
+    @Nullable
+    public ActionId toActionId() {
+        return this == NONE ? null : ActionId.of(ActionId.NAMESPACE + this.animationName);
+    }
+
+    /** 按语义动作 ID 反查基础状态；未知或 {@code null} 返回 {@link #NONE}。 */
+    @NotNull
+    public static PlayerActionState fromActionId(@Nullable ActionId actionId) {
+        if (actionId == null || actionId.variant().isPresent()) {
+            return NONE;
+        }
+        return fromName(actionId.base());
     }
 
     /**

@@ -6,7 +6,9 @@ import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.core.HostEntityFrameState;
 import com.micaftic.morpher.client.entity.IPreviewAnimatable;
 import com.micaftic.morpher.core.compat.parcool.ParcoolCompat;
+import dev.spm.core.api.action.ActionId;
 import net.minecraft.world.entity.Entity;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
@@ -238,5 +240,20 @@ public final class ControllerActionResolver {
     private static boolean isRidingAliveVehicle(LivingEntity entity) {
         Entity vehicle = entity.getVehicle();
         return vehicle != null && vehicle.isAlive();
+    }
+
+    /** 2.4.0 动作引擎出口：将权威状态映射为 {@code spm-core} 1.3.8 语义 {@link ActionId}。 */
+    public static @Nullable ActionId toActionId(@Nullable PlayerActionState state) {
+        return state == null ? null : state.toActionId();
+    }
+
+    /** 2.4.0 动作引擎出口：纯快照直接推导语义 {@link ActionId}。 */
+    public static @Nullable ActionId resolveActionId(PlayerActionSnapshot state) {
+        return toActionId(resolveState(state));
+    }
+
+    /** 2.4.0 动作引擎出口：从实体与事件直接推导语义 {@link ActionId}。 */
+    public static @Nullable ActionId resolveActionId(HostAnimatable<?> animatable, LivingEntity entity, HostActionEvent<?> event) {
+        return toActionId(resolveState(animatable, entity, event));
     }
 }
