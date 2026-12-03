@@ -1,11 +1,13 @@
 package com.micaftic.morpher.client.animation.controller;
 
+import com.micaftic.morpher.client.action.ActionFirstPersonWeaponPredicate;
 import com.micaftic.morpher.client.animation.StopAnimationPredicate;
 import com.micaftic.morpher.client.animation.condition.ConditionArmor;
 import com.micaftic.morpher.client.animation.predicate.EquipmentSlotAnimationPredicate;
 import com.micaftic.morpher.client.animation.predicate.FirstPersonLanceAnimationPredicate;
-import com.micaftic.morpher.client.animation.predicate.FirstPersonWeaponAnimationPredicate;
 import com.micaftic.morpher.client.animation.predicate.NamedAnimationPredicate;
+import dev.spm.core.api.action.ActionCatalog;
+import dev.spm.core.api.action.ActionChannel;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
 import com.micaftic.morpher.client.core.HostControllerSlot;
@@ -63,7 +65,25 @@ public class FirstPersonArmAnimationController {
             new NamedModelProcessor<>(
                     FP_ARM_PREFIX, "weapon", REQUIRED_WEAPON_ANIMATIONS, false,
                     DefaultBoneExpressionProvider.INSTANCE,
-                    (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new FirstPersonWeaponAnimationPredicate()));
+                    (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new ActionFirstPersonWeaponPredicate()));
+
+    public static java.util.List<ActionChannel> deriveFirstPersonChannelOrder(ActionCatalog catalog) {
+        ActionCatalog effective = catalog != null ? catalog : ActionCatalog.defaultCatalog();
+        java.util.List<ActionChannel> ordered = new java.util.ArrayList<>();
+        for (ActionChannel channel : ActionChannel.values()) {
+            if (channel == ActionChannel.ITEM_HOLD
+                    || channel == ActionChannel.ITEM_USE
+                    || channel == ActionChannel.ITEM_SWING
+                    || channel == ActionChannel.ARMOR
+                    || channel == ActionChannel.PARALLEL
+                    || channel == ActionChannel.FIRST_PERSON) {
+                if (!effective.channel(channel).isEmpty()) {
+                    ordered.add(channel);
+                }
+            }
+        }
+        return java.util.List.copyOf(ordered);
+    }
 
     private static void registerDefaultProcessors() {
         registerNamedProcessor("misc", null, true, (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));

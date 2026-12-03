@@ -9,6 +9,10 @@ import com.micaftic.morpher.client.input.InputStateKey;
 import com.micaftic.morpher.client.render.BoneIds;
 import com.micaftic.morpher.client.render.ModelBoneView;
 import com.micaftic.morpher.client.render.ModelScenePose;
+import dev.spm.core.api.skeleton.BoneAliasTable;
+import dev.spm.core.api.skeleton.BoneNode;
+import dev.spm.core.api.skeleton.BoneSemantic;
+import dev.spm.core.api.skeleton.SkeletonBinding;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
@@ -23,20 +27,6 @@ import java.util.List;
 
 public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlayerEntity> {
 
-    private static final String[] HEAD_NAMES = {"head", "allhead", "vanillahead"};
-    private static final String[] BODY_NAMES = {"body", "torso", "chest", "upperbody", "vanillabody"};
-    private static final String[] LEFT_ARM_NAMES = {"leftarm", "leftupperarm", "leftshoulder", "vanillaleftarm"};
-    private static final String[] RIGHT_ARM_NAMES = {"rightarm", "rightupperarm", "rightshoulder", "vanillarightarm"};
-    private static final String[] LEFT_FOREARM_NAMES = {"leftforearm", "leftlowerarm", "leftelbow"};
-    private static final String[] RIGHT_FOREARM_NAMES = {"rightforearm", "rightlowerarm", "rightelbow"};
-    private static final String[] LEFT_HAND_NAMES = {"lefthand", "leftwrist", "leftpalm"};
-    private static final String[] RIGHT_HAND_NAMES = {"righthand", "rightwrist", "rightpalm"};
-    private static final String[] LEFT_LEG_NAMES = {"leftleg", "leftupperleg", "leftthigh", "vanillaleftleg"};
-    private static final String[] RIGHT_LEG_NAMES = {"rightleg", "rightupperleg", "rightthigh", "vanillarightleg"};
-    private static final String[] LEFT_LOWER_LEG_NAMES = {"leftlowerleg", "leftshin", "leftcalf"};
-    private static final String[] RIGHT_LOWER_LEG_NAMES = {"rightlowerleg", "rightshin", "rightcalf"};
-    private static final String[] LEFT_FOOT_NAMES = {"leftfoot", "leftboot"};
-    private static final String[] RIGHT_FOOT_NAMES = {"rightfoot", "rightboot"};
     private static final float GENERIC_SWING_X = 1.25f;
     private static final float GENERIC_SWING_Y = 0.35f;
     private static final float GENERIC_SWING_Z = 0.25f;
@@ -56,20 +46,20 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     private static final float SPEAR_THRUST_ARM_X = 0.70f;
     private static final float SPEAR_THRUST_BODY_X = 0.15f;
 
-    private final PartTransformProvider head = new PartTransformProvider(HEAD_NAMES);
-    private final PartTransformProvider body = new PartTransformProvider(BODY_NAMES);
-    private final PartTransformProvider leftArm = new PartTransformProvider(LEFT_ARM_NAMES);
-    private final PartTransformProvider rightArm = new PartTransformProvider(RIGHT_ARM_NAMES);
-    private final PartTransformProvider leftForeArm = new PartTransformProvider(LEFT_FOREARM_NAMES);
-    private final PartTransformProvider rightForeArm = new PartTransformProvider(RIGHT_FOREARM_NAMES);
-    private final PartTransformProvider leftHand = new PartTransformProvider(LEFT_HAND_NAMES);
-    private final PartTransformProvider rightHand = new PartTransformProvider(RIGHT_HAND_NAMES);
-    private final PartTransformProvider leftLeg = new PartTransformProvider(LEFT_LEG_NAMES);
-    private final PartTransformProvider rightLeg = new PartTransformProvider(RIGHT_LEG_NAMES);
-    private final PartTransformProvider leftLowerLeg = new PartTransformProvider(LEFT_LOWER_LEG_NAMES);
-    private final PartTransformProvider rightLowerLeg = new PartTransformProvider(RIGHT_LOWER_LEG_NAMES);
-    private final PartTransformProvider leftFoot = new PartTransformProvider(LEFT_FOOT_NAMES);
-    private final PartTransformProvider rightFoot = new PartTransformProvider(RIGHT_FOOT_NAMES);
+    private final PartTransformProvider head = new PartTransformProvider(BoneSemantic.HEAD);
+    private final PartTransformProvider body = new PartTransformProvider(BoneSemantic.BODY);
+    private final PartTransformProvider leftArm = new PartTransformProvider(BoneSemantic.LEFT_UPPER_ARM);
+    private final PartTransformProvider rightArm = new PartTransformProvider(BoneSemantic.RIGHT_UPPER_ARM);
+    private final PartTransformProvider leftForeArm = new PartTransformProvider(BoneSemantic.LEFT_FOREARM);
+    private final PartTransformProvider rightForeArm = new PartTransformProvider(BoneSemantic.RIGHT_FOREARM);
+    private final PartTransformProvider leftHand = new PartTransformProvider(BoneSemantic.LEFT_HAND);
+    private final PartTransformProvider rightHand = new PartTransformProvider(BoneSemantic.RIGHT_HAND);
+    private final PartTransformProvider leftLeg = new PartTransformProvider(BoneSemantic.LEFT_UPPER_LEG);
+    private final PartTransformProvider rightLeg = new PartTransformProvider(BoneSemantic.RIGHT_UPPER_LEG);
+    private final PartTransformProvider leftLowerLeg = new PartTransformProvider(BoneSemantic.LEFT_LOWER_LEG);
+    private final PartTransformProvider rightLowerLeg = new PartTransformProvider(BoneSemantic.RIGHT_LOWER_LEG);
+    private final PartTransformProvider leftFoot = new PartTransformProvider(BoneSemantic.LEFT_FOOT);
+    private final PartTransformProvider rightFoot = new PartTransformProvider(BoneSemantic.RIGHT_FOOT);
     private final boolean fallbackOnly;
     private String currentPose = "idle";
 
@@ -88,20 +78,30 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     }
 
     private void bindBones(List<ModelBoneView> bones) {
-        this.head.bind(bones);
-        this.body.bind(bones);
-        this.leftArm.bind(bones);
-        this.rightArm.bind(bones);
-        this.leftForeArm.bind(bones);
-        this.rightForeArm.bind(bones);
-        this.leftHand.bind(bones);
-        this.rightHand.bind(bones);
-        this.leftLeg.bind(bones);
-        this.rightLeg.bind(bones);
-        this.leftLowerLeg.bind(bones);
-        this.rightLowerLeg.bind(bones);
-        this.leftFoot.bind(bones);
-        this.rightFoot.bind(bones);
+        java.util.ArrayList<BoneNode> nodes = new java.util.ArrayList<>(bones.size());
+        java.util.HashMap<String, ModelBoneView> byName = new java.util.HashMap<>(bones.size() * 2);
+        for (ModelBoneView bone : bones) {
+            String name = bone.getName();
+            if (name != null && !name.isBlank()) {
+                nodes.add(new BoneNode(name, null, 0.0f));
+                byName.putIfAbsent(name, bone);
+            }
+        }
+        SkeletonBinding binding = SkeletonBinding.resolve(nodes, null);
+        this.head.bind(binding, byName, bones);
+        this.body.bind(binding, byName, bones);
+        this.leftArm.bind(binding, byName, bones);
+        this.rightArm.bind(binding, byName, bones);
+        this.leftForeArm.bind(binding, byName, bones);
+        this.rightForeArm.bind(binding, byName, bones);
+        this.leftHand.bind(binding, byName, bones);
+        this.rightHand.bind(binding, byName, bones);
+        this.leftLeg.bind(binding, byName, bones);
+        this.rightLeg.bind(binding, byName, bones);
+        this.leftLowerLeg.bind(binding, byName, bones);
+        this.rightLowerLeg.bind(binding, byName, bones);
+        this.leftFoot.bind(binding, byName, bones);
+        this.rightFoot.bind(binding, byName, bones);
     }
 
     @Override
@@ -590,25 +590,36 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     }
 
     private static final class PartTransformProvider {
+        private final BoneSemantic semantic;
         private final int[] candidateIds;
         private final String[] candidateNames;
         private @Nullable ModelBoneView target;
 
-        private PartTransformProvider(String[] names) {
-            this.candidateNames = names;
-            this.candidateIds = new int[names.length];
-            for (int i = 0; i < names.length; i++) {
-                this.candidateIds[i] = BoneIds.id(names[i]);
+        private PartTransformProvider(BoneSemantic semantic) {
+            this.semantic = semantic;
+            List<String> aliases = BoneAliasTable.aliasesFor(semantic);
+            this.candidateNames = aliases.toArray(new String[0]);
+            this.candidateIds = new int[this.candidateNames.length];
+            for (int i = 0; i < this.candidateNames.length; i++) {
+                this.candidateIds[i] = BoneIds.id(this.candidateNames[i]);
             }
         }
 
-        private void bind(List<ModelBoneView> bones) {
+        private void bind(SkeletonBinding binding, java.util.Map<String, ModelBoneView> byName, List<ModelBoneView> bones) {
+            String boundName = binding.targetOf(this.semantic);
+            if (boundName != null) {
+                ModelBoneView resolved = byName.get(boundName);
+                if (resolved != null) {
+                    this.target = resolved;
+                    return;
+                }
+            }
             this.target = null;
             for (int i = 0; i < this.candidateIds.length; i++) {
                 int candidateId = this.candidateIds[i];
                 String candidateName = this.candidateNames[i];
                 for (ModelBoneView bone : bones) {
-                    if (bone.getBoneId() == candidateId || normalize(bone.getName()).equals(candidateName)) {
+                    if (bone.getBoneId() == candidateId || BoneAliasTable.normalize(bone.getName()).equals(candidateName)) {
                         this.target = bone;
                         return;
                     }
@@ -627,20 +638,6 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
             Vector3f init = bone.getInitialRotation();
             bone.setRotation(init.x + x, init.y + y, init.z + z);
         }
-    }
-
-    private static String normalize(String name) {
-        if (name == null || name.isEmpty()) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder(name.length());
-        for (int i = 0; i < name.length(); i++) {
-            char c = Character.toLowerCase(name.charAt(i));
-            if (Character.isLetterOrDigit(c)) {
-                out.append(c);
-            }
-        }
-        return out.toString();
     }
 
     private static final class PoseValues {
