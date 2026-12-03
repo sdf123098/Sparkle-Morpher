@@ -56,51 +56,20 @@ class OldKernelExperienceRegressionTest {
         );
     }
 
-    private static RawYsmModel loadBuiltinDefaultRaw() throws Exception {
-        Path defaultDir = Path.of("common/src/main/resources/assets/sparkle_morpher/builtin/default");
-        if (!Files.isDirectory(defaultDir)) {
-            defaultDir = Path.of("../common/src/main/resources/assets/sparkle_morpher/builtin/default");
-        }
-        assertTrue(Files.isDirectory(defaultDir), "builtin/default assets must exist");
-        if (Files.isRegularFile(defaultDir.resolve("ysm.json"))) {
-            try (var d = new YSMFolderDeserializer(defaultDir)) {
-                return d.deserialize();
-            }
-        }
-        Map<String, byte[]> merged = new LinkedHashMap<>();
-        Path rootDir = defaultDir;
-        try (var stream = Files.walk(rootDir)) {
-            for (Path p : stream.filter(Files::isRegularFile).toList()) {
-                merged.put(rootDir.relativize(p).toString().replace('\\', '/'), Files.readAllBytes(p));
-            }
-        }
-        Path loaderYsm = Path.of("src/main/resources/assets/sparkle_morpher/builtin/default/ysm.json");
-        assertTrue(Files.isRegularFile(loaderYsm), "loader builtin/default/ysm.json must exist");
-        merged.put("ysm.json", Files.readAllBytes(loaderYsm));
-        try (var d = new YSMFolderDeserializer(merged)) {
-            return d.deserialize();
-        }
-    }
-
     @Test
     void mapKeyedCompileLibraryPreservesWeaponAliasesAndPlaysLanceCharge() throws Exception {
-        RawYsmModel raw = loadBuiltinDefaultRaw();
-        var info = ClientModelBundleAssembler.buildParsedBundle(raw, "default");
-        BuiltModel model = info.getMainModelData().getModels().get(0);
-        Map<String, ClipSpec> mainClips = new LinkedHashMap<>();
-        for (var e : info.getMainModelData().getAnimations().entrySet()) {
-            if (!"fp_arm".equals(e.getKey())) {
-                mainClips.putAll(e.getValue().getAnimations());
-            }
-        }
+        // Uses standalone BuiltinDefaultActionPreset + synthetic model (decoupled from bundled default model).
+        BuiltModel model = twoBoneModel();
+        Map<String, ClipSpec> mainClips = new LinkedHashMap<>(
+                com.micaftic.morpher.client.model.BuiltinDefaultActionPreset.mainAnimations());
         // Mirror ModelAssemblyFactory.addWeaponAnimationAliases: alias points to the same ClipSpec
         // whose internal clip.name() is still "use_mainhand:lance" / "hold_mainhand:lance" / "swing:lance".
         ClipSpec lanceUse = mainClips.get("use_mainhand:lance");
         ClipSpec lanceHold = mainClips.get("hold_mainhand:lance");
         ClipSpec lanceSwing = mainClips.get("swing:lance");
-        assertNotNull(lanceUse, "builtin/default must contain use_mainhand:lance");
-        assertNotNull(lanceHold, "builtin/default must contain hold_mainhand:lance");
-        assertNotNull(lanceSwing, "builtin/default must contain swing:lance");
+        assertNotNull(lanceUse, "BuiltinDefaultActionPreset must contain use_mainhand:lance");
+        assertNotNull(lanceHold, "BuiltinDefaultActionPreset must contain hold_mainhand:lance");
+        assertNotNull(lanceSwing, "BuiltinDefaultActionPreset must contain swing:lance");
         mainClips.putIfAbsent("lance_charge", lanceUse);
         mainClips.putIfAbsent("lance_stand", lanceHold);
         mainClips.putIfAbsent("lance_jab", lanceSwing);
