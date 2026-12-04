@@ -127,4 +127,4 @@ SPM 包含 Better Combat、Curios、Create、Iris/Sodium 和皮肤层渲染的�
 
 ### 许可证
 
-SPM 采用 **[All Rights Reserved（ARR）+ MIT](LICENSE)** 混合许可证（SPM `2.4.0+` 原创模组代码、界面、GPU/Blaze3D 渲染桥接、Cloud/Peer 客户端、着色器与品牌资源保留所有权利 ARR；[`spm-core`](https://github.com/AIH-Interactive/spm-core) 以及历史 `<= 2.3.2` 版本部分适用 MIT 许可证）。模型资源遵循各自作者的许可与使用条款。
+SPM 采用 **[MIT 许可证](LICENSE)**。SPM `2.4.0+` 的原创模组代码、界面、GPU/Blaze3D 渲染桥接、Cloud/Peer 客户端、着色器与品牌资源均由本项目以 MIT 发布；核心运行时 [`spm-core`](https://github.com/AIH-Interactive/spm-core) 同样采用 MIT（其 `verification/src/test/resources/ysm/` 下的合成测试向量为上上游 Apache-2.0 原文，单独保留 Apache-2.0）。仓库内 `org.concentus`（Opus/SILK 音频，BSD 3-Clause）与 `org.gagravarr`（Ogg 容器，Apache-2.0）为第三方代码，保留各自原始授权。完整逐组件授权表见 [NOTICE](NOTICE)。模型资源遵循各自作者的许可与使用条款。
