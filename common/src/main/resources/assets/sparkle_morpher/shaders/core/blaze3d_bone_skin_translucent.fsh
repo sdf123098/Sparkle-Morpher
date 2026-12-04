@@ -15,6 +15,7 @@ in vec2 texCoord0;
 flat in int packedLight;
 flat in uint cullable;
 flat in float facingSign;
+flat in float boneGlow;
 
 out vec4 fragColor;
 
@@ -38,6 +39,10 @@ void main() {
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
 
     ivec2 lightUv = ivec2(packedLight & 0xFFFF, (packedLight >> 16) & 0xFFFF);
+    // Glowing bone (meta.w = 1): full-bright lightmap texel.
+    if (boneGlow > 0.5) {
+        lightUv = ivec2(240, 240);
+    }
     color *= sample_lightmap(Sampler2, lightUv);
 
     fragColor = apply_fog(color, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);

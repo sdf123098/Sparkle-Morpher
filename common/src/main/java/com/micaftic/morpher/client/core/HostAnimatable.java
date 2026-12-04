@@ -351,6 +351,19 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     public void setCustomAnimations(@NotNull HostActionEvent<HostAnimatable<TEntity>> event) {
+        // When the classic HUD paperdoll can reuse the third-person world pose, apply it before
+        // touching seekTime/lastTick/positionTracker so a slightly newer HUD partialTick can never
+        // advance the shared world animation clock or corrupt positionTracker deltas.
+        if (!this.animationProcessor.isDisabled()
+                && RenderContext.isOldHud()
+                && HudAnimationGate.decide(this, event) == HudAnimationGate.Decision.REUSE_WORLD_POSE
+                && HudPoseCache.applyTo(this)) {
+            resetHeadTracking(false);
+            applyHudHeadTracking(event, HudPoseCache.headBaseX(), HudPoseCache.headBaseY());
+            HudAnimationGate.captureSample(this, HudPoseCache.headBaseX(), HudPoseCache.headBaseY());
+            this.wasEvaluatedLastFrame = false;
+            return;
+        }
         float currentTick = event.currentTick;
         boolean active = !shouldSkipAnimation(event);
         if (currentTick > this.lastTick) {
@@ -465,6 +478,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
                     applyHeadTracking(event, evaluate);
                     HudAnimationGate.captureSample(this);
                     this.wasEvaluatedLastFrame = evaluate;
+                    com.micaftic.morpher.client.diagnostics.MotionJitterProbe.sample(this, this.currentModel, event);
                 }
             }
         }

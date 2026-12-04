@@ -28,6 +28,14 @@ import java.util.stream.IntStream;
  */
 public final class GeometryBaker {
 
+    /**
+     * Glow diagnostics, opt-in via {@code -Dsm.glow.debug=true}; read-only, no behavior change.
+     * Reports how many {@code ysmGlow*} bones survived baking with geometry, because a glow bone
+     * whose every face samples a fully transparent texel is pruned at bake time (see
+     * {@code TextureAlphaAnalyzer.STATE_INVISIBLE} below) and can never be drawn afterwards.
+     */
+    private static final boolean GLOW_DEBUG = Boolean.getBoolean("sm.glow.debug");
+
     private GeometryBaker() {
     }
 
@@ -51,6 +59,9 @@ public final class GeometryBaker {
         List<ModelBone> geoBones = new ArrayList<>();
         List<BuiltModel.BakedBone> bakedBones = new ArrayList<>();
         Map<String, String> parentMap = new HashMap<>();
+        int glowBoneCount = 0;
+        int glowBonesWithoutGeometry = 0;
+        StringBuilder glowBonesWithoutGeometryNames = GLOW_DEBUG ? new StringBuilder() : null;
 
         for (RawYsmModel.RawBone rb : rawGeo.bones) {
             stats.bones++;
@@ -168,6 +179,15 @@ public final class GeometryBaker {
                 }
             }
             bakedBones.add(bb);
+            if (bb.glow) {
+                glowBoneCount++;
+                if (bb.cubes.isEmpty()) {
+                    glowBonesWithoutGeometry++;
+                    if (glowBonesWithoutGeometryNames != null && glowBonesWithoutGeometryNames.length() < 400) {
+                        glowBonesWithoutGeometryNames.append(bb.name).append(' ');
+                    }
+                }
+            }
         }
 
         // 回填父级索引与 partMask，并同步写回 ModelBone（供 Skeleton / 粒子定位器 / 武器替换共享）
@@ -205,6 +225,24 @@ public final class GeometryBaker {
 
         boolean[] translucencyArray = scanner != null ? scanner.getResults() : new boolean[Math.max(1, textureCount)];
         BuiltModel mesh = buildMesh(geoBones.toArray(new ModelBone[0]), parentMap, context, translucencyArray, specialHandLocatorProfile);
+
+        if (GLOW_DEBUG && glowBoneCount > 0) {
+            // Diagnostic only: which glow bones can never be drawn because bake-time alpha pruning
+            // removed every face (STATE_INVISIBLE), and whether the model will use the translucent
+            // render type (which changes how the glow fragments blend).
+            StringBuilder translucent = new StringBuilder();
+            for (int i = 0; i < translucencyArray.length; i++) {
+                if (translucencyArray[i]) {
+                    if (translucent.length() > 0) translucent.append(',');
+                    translucent.append(i);
+                }
+            }
+            YesSteveModel.LOGGER.info(
+                    "[SM-GLOW] bake bones={} glowBones={} glowBonesWithoutGeometry={} names=[{}] translucentTextureIndexes=[{}] prunedInvisibleFaces={}",
+                    bakedBones.size(), glowBoneCount, glowBonesWithoutGeometry,
+                    glowBonesWithoutGeometryNames == null ? "" : glowBonesWithoutGeometryNames.toString().trim(),
+                    translucent, stats.prunedInvisibleFaces);
+        }
 
         mesh.bakedBones = bakedBones;
         mesh.bakedBoneOrder = parentFirstOrder;

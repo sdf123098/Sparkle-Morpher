@@ -164,18 +164,23 @@ public final class SpmCoreBoneMatrixWriter {
             if (hidden) {
                 continue;
             }
-            if (hasOverride) {
-                int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
-                if (floatTail) {
-                    out.putFloat(tailPos, (float) light);
-                } else {
-                    out.putInt(tailPos, light);
-                }
+            // The native evaluator writes the full-bright light itself for glow bones, but writing
+            // the resolved light here as well costs one store per glowing bone and removes any
+            // dependence on the native side's glow semantics: a glowing bone is always full bright,
+            // a dynamic override (ysm.bone_glow) scales it, everything else keeps its ambient light.
+            int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
+            if (floatTail) {
+                out.putFloat(tailPos, (float) light);
+            } else {
+                out.putInt(tailPos, light);
             }
             if (floatTail) {
                 out.putFloat(tailPos + 8, glowing ? 1.0f : 0.0f);
+                // meta.w: the explicit per-bone glow flag the Blaze3D shaders read.
+                out.putFloat(tailPos + 12, glowing ? 1.0f : 0.0f);
             } else {
                 out.putInt(tailPos + 8, glowing ? 1 : 0);
+                out.putInt(tailPos + 12, glowing ? 1 : 0);
             }
         }
     }
@@ -469,7 +474,7 @@ public final class SpmCoreBoneMatrixWriter {
             BuiltModel.BakedBone bone = bakedBones.get(i);
             boolean glowing = isBoneGlowing(bone, i, stateBuffer);
             int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
-            writeTail(out, light, false, glowing, floatTail);
+            writeTail(out, light, false, glowing, glowing, floatTail);
         }
 
         out.flip();
@@ -806,20 +811,30 @@ public final class SpmCoreBoneMatrixWriter {
     private static void writeHiddenBoneFallback(ByteBuffer out, boolean floatTail) {
         writeIdentity4(out);
         writeIdentity4(out);
-        writeTail(out, 0, true, false, floatTail);
+        writeTail(out, 0, true, false, false, floatTail);
     }
 
-    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean emissive, boolean floatTail) {
+    /**
+     * Writes the 16-byte per-bone tail: {@code [packedLight, hidden, emissive, glow]}, as four
+     * floats for the Blaze3D SSBO layout or four ints for the OpenGL layout.
+     *
+     * <p>{@code emissive} and {@code glow} are separate on purpose: an emissive bone only drops the
+     * directional light term (vanilla emissive eyes stay lightmap-lit), whereas a glowing bone is
+     * full bright. {@code glow} is what the Blaze3D shaders read from {@code meta.w}, so a glowing
+     * bone stays full bright even if its {@code packedLight} slot was never clamped.
+     */
+    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean emissive,
+                                  boolean glow, boolean floatTail) {
         if (floatTail) {
             out.putFloat((float) light);
             out.putFloat(hidden ? 1.0f : 0.0f);
             out.putFloat(emissive ? 1.0f : 0.0f);
-            out.putFloat(0.0f);
+            out.putFloat(glow ? 1.0f : 0.0f);
         } else {
             out.putInt(light);
             out.putInt(hidden ? 1 : 0);
             out.putInt(emissive ? 1 : 0);
-            out.putInt(0);
+            out.putInt(glow ? 1 : 0);
         }
     }
 

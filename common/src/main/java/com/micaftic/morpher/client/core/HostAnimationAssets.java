@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
@@ -677,15 +678,22 @@ public final class HostAnimationAssets {
             Map<String, ClipSpec> clipsByKey,
             Skeleton skeleton,
             BonePose bindPose) {
-        return compileLibrary(identity, clipsByKey, skeleton, bindPose, AnimationDecodeLimits.localYsm());
+        return compileLibrary(identity, clipsByKey, skeleton, bindPose, AnimationDecodeLimitsPolicy.localProfile());
     }
 
     /**
      * Compiles with an explicit decode-limit profile.
      *
-     * <p>{@link AnimationDecodeLimitsPolicy} decides which profile a model gets: a local model keeps
-     * {@code localYsm()}, a peer/network model uses {@code peer()} (with an explicit off switch).
+     * <p>{@link AnimationDecodeLimitsPolicy} decides which profile a model gets: a local model uses
+     * {@link AnimationDecodeLimitsPolicy#localProfile()} (wider expression budget than
+     * {@code localYsm()}), a peer/network model uses {@code peer()} (with an explicit off switch).
      * Everything else in this method is unchanged, so the two paths cannot drift.</p>
+     *
+     * <p>The returned library is diffed against the requested clip keys before it is handed out:
+     * every requested clip the core refused to decode is logged once (see
+     * {@link #reportDroppedClips}). Without that diff a clip rejected inside the bulk
+     * {@code PoseAnimationLibrary.fromModel} call disappears without a single log line — that is how
+     * Aly-Deepseek's five yyhq physics clips vanished and left the model's physics dead.</p>
      */
     public static PoseAnimationLibrary compileLibrary(
             String identity,
@@ -699,6 +707,64 @@ public final class HostAnimationAssets {
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
                     limits);
         }
+        Map<String, String> rejectionReasons = new LinkedHashMap<>();
+        PoseAnimationLibrary library = compileTracked(identity, clipsByKey, skeleton, bindPose, limits, rejectionReasons);
+        reportDroppedClips(identity, clipsByKey, library, rejectionReasons);
+        return library;
+    }
+
+    /**
+     * Identity + clip name pairs already reported as dropped, so a model reload or a recompile of the
+     * same library does not repeat the same warning.
+     */
+    private static final Set<String> REPORTED_DROPPED_CLIPS = ConcurrentHashMap.newKeySet();
+    private static final int REPORTED_DROPPED_CLIPS_LIMIT = 8192;
+
+    /**
+     * Logs every requested clip that is missing from the compiled library.
+     *
+     * <p>The core reports a rejected animation only by throwing (or, in the bulk path, not throwing at
+     * all while quietly leaving the clip out), so the host has to do the set difference itself. Each
+     * {@code identity + clip} pair is logged once; {@code rejectionReasons} carries the per-clip
+     * exception message captured by the fallback paths.</p>
+     */
+    private static void reportDroppedClips(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            @Nullable PoseAnimationLibrary library,
+            Map<String, String> rejectionReasons) {
+        if (library == null || clipsByKey == null || clipsByKey.isEmpty()) {
+            return;
+        }
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        for (String clipKey : clipsByKey.keySet()) {
+            if (clipKey == null || clipKey.isBlank()) {
+                continue;
+            }
+            if (library.hasClip(clipKey)) {
+                continue;
+            }
+            if (REPORTED_DROPPED_CLIPS.size() > REPORTED_DROPPED_CLIPS_LIMIT) {
+                REPORTED_DROPPED_CLIPS.clear();
+            }
+            if (!REPORTED_DROPPED_CLIPS.add(safeIdentity + '\u0000' + clipKey)) {
+                continue;
+            }
+            String reason = rejectionReasons.get(clipKey);
+            YesSteveModel.LOGGER.warn(
+                    "[SM-ANIM] Animation '{}' of '{}' was rejected by spm-core and is missing from the pose library{}"
+                            + "; every controller entry that references it falls back to the empty pose",
+                    clipKey, safeIdentity, reason == null ? "" : " (" + reason + ")");
+        }
+    }
+
+    private static PoseAnimationLibrary compileTracked(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            dev.spm.core.scene.AnimationDecodeLimits limits,
+            Map<String, String> rejectionReasons) {
         try {
             ModelDocument doc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, false, false);
             return PoseAnimationLibrary.fromModel(
@@ -706,17 +772,28 @@ public final class HostAnimationAssets {
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
                     limits);
         } catch (RuntimeException bulkFailure) {
-            try {
-                ModelDocument normalizedDoc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, true, false);
-                PoseAnimationLibrary normalizedLib = PoseAnimationLibrary.fromModel(
-                        normalizedDoc,
-                        new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
-                        limits);
-                YesSteveModel.LOGGER.warn(
-                        "[SM-ANIM] Normalized legacy Molang in '{}' after bulk decode failure: {}",
-                        identity, bulkFailure.getMessage());
-                return normalizedLib;
-            } catch (RuntimeException ignored) {
+            String bulkReason = "bulk decode failed: " + describe(bulkFailure);
+            for (String clipKey : clipsByKey.keySet()) {
+                if (clipKey != null && !clipKey.isBlank()) {
+                    rejectionReasons.putIfAbsent(clipKey, bulkReason);
+                }
+            }
+            // A resource-limit failure cannot be fixed by normalizing legacy syntax, so skip the
+            // whole-document normalized retry (a 10 MB model costs a full re-decode) and go straight
+            // to per-clip isolation.
+            if (classifyFailure(bulkFailure) != ClipFailureKind.CAPACITY) {
+                try {
+                    ModelDocument normalizedDoc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, true, false);
+                    PoseAnimationLibrary normalizedLib = PoseAnimationLibrary.fromModel(
+                            normalizedDoc,
+                            new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
+                            limits);
+                    YesSteveModel.LOGGER.warn(
+                            "[SM-ANIM] Normalized legacy Molang in '{}' after bulk decode failure: {}",
+                            identity, bulkFailure.getMessage());
+                    return normalizedLib;
+                } catch (RuntimeException ignored) {
+                }
             }
 
             Map<String, ClipSpec> keptClips = new LinkedHashMap<>(clipsByKey.size());
@@ -735,19 +812,27 @@ public final class HostAnimationAssets {
                             new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
                             limits);
                     keptClips.put(clipKey, clip);
+                    rejectionReasons.remove(clipKey);
                 } catch (RuntimeException clipFailure) {
+                    if (classifyFailure(clipFailure) == ClipFailureKind.CAPACITY) {
+                        // 资源上限类：把超限表达式改写成 0 会得到一个「合法但错」的片段（通道被清零、
+                        // hasClip 仍为 true，差集日志根本看不到）。宁可让片段消失，交给差集 WARN 报出来。
+                        rejectCapacityClip(identity, clipKey, clip, clipFailure, limits, rejectionReasons);
+                        continue;
+                    }
                     try {
-                        ModelDocument singleSanitized = buildModelDocument(identity, singleMap, skeleton, bindPose, true, true);
+                        SanitizeReport report = new SanitizeReport();
+                        ModelDocument singleSanitized = buildModelDocument(identity, singleMap, skeleton, bindPose, true, true, report);
                         PoseAnimationLibrary.fromModel(
                                 singleSanitized,
                                 new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
                                 limits);
                         keptClips.put(clipKey, clip);
                         useSanitized = true;
-                        YesSteveModel.LOGGER.warn(
-                                "[SM-ANIM] Sanitizing animation '{}' in '{}' after Core decode error: {}",
-                                clipKey, identity, clipFailure.getMessage());
+                        rejectionReasons.remove(clipKey);
+                        reportSanitizedClip(identity, clipKey, clipFailure, report);
                     } catch (RuntimeException unrecoverable) {
+                        rejectionReasons.put(clipKey, "sanitized decode failed: " + describe(unrecoverable));
                         YesSteveModel.LOGGER.warn(
                                 "[SM-ANIM] Skipping unrecoverable animation '{}' in '{}': {}",
                                 clipKey, identity, unrecoverable.getMessage());
@@ -783,6 +868,244 @@ public final class HostAnimationAssets {
         }
     }
 
+    /** Stable one-line description of a decode failure for the dropped-clip log. */
+    private static String describe(Throwable error) {
+        if (error == null) {
+            return "unknown";
+        }
+        String message = error.getMessage();
+        return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
+    }
+
+    // ---- 失败分流：资源上限（丢弃）vs 作者写错（清洗） ----
+
+    /**
+     * 片段解码失败的两种处置方式，按<b>失败类型</b>而不是按「清洗能不能过」决定。
+     *
+     * <p>背景（见本报告 v1 的遗留风险 3）：逐片段兜底的清洗路径会把任何编译不过的表达式替换成
+     * {@code 0.0}。对作者写错的表达式这是有用的（片段还能播，只是那一条通道是常量）；但对
+     * <b>资源上限</b>类失败（单表达式/累计字符数、key 数、脚本步数）就是灾难：超限表达式被清零后
+     * 片段仍在库里、{@code hasClip == true}，差集日志看不到，表现出来正是「物理不生效但一切正常」。
+     * 所以这里做硬分流：限额类直接丢弃（让片段从库里消失，由差集 WARN 报出来），只有作者写错类
+     * 才走清洗。</p>
+     */
+    enum ClipFailureKind {
+        /** 资源上限：丢弃片段。 */
+        CAPACITY,
+        /** 表达式/结构写错：清洗成常量后保留片段。 */
+        AUTHOR
+    }
+
+    /**
+     * 按核心异常类型判类，非 {@code MolangException} 时按消息文本兜底
+     * （{@code limit exceeded} / {@code At most} / {@code CAPACITY} 视为限额类）。
+     */
+    static ClipFailureKind classifyFailure(Throwable failure) {
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof MolangException molang) {
+                return switch (molang.reason()) {
+                    // 字符数 / key 数 / tokens / 脚本步数 / 嵌套深度：都是「这个片段的体量超过了内核预算」，
+                    // 清零表达式不能让它变小，只会得到合法但错的片段。
+                    case CAPACITY, STEPS, DEPTH -> ClipFailureKind.CAPACITY;
+                    // 作者侧写错：语法、未知函数、不支持的字段、参数个数、非有限值、控制器环。
+                    case SYNTAX, UNKNOWN_FUNCTION, UNSUPPORTED, ARITY, NON_FINITE, CONTROLLER_CYCLE ->
+                            ClipFailureKind.AUTHOR;
+                };
+            }
+        }
+        String text = describe(failure);
+        if (text.contains("limit exceeded") || text.contains("At most ") || text.contains("CAPACITY")) {
+            return ClipFailureKind.CAPACITY;
+        }
+        // Unknown failures keep the historical sanitize attempt: it either fixes the clip or the
+        // sanitized path fails too and the clip is reported as unrecoverable.
+        return ClipFailureKind.AUTHOR;
+    }
+
+    private static final Set<String> REPORTED_CAPACITY_DROPS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REPORTED_SANITIZED_CLIPS = ConcurrentHashMap.newKeySet();
+    private static final int REPORTED_CLIP_LOGS_LIMIT = 8192;
+
+    /**
+     * 限额类失败：把片段从库里摘掉，并把「哪个片段、最长表达式多长、上限多少」写进 WARN 与差集原因。
+     */
+    private static void rejectCapacityClip(String identity,
+                                          String clipKey,
+                                          ClipSpec clip,
+                                          RuntimeException failure,
+                                          dev.spm.core.scene.AnimationDecodeLimits limits,
+                                          Map<String, String> rejectionReasons) {
+        int longest = longestExpressionLength(clip);
+        rejectionReasons.put(clipKey, "capacity: " + describe(failure)
+                + " [longest expression " + longest + " chars, single-expression limit "
+                + limits.maximumExpressionCharacters() + "]");
+        if (!shouldReport(REPORTED_CAPACITY_DROPS, identity, clipKey)) {
+            return;
+        }
+        YesSteveModel.LOGGER.warn("{}", capacityDropWarningText(identity, clipKey, clip, failure, limits));
+    }
+
+    private static void reportSanitizedClip(String identity,
+                                            String clipKey,
+                                            RuntimeException failure,
+                                            SanitizeReport report) {
+        if (!shouldReport(REPORTED_SANITIZED_CLIPS, identity, clipKey)) {
+            return;
+        }
+        YesSteveModel.LOGGER.warn("{}", sanitizedClipWarningText(identity, clipKey, failure, report));
+    }
+
+    private static boolean shouldReport(Set<String> reported, String identity, String clipKey) {
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        if (reported.size() > REPORTED_CLIP_LOGS_LIMIT) {
+            reported.clear();
+        }
+        return reported.add(safeIdentity + '\u0000' + clipKey);
+    }
+
+    /** 限额类 WARN 的正文（独立成方法：日志文本可被单元测试直接断言）。 */
+    static String capacityDropWarningText(String identity,
+                                          String clipKey,
+                                          ClipSpec clip,
+                                          Throwable failure,
+                                          dev.spm.core.scene.AnimationDecodeLimits limits) {
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        return "[SM-ANIM] Dropping animation '" + clipKey + "' of '" + safeIdentity
+                + "': spm-core rejected it on a resource limit (" + describe(failure) + "); longest expression "
+                + "in this clip=" + longestExpressionLength(clip) + " chars, single-expression limit="
+                + limits.maximumExpressionCharacters() + ", total-expression limit="
+                + limits.maximumTotalExpressionCharacters()
+                + ". Replacing an over-limit expression with 0 would keep a valid-but-wrong clip, so the clip "
+                + "is dropped and every controller entry that references it falls back to the empty pose";
+    }
+
+    /** 作者写错类 WARN 的正文：必须能看出是哪个片段、哪条骨骼通道、什么表达式。 */
+    static String sanitizedClipWarningText(String identity,
+                                           String clipKey,
+                                           Throwable failure,
+                                           SanitizeReport report) {
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        StringBuilder text = new StringBuilder(192);
+        text.append("[SM-ANIM] Sanitized animation '").append(clipKey).append("' in '").append(safeIdentity)
+                .append("' after a Core decode error: ").append(describe(failure));
+        if (report == null || report.total() == 0) {
+            text.append("; no expression was replaced (the failure came from the document structure or events)");
+            return text.toString();
+        }
+        text.append("; ").append(report.total()).append(" expression(s) replaced with 0");
+        List<SanitizedExpression> replaced = report.replaced();
+        if (replaced.isEmpty()) {
+            return text.toString();
+        }
+        text.append(", first: ").append(replaced.getFirst().describe());
+        if (report.total() > 1) {
+            text.append(" (+").append(report.total() - 1).append(" more)");
+        }
+        return text.toString();
+    }
+
+    /**
+     * 这个片段里最长的一条表达式源码长度（字符）。用于「限额类丢弃」日志：没有它，日志只能给出
+     * 核心报的那一条，无法看出是整段通道超限还是只有某一条超限。
+     */
+    static int longestExpressionLength(ClipSpec clip) {
+        if (clip == null || clip.raw() == null) {
+            return 0;
+        }
+        RawYsmModel.RawAnimation raw = clip.raw();
+        int longest = Math.max(lengthOf(raw.blendWeight), lengthOf(raw.animTimeUpdate));
+        if (raw.boneAnimations != null) {
+            for (RawYsmModel.RawBoneAnimation bone : raw.boneAnimations) {
+                longest = Math.max(longest, longestIn(bone.rotation));
+                longest = Math.max(longest, longestIn(bone.position));
+                longest = Math.max(longest, longestIn(bone.scale));
+            }
+        }
+        if (raw.timelineEvents != null) {
+            for (RawYsmModel.RawTimelineEvent event : raw.timelineEvents) {
+                for (String expression : event.events) {
+                    longest = Math.max(longest, lengthOf(expression));
+                }
+            }
+        }
+        return longest;
+    }
+
+    private static int longestIn(List<RawYsmModel.RawKeyframe> frames) {
+        int longest = 0;
+        if (frames == null) {
+            return 0;
+        }
+        for (RawYsmModel.RawKeyframe frame : frames) {
+            if (frame == null) {
+                continue;
+            }
+            longest = Math.max(longest, longestIn(frame.postData));
+            longest = Math.max(longest, longestIn(frame.preData));
+        }
+        return longest;
+    }
+
+    private static int longestIn(Object[] data) {
+        int longest = 0;
+        if (data == null) {
+            return 0;
+        }
+        for (Object value : data) {
+            if (value instanceof String text) {
+                longest = Math.max(longest, text.length());
+            }
+        }
+        return longest;
+    }
+
+    private static int lengthOf(Object value) {
+        return value instanceof String text ? text.length() : 0;
+    }
+
+    /** 清洗报告里的一条：哪个片段、哪条骨骼通道、被替换掉的表达式前 80 字符。 */
+    record SanitizedExpression(String clip, String bone, String channel, String source) {
+        String describe() {
+            String location = (bone == null || bone.isBlank()) ? channel : bone + "." + channel;
+            return "'" + clip + "' " + location + " = '" + source + "'";
+        }
+    }
+
+    /** 当前正在清洗的位置（片段 / 骨骼 / 通道），用于把 {@code 0.0} 替换追到具体通道。 */
+    record SanitizeScope(String clip, String bone, String channel) {
+    }
+
+    /** 一次清洗批次里被替换成 0 的表达式（最多保留 32 条，够定位问题）。 */
+    static final class SanitizeReport {
+        private static final int MAX_ENTRIES = 32;
+        private final List<SanitizedExpression> replaced = new ArrayList<>();
+        private int total;
+
+        void record(@Nullable SanitizeScope scope, String source) {
+            this.total++;
+            if (scope == null || this.replaced.size() >= MAX_ENTRIES) {
+                return;
+            }
+            this.replaced.add(new SanitizedExpression(scope.clip(), scope.bone(), scope.channel(),
+                    truncate(source, 80)));
+        }
+
+        List<SanitizedExpression> replaced() {
+            return List.copyOf(this.replaced);
+        }
+
+        int total() {
+            return this.total;
+        }
+    }
+
+    private static String truncate(String text, int limit) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= limit ? text : text.substring(0, limit) + "…";
+    }
+
     private static ModelDocument emptyModelDocument(String identity, Skeleton skeleton, BonePose bindPose) {
         String safeId = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
         return new ModelDocument(safeId, "ysm-runtime", skeleton, List.of(), bindPose, List.of(), List.of(),
@@ -796,6 +1119,18 @@ public final class HostAnimationAssets {
             BonePose bindPose,
             boolean normalizeLegacy,
             boolean sanitizeInvalidExpressions) {
+        return buildModelDocument(identity, clipsByKey, skeleton, bindPose, normalizeLegacy,
+                sanitizeInvalidExpressions, null);
+    }
+
+    private static ModelDocument buildModelDocument(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalidExpressions,
+            @Nullable SanitizeReport sanitizeReport) {
         Map<String, ModelDocument.JsonValue> animEntries = new LinkedHashMap<>(clipsByKey.size() + 1);
         for (Map.Entry<String, ClipSpec> entry : clipsByKey.entrySet()) {
             if (animEntries.size() >= 1024) {
@@ -806,7 +1141,8 @@ public final class HostAnimationAssets {
             if (clipKey == null || clipKey.isBlank() || clip == null) {
                 continue;
             }
-            animEntries.put(clipKey, rawAnimationToJson(clip.raw(), normalizeLegacy, sanitizeInvalidExpressions));
+            animEntries.put(clipKey, rawAnimationToJson(clip.raw(), normalizeLegacy, sanitizeInvalidExpressions,
+                    clipKey, sanitizeReport));
         }
         // Bedrock / YSM controllers frequently reference implicit "empty" state clip.
         // Give it explicit zero duration so query.all_animations_finished is not pinned to 0.0 forever.
@@ -826,6 +1162,15 @@ public final class HostAnimationAssets {
             RawYsmModel.RawAnimation ra,
             boolean normalizeLegacy,
             boolean sanitizeInvalid) {
+        return rawAnimationToJson(ra, normalizeLegacy, sanitizeInvalid, null, null);
+    }
+
+    private static ModelDocument.JsonObject rawAnimationToJson(
+            RawYsmModel.RawAnimation ra,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalid,
+            @Nullable String clipKey,
+            @Nullable SanitizeReport report) {
         Map<String, ModelDocument.JsonValue> map = new LinkedHashMap<>();
         if (Float.isInfinite(ra.length)) {
             map.put("animation_length", new ModelDocument.JsonString("Infinity"));
@@ -842,13 +1187,15 @@ public final class HostAnimationAssets {
         // 内核 1.3.6 起 PoseAnimationLibrary 会真的按 anim_time_update 改写键求值时间（缺省时逐位零回归）。
         // 宿主只要把作者原文透传过去，delta_time 由求值时的 MolangContext 提供。
         if (ra.animTimeUpdate != null && !ra.animTimeUpdate.isBlank()) {
-            map.put("anim_time_update", safeExprJson(ra.animTimeUpdate, normalizeLegacy, sanitizeInvalid));
+            map.put("anim_time_update", safeExprJson(ra.animTimeUpdate, normalizeLegacy, sanitizeInvalid,
+                    report, new SanitizeScope(clipKey, "", "anim_time_update")));
         }
 
         if (ra.blendWeight instanceof Number n && Double.isFinite(n.doubleValue())) {
             map.put("blend_weight", new ModelDocument.JsonNumber(n.doubleValue()));
         } else if (ra.blendWeight instanceof String s && !s.isBlank()) {
-            map.put("blend_weight", safeExprJson(s, normalizeLegacy, sanitizeInvalid));
+            map.put("blend_weight", safeExprJson(s, normalizeLegacy, sanitizeInvalid,
+                    report, new SanitizeScope(clipKey, "", "blend_weight")));
         }
 
         if (ra.boneAnimations != null && !ra.boneAnimations.isEmpty()) {
@@ -859,13 +1206,16 @@ public final class HostAnimationAssets {
                 }
                 Map<String, ModelDocument.JsonValue> channels = new LinkedHashMap<>();
                 if (!ba.rotation.isEmpty()) {
-                    channels.put("rotation", keyframesToJson(ba.rotation, normalizeLegacy, sanitizeInvalid));
+                    channels.put("rotation", keyframesToJson(ba.rotation, normalizeLegacy, sanitizeInvalid,
+                            report, new SanitizeScope(clipKey, ba.boneName, "rotation")));
                 }
                 if (!ba.position.isEmpty()) {
-                    channels.put("position", keyframesToJson(ba.position, normalizeLegacy, sanitizeInvalid));
+                    channels.put("position", keyframesToJson(ba.position, normalizeLegacy, sanitizeInvalid,
+                            report, new SanitizeScope(clipKey, ba.boneName, "position")));
                 }
                 if (!ba.scale.isEmpty()) {
-                    channels.put("scale", keyframesToJson(ba.scale, normalizeLegacy, sanitizeInvalid));
+                    channels.put("scale", keyframesToJson(ba.scale, normalizeLegacy, sanitizeInvalid,
+                            report, new SanitizeScope(clipKey, ba.boneName, "scale")));
                 }
                 if (!channels.isEmpty()) {
                     bonesMap.put(ba.boneName, new ModelDocument.JsonObject(channels));
@@ -911,7 +1261,8 @@ public final class HostAnimationAssets {
                         particlesByTime.computeIfAbsent(timeKey, k -> new ArrayList<>()).add(particleObj);
                     } else {
                         String normalizedTimeline = normalizeLegacy
-                                ? sanitizeTimelineScript(event, sanitizeInvalid)
+                                ? sanitizeTimelineScript(event, sanitizeInvalid, report,
+                                        new SanitizeScope(clipKey, "", "timeline"))
                                 : event;
                         if (normalizedTimeline != null && !normalizedTimeline.isBlank()) {
                             timelineByTime.computeIfAbsent(timeKey, k -> new ArrayList<>())
@@ -944,6 +1295,15 @@ public final class HostAnimationAssets {
             List<RawYsmModel.RawKeyframe> frames,
             boolean normalizeLegacy,
             boolean sanitizeInvalid) {
+        return keyframesToJson(frames, normalizeLegacy, sanitizeInvalid, null, null);
+    }
+
+    private static ModelDocument.JsonValue keyframesToJson(
+            List<RawYsmModel.RawKeyframe> frames,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalid,
+            @Nullable SanitizeReport report,
+            @Nullable SanitizeScope scope) {
         Map<String, ModelDocument.JsonValue> map = new LinkedHashMap<>(frames.size());
         boolean hasExplicitZero = false;
         for (RawYsmModel.RawKeyframe rk : frames) {
@@ -969,10 +1329,10 @@ public final class HostAnimationAssets {
             };
             Map<String, ModelDocument.JsonValue> entry = new LinkedHashMap<>(4);
             if (rk.hasPreData) {
-                entry.put("pre", vectorToJson(rk.preData, normalizeLegacy, sanitizeInvalid));
-                entry.put("post", vectorToJson(rk.postData, normalizeLegacy, sanitizeInvalid));
+                entry.put("pre", vectorToJson(rk.preData, normalizeLegacy, sanitizeInvalid, report, scope));
+                entry.put("post", vectorToJson(rk.postData, normalizeLegacy, sanitizeInvalid, report, scope));
             } else {
-                entry.put("vector", vectorToJson(rk.postData, normalizeLegacy, sanitizeInvalid));
+                entry.put("vector", vectorToJson(rk.postData, normalizeLegacy, sanitizeInvalid, report, scope));
             }
             if (!"linear".equals(lerpMode)) {
                 entry.put("lerp_mode", new ModelDocument.JsonString(lerpMode));
@@ -986,6 +1346,15 @@ public final class HostAnimationAssets {
             Object[] data,
             boolean normalizeLegacy,
             boolean sanitizeInvalid) {
+        return vectorToJson(data, normalizeLegacy, sanitizeInvalid, null, null);
+    }
+
+    private static ModelDocument.JsonValue vectorToJson(
+            Object[] data,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalid,
+            @Nullable SanitizeReport report,
+            @Nullable SanitizeScope scope) {
         if (data == null || data.length < 3) {
             return new ModelDocument.JsonVector3(0.0f, 0.0f, 0.0f);
         }
@@ -999,7 +1368,7 @@ public final class HostAnimationAssets {
             if (v instanceof Number n && Double.isFinite(n.doubleValue())) {
                 list.add(new ModelDocument.JsonNumber(n.doubleValue()));
             } else if (v instanceof String s && !s.isBlank()) {
-                list.add(safeExprJson(s, normalizeLegacy, sanitizeInvalid));
+                list.add(safeExprJson(s, normalizeLegacy, sanitizeInvalid, report, scope));
             } else {
                 list.add(new ModelDocument.JsonNumber(0.0));
             }
@@ -1011,17 +1380,51 @@ public final class HostAnimationAssets {
             String source,
             boolean normalizeLegacy,
             boolean sanitizeInvalid) {
+        return safeExprJson(source, normalizeLegacy, sanitizeInvalid, null, null);
+    }
+
+    private static ModelDocument.JsonValue safeExprJson(
+            String source,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalid,
+            @Nullable SanitizeReport report,
+            @Nullable SanitizeScope scope) {
         String prepared = normalizeLegacy ? normalizeLegacyMolang(source) : source;
         if (!sanitizeInvalid) {
             return new ModelDocument.JsonString(prepared);
         }
         HostMolangScript compiled = HostMolangScript.compile(prepared);
-        return compiled.parsedSuccessfully()
-                ? new ModelDocument.JsonString(prepared)
-                : new ModelDocument.JsonNumber(0.0);
+        if (compiled.parsedSuccessfully()) {
+            return new ModelDocument.JsonString(prepared);
+        }
+        // 只有「作者写错」类失败才允许走到这里（限额类片段在 compileTracked 里已被丢弃）；
+        // 记下来，让 WARN 能指到具体是有骨骼通道、被换成了常量 0。
+        if (report != null) {
+            report.record(scope, source);
+        }
+        return new ModelDocument.JsonNumber(0.0);
     }
 
     private static @Nullable String sanitizeTimelineScript(String source, boolean sanitizeInvalid) {
+        return sanitizeTimelineScript(source, sanitizeInvalid, null, null);
+    }
+
+    /**
+     * Test seam for {@link #sanitizeTimelineScript(String, boolean, SanitizeReport, SanitizeScope)}.
+     *
+     * <p>Package-private so a regression test can assert the per-statement salvage behaviour without
+     * building a whole model document: when the joined script is rejected by spm-core, the statements
+     * that compile on their own must survive.</p>
+     */
+    static @Nullable String sanitizeTimelineScriptForTest(String source, boolean sanitizeInvalid) {
+        return sanitizeTimelineScript(source, sanitizeInvalid, null, null);
+    }
+
+    private static @Nullable String sanitizeTimelineScript(
+            String source,
+            boolean sanitizeInvalid,
+            @Nullable SanitizeReport report,
+            @Nullable SanitizeScope scope) {
         if (source == null || source.isBlank()) {
             return null;
         }
@@ -1037,6 +1440,9 @@ public final class HostAnimationAssets {
                 continue;
             }
             if (sanitizeInvalid && !HostMolangScript.compile(normalized).parsedSuccessfully()) {
+                if (report != null) {
+                    report.record(scope, trimmed);
+                }
                 continue;
             }
             if (!out.isEmpty()) {
@@ -1047,7 +1453,49 @@ public final class HostAnimationAssets {
                 out.append(';');
             }
         }
-        return out.isEmpty() ? null : out.toString();
+        if (out.isEmpty()) {
+            return null;
+        }
+        // Whole-script verification. spm-core parses a timeline script as ONE sequence
+        // (MolangProgram.Parser#sequence) and throws on the first bad statement, so a script whose
+        // individual statements all compile can still be rejected when the join itself is invalid
+        // (stray token, unterminated quote spanning statements, ...). In that case the clip would be
+        // dropped wholesale and everything it drives silently stops -- which is exactly how a single
+        // authoring typo turned into "the hair physics never runs".
+        //
+        // Instead of letting the whole clip die, keep only the statements that compile on their own
+        // and drop the rest with one report entry. That is the same tolerance the per-statement pass
+        // above applies, just extended to the joined form.
+        String joined = out.toString();
+        if (sanitizeInvalid && !HostMolangScript.compile(joined).parsedSuccessfully()) {
+            StringBuilder salvaged = new StringBuilder();
+            for (String rawStmt : statements) {
+                String trimmed = rawStmt.trim();
+                if (trimmed.isEmpty() || isLegacyFoldMarker(trimmed)) {
+                    continue;
+                }
+                String normalized = normalizeLegacyMolang(trimmed);
+                if (normalized.isBlank() || isLegacyFoldMarker(normalized)) {
+                    continue;
+                }
+                String candidate = normalized.endsWith(";") ? normalized : normalized + ";";
+                if (!HostMolangScript.compile(candidate).parsedSuccessfully()) {
+                    continue;
+                }
+                if (!salvaged.isEmpty()) {
+                    salvaged.append('\n');
+                }
+                salvaged.append(candidate);
+            }
+            if (salvaged.isEmpty()) {
+                return null;
+            }
+            if (report != null) {
+                report.record(scope, joined);
+            }
+            return salvaged.toString();
+        }
+        return joined;
     }
 
     private static boolean isLegacyFoldMarker(String stmt) {

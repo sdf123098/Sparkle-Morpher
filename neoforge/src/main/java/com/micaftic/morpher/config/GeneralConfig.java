@@ -112,6 +112,8 @@ public class GeneralConfig {
     public static ModConfigSpec.IntValue AUDIO_CACHE_MAX_BYTES;
 
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_GLOW_IN_SHADERPACK;
+    /** Additive glow pass for {@code ysmGlow*} bones; see {@code GlowAdditiveRenderTypes}. */
+    public static ModConfigSpec.BooleanValue GLOW_ADDITIVE_BLEND;
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ModConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
@@ -204,7 +206,7 @@ public class GeneralConfig {
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         builder.comment("If rendering errors occur, try turning on this.");
         USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
-        builder.comment("Legacy direct OpenGL GPU renderer master switch. This remains off by default and is additionally gated by GraphicsBackendMode and EnableOpenGlLegacyGpuRenderer.");
+        builder.comment("Legacy direct OpenGL GPU renderer master switch. Enabled by default (true) and additionally gated by GraphicsBackendMode and EnableOpenGlLegacyGpuRenderer.");
         USE_GPU_RENDERER = builder.define("UseGpuRenderer", true);
         GRAPHICS_BACKEND_MODE = builder.comment("Graphics backend policy. AUTO uses Minecraft's detected device, VANILLA_PIPELINE_ONLY disables raw OpenGL paths, OPENGL_LEGACY_COMPAT permits legacy OpenGL acceleration only on OpenGL, DISABLED_GPU_ACCELERATION disables raw OpenGL acceleration.")
                 .defineEnum("GraphicsBackendMode", SmRenderBackendMode.AUTO);
@@ -224,8 +226,10 @@ public class GeneralConfig {
         NATIVE_SIMD_POLICY = builder.defineEnum("NativeSimdPolicy", NativeSimdPolicy.OFF);
         builder.comment("Compare Java and native model state to hunt mismatches without changing the rendered path. OFF disables. LOG_MISMATCH logs a compact summary. STRICT_FALLBACK disables Native SIMD for the session on mismatch. CRASH_TEST throws on mismatch (development only).");
         NATIVE_SIMD_VALIDATION_MODE = builder.defineEnum("NativeSimdValidationMode", NativeSimdValidationMode.OFF);
-        builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active.");
+        builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active. DEFAULT ON: with a shader pack loaded, glow bones stop glowing unless this is set to false.");
         DISABLE_MODEL_GLOW_IN_SHADERPACK = builder.define("DisableModelGlowInShaderpack", true);
+        builder.comment("Draw ysmGlow bones as an additive (light-accumulating) pass instead of vanilla's cutout + full lightmap. DEFAULT ON: glow textures with soft alpha edges finally read as glow instead of hard grey blocks. Turn off to fall back to the plain full-bright cutout look.");
+        GLOW_ADDITIVE_BLEND = builder.define("GlowAdditiveBlend", true);
         builder.comment("Disable the per-cube face cull baked into models. Turn this on if a model loses faces/parts at certain angles. Changing it reloads models.");
         DISABLE_MODEL_FACE_CULLING = builder.define("DisableModelFaceCulling", false);
         ROULETTE_CONTENT_MODE = builder.defineEnum("RouletteContentMode", RouletteContentMode.ORIGINAL);

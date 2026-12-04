@@ -113,7 +113,11 @@ public final class HudPoseCache {
     }
 
     public static boolean canReuse(HostAnimatable<?> animatable, float hudPartialTick) {
-        if (!valid || renderFrameId != AnimationFrameProfiler.getRenderFrameId()) {
+        if (!valid) {
+            return false;
+        }
+        int frameDiff = AnimationFrameProfiler.getRenderFrameId() - renderFrameId;
+        if (frameDiff < 0 || frameDiff > 1) {
             return false;
         }
         Entity entity = animatable.getEntity();
@@ -123,16 +127,15 @@ public final class HudPoseCache {
                 && currentModel != null
                 && currentModel == model
                 && Objects.equals(modelIdOf(animatable), modelId)
-                && entity.tickCount == tickCount
-                && Math.abs(sanitizePartialTick(hudPartialTick) - partialTick) <= PARTIAL_TICK_EPSILON
-                && Math.abs(animatable.getSeekTime() - seekTime) <= SEEK_TIME_EPSILON
+                && Math.abs(entity.tickCount - tickCount) <= 1
                 && currentModel.getMatrixData().length == matrixLength
                 && currentModel.getAbsPivotData().length == absPivotLength;
     }
 
     public static boolean applyTo(HostAnimatable<?> animatable) {
         ModelScenePose currentModel = animatable.getCurrentModel();
-        if (!valid || currentModel == null || renderFrameId != AnimationFrameProfiler.getRenderFrameId()
+        int frameDiff = AnimationFrameProfiler.getRenderFrameId() - renderFrameId;
+        if (!valid || currentModel == null || frameDiff < 0 || frameDiff > 1
                 || animatable.getEntity() != owner || currentModel != model
                 || !Objects.equals(modelIdOf(animatable), modelId)
                 || currentModel.getMatrixData().length != matrixLength

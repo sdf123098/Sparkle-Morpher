@@ -4,6 +4,7 @@ import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.client.compat.ClientRenderCompatibilityRegistry;
 import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.entity.SpmVehicleEntity;
+import com.micaftic.morpher.client.render.GlowAdditiveRenderTypes;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.micaftic.morpher.core.config.ConfigPolicies;
@@ -23,6 +24,11 @@ import java.util.Arrays;
 
 public interface ISpmRenderer<T extends HostAnimatable<?>> {
     ModelRenderDebug MODEL_RENDER_DEBUG = new ModelRenderDebug();
+
+    /** Glow diagnostics, opt-in via -Dsm.glow.debug=true; no behavior change. */
+    boolean GLOW_DEBUG = Boolean.getBoolean("sm.glow.debug");
+    int GLOW_DEBUG_EVERY = 120;
+    java.util.concurrent.atomic.AtomicLong GLOW_DEBUG_TICKS = new java.util.concurrent.atomic.AtomicLong();
 
     MultiBufferSource getCurrentRTB();
 
@@ -53,8 +59,15 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
         boolean hasEmissiveBones = vertexConsumer == null && textureLocation != null
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
+        // Glow bones need their own pass whenever we can render them: the additive material is what
+        // turns a soft-alpha glow texture into light instead of a hard cutout silhouette, and it can
+        // only be applied to a pass that contains glow bones exclusively. A renderer module can also
+        // ask for the split (caustica reads material semantics at capture boundaries); either reason
+        // is enough. Previously this required the module, so a plain install split nothing and the
+        // glow bones were drawn with the ordinary cutout material.
+        boolean additiveGlowPass = ConfigPolicies.render().glowAdditiveBlend();
         boolean splitEmissiveBones = hasEmissiveBones && !renderType.isOutline()
-                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit();
+                && (additiveGlowPass || ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit());
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
             float[] rawMatrixData = model.getMatrixData();
@@ -65,11 +78,20 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
             ModelRendererBridge.BoneRenderPass basePass = splitEmissiveBones
                     ? ModelRendererBridge.BoneRenderPass.NON_GLOW
                     : ModelRendererBridge.BoneRenderPass.ALL;
+            if (GLOW_DEBUG && model.getGeoModel() != null && model.getGeoModel().hasGlowBones()
+                    && GLOW_DEBUG_TICKS.incrementAndGet() % GLOW_DEBUG_EVERY == 0) {
+                com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                        "[SM-GLOW] draw pass={} splitEmissive={} hasEmissive={} vertexConsumer={}"
+                                + " collector={} renderType={} preview={}",
+                        basePass, splitEmissiveBones, hasEmissiveBones,
+                        vertexConsumer == null ? "null" : "nonnull", collector != null,
+                        renderType, previewMode);
+            }
             if (VulkanModelFeatureRenderer.trySubmit(
                     collector, renderType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
                     packedLight, packedOverlay, red, green, blue, alpha, textureLocation, basePass)) {
                 if (splitEmissiveBones) {
-                    RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
+                    RenderType emissiveType = glowMaterial(textureLocation);
                     if (!VulkanModelFeatureRenderer.trySubmit(
                             collector, emissiveType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, ModelRendererBridge.BoneRenderPass.GLOW)) {
@@ -114,7 +136,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,
                             extraPlayerMode, worldRenderMode, allowDirectGpuRenderer, basePass));
             if (splitEmissiveBones) {
-                RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
+                RenderType emissiveType = glowMaterial(textureLocation);
                 // Submit after order(0) so NON_GLOW (writeDepth=true) always draws before GLOW (writeDepth=false)
                 // instead of racing in SimpleFeatureRenderPhase's HashMap iteration order.
                 collector.order(1).submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
@@ -126,13 +148,23 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
             return;
         }
         animatable.resetAnimationState();
+        if (GLOW_DEBUG && model.getGeoModel() != null && model.getGeoModel().hasGlowBones()
+                && GLOW_DEBUG_TICKS.incrementAndGet() % GLOW_DEBUG_EVERY == 0) {
+            // Direct MultiBufferSource path (no SubmitNodeCollector in the current context).
+            com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                    "[SM-GLOW] draw pass={} splitEmissive={} hasEmissive={} vertexConsumer={} collector=false"
+                            + " renderType={} bufferSource={} texture={} preview={}",
+                    splitEmissiveBones ? ModelRendererBridge.BoneRenderPass.NON_GLOW : ModelRendererBridge.BoneRenderPass.ALL,
+                    splitEmissiveBones, hasEmissiveBones, vertexConsumer == null ? "null" : "nonnull",
+                    renderType, bufferSource == null ? "null" : "nonnull", textureLocation,
+                    ModelPreviewRenderer.isPreview());
+        }
         if (splitEmissiveBones && bufferSource != null) {
             VertexConsumer baseBuffer = bufferSource.getBuffer(renderType);
             ModelRendererBridge.renderMeshPass(baseBuffer, poseStack.last(), model.getGeoModel(),
                     model.getMatrixData(), model.getAbsPivotData(), textureIndex, 0, packedLight, packedOverlay,
                     red, green, blue, alpha, textureLocation, false, ModelRendererBridge.BoneRenderPass.NON_GLOW);
-            VertexConsumer emissiveBuffer = bufferSource.getBuffer(
-                    RenderTypes.entityTranslucentEmissive(textureLocation));
+            VertexConsumer emissiveBuffer = bufferSource.getBuffer(glowMaterial(textureLocation));
             ModelRendererBridge.renderMeshPass(emissiveBuffer, poseStack.last(), model.getGeoModel(),
                     model.getMatrixData(), model.getAbsPivotData(), textureIndex, 0, packedLight, packedOverlay,
                     red, green, blue, alpha, textureLocation, false, ModelRendererBridge.BoneRenderPass.GLOW);
@@ -145,6 +177,26 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                     red, green, blue, alpha, textureLocation, allowDirectGpuRenderer);
         }
         setCurrentModelRenderCycle(RenderCycle.REPEATED);
+    }
+
+    /**
+     * Material for the glow-only pass (NeoForge side, must match the Fabric implementation).
+     *
+     * <p>With {@code GlowAdditiveBlend} on (default) glow bones go through
+     * {@link GlowAdditiveRenderTypes}: additive blending, so a soft-alpha glow texture accumulates
+     * light instead of being flattened into a hard cutout silhouette. With it off the historical
+     * material ({@code entityTranslucentEmissive}) is kept, which is a plain full-bright cutout.</p>
+     */
+    private static RenderType glowMaterial(Identifier textureLocation) {
+        if (textureLocation == null) {
+            throw new IllegalStateException("glow pass requires a texture location");
+        }
+        if (!ConfigPolicies.render().glowAdditiveBlend()) {
+            return RenderTypes.entityTranslucentEmissive(textureLocation);
+        }
+        RenderType additive = GlowAdditiveRenderTypes.of(textureLocation);
+        // null means the additive pipeline could not be built; keep rendering rather than crash.
+        return additive != null ? additive : RenderTypes.entityTranslucentEmissive(textureLocation);
     }
 
     private static void renderSubmittedGeometry(SubmitNodeCollector collector, VertexConsumer buffer, PoseStack.Pose pose,

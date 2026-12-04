@@ -142,6 +142,12 @@ public final class ClientModelBundleAssembler {
             animations.put(entry.getKey(), new AnimationClipSet(AnimationMapper.buildAnimations(entry.getValue(), raw.properties.mergeMultilineExpr)));
         }
 
+        // YSM 的主动画命名空间语义：除 fp_arm 外的所有 animation 文件共用一个库、一个片段名只能
+        // 解析成一个片段，且 main 优先。宿主在 ModelAssemblyFactory 里按文件顺序 putAll 拍平，
+        // 后出现的文件会覆盖 main 的同名片段，方向正好相反；只有这里（按文件分组的数据还在）
+        // 才能把 main 的定义保住。详见 docs/2026-12-03/ISSUE_BATCH_1_TRIAGE.md §6.1。
+        enforceYsmMainAnimationNamespace(animations, modelId);
+
         KipfelCompatibility.bind(raw, animations, modelId);
 
         List<AnimationControllerSet> controllersList = new ArrayList<>();
@@ -164,6 +170,86 @@ public final class ClientModelBundleAssembler {
         Map<String, OuterFileTexture> extraTextures = buildExtraTextures(raw);
 
         return new ClientModelInfo(mainModelData, extraItemModels, extraEntityModels, extraResources, modelInfo, avatarTextures, extraTextures);
+    }
+
+    // ---- 主动画命名空间（YSM ExpressionSet.MAIN 语义）----
+
+    /** YSM 主动画文件名。 */
+    private static final String YSM_MAIN_ANIMATION_FILE = "main";
+
+    /** 第一人称手臂文件：YSM 的 {@code ExpressionSet.FP_ARM} 是独立命名空间，不参与合并。 */
+    private static final String FIRST_PERSON_ARM_ANIMATION_FILE = "fp_arm";
+
+    private static final int REPORTED_NAMESPACE_CONFLICTS_LIMIT = 8192;
+    private static final java.util.Set<String> REPORTED_NAMESPACE_CONFLICTS =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 把「除 {@code fp_arm} 外的所有 animation 文件共用一个片段命名空间、且 main 优先」这条 YSM
+     * 语义落实到按文件分组的动画数据上：凡是在 {@code main} 里出现过的片段名，都从其余文件里摘掉，
+     * 并各报一次 WARN。
+     *
+     * <p>为什么必须在这里做：{@code ModelAssemblyFactory} 把各文件 {@code putAll} 拍平时按文件顺序
+     * 覆盖，后出现的文件（arm / extra / tac / …）会静默顶掉 {@code main} 的同名片段，方向与 YSM
+     * 相反；到了 {@code PlayerModelBundle} 只剩一个对象，已经无法判断「这个名字还有没有 main 版本」。</p>
+     *
+     * <p>摘掉的是<b>非 main 文件里的同名副本</b>，所以 {@code getMainAnimations()} 仍然是「按文件
+     * 分组」的结构，只是 arm/extra 组里不再有与 main 冲突的名字；{@code fp_arm} 与它的独立库不受影响。
+     * 内核导入（bbmodel/figura）只有一个 {@code animation-main} 文件，这里整体跳过。</p>
+     */
+    private static void enforceYsmMainAnimationNamespace(Map<String, AnimationClipSet> animations, String modelId) {
+        if (animations == null || animations.size() < 2) {
+            return;
+        }
+        AnimationClipSet mainFile = animations.get(YSM_MAIN_ANIMATION_FILE);
+        if (mainFile == null) {
+            return;
+        }
+        Map<String, ClipSpec> mainClips = mainFile.getAnimations();
+        if (mainClips.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, AnimationClipSet> entry : animations.entrySet()) {
+            String fileName = entry.getKey();
+            if (fileName == null
+                    || YSM_MAIN_ANIMATION_FILE.equals(fileName)
+                    || FIRST_PERSON_ARM_ANIMATION_FILE.equals(fileName)) {
+                continue;
+            }
+            AnimationClipSet file = entry.getValue();
+            if (file == null || file.isEmpty()) {
+                continue;
+            }
+            Map<String, ClipSpec> clips = file.getAnimations();
+            Map<String, ClipSpec> kept = null;
+            for (Map.Entry<String, ClipSpec> clipEntry : clips.entrySet()) {
+                String clipName = clipEntry.getKey();
+                if (clipName == null || !mainClips.containsKey(clipName)) {
+                    continue;
+                }
+                if (kept == null) {
+                    kept = new LinkedHashMap<>(clips);
+                }
+                if (reportNamespaceConflict(modelId, fileName, clipName)) {
+                    YesSteveModel.LOGGER.warn(
+                            "[SM-ANIM] Animation '{}' is declared in '{}' and in '{}'; keeping the 'main' definition "
+                                    + "because YSM ExpressionSet.MAIN resolves one clip per name",
+                            clipName, YSM_MAIN_ANIMATION_FILE, fileName);
+                }
+                kept.remove(clipName);
+            }
+            if (kept != null) {
+                animations.put(fileName, new AnimationClipSet(kept));
+            }
+        }
+    }
+
+    private static boolean reportNamespaceConflict(String modelId, String fileName, String clipName) {
+        String key = (modelId == null ? "" : modelId) + '\u0000' + fileName + '\u0000' + clipName;
+        if (REPORTED_NAMESPACE_CONFLICTS.size() > REPORTED_NAMESPACE_CONFLICTS_LIMIT) {
+            REPORTED_NAMESPACE_CONFLICTS.clear();
+        }
+        return REPORTED_NAMESPACE_CONFLICTS.add(key);
     }
 
     // ---- 导入策略：特殊手部 locator 推断 ----

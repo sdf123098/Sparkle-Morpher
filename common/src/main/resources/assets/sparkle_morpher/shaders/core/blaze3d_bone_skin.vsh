@@ -22,6 +22,8 @@ out vec2 texCoord0;
 flat out int packedLight;
 flat out uint cullable;
 flat out float facingSign;
+// Per-bone glow flag (tail meta.w). 1.0 = ysmGlow / ysm.bone_glow bone.
+flat out float boneGlow;
 
 mat4 readBoneMatrix(int bone, int baseTexel) {
     int offset = bone * 9 + baseTexel;
@@ -45,6 +47,7 @@ void main() {
         packedLight = 0;
         cullable = 0u;
         facingSign = 1.0;
+        boneGlow = 0.0;
         return;
     }
 
@@ -57,7 +60,8 @@ void main() {
     sphericalVertexDistance = fog_spherical_distance(eyePos.xyz);
     cylindricalVertexDistance = fog_cylindrical_distance(eyePos.xyz);
     packedLight = int(round(meta.x));
-    bool emissive = meta.z > 0.5;
+    boneGlow = meta.w > 0.5 ? 1.0 : 0.0;
+    bool emissive = meta.z > 0.5 || boneGlow > 0.5;
     vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
     texCoord0 = UV0;
     cullable = Cullable;
