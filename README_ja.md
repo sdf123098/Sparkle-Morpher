@@ -127,4 +127,4 @@ SPM には Better Combat、Curios、Create、Iris/Sodium、スキンレイヤー
 
 ### ライセンス
 
-SPM は **[All Rights Reserved（ARR）+ MIT](LICENSE)** のハイブリッドライセンスを採用しています（SPM `2.4.0+` の独自コード、UI、GPU/Blaze3D ブリッジ、Cloud/Peer クライアント、シェーダー、ブランド素材は All Rights Reserved、[`spm-core`](https://github.com/AIH-Interactive/spm-core) および過去の `<= 2.3.2` バージョン部分は MIT ライセンスとなります）。モデルリソースには各作者のライセンスと利用条件が適用されます。
+SPM は **[MIT ライセンス](LICENSE)** で提供されます。SPM `2.4.0+` の独自コード、UI、GPU/Blaze3D ブリッジ、Cloud/Peer クライアント、シェーダー、ブランド素材はすべて MIT です。コアランタイム [`spm-core`](https://github.com/AIH-Interactive/spm-core) も MIT です（`verification/src/test/resources/ysm/` 配下の合成テストベクターのみ上流 Apache-2.0 の原文として Apache-2.0 を維持）。本リポジトリに同梱される `org.concentus`（Opus/SILK 音声、BSD 3-Clause）と `org.gagravarr`（Ogg コンテナ、Apache-2.0）はサードパーティコードであり、それぞれの上流ライセンスを保持します。コンポーネント別の対応表は [NOTICE](NOTICE) を参照してください。モデルリソースには各作者のライセンスと利用条件が適用されます。

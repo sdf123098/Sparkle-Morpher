@@ -1,33 +1,6 @@
-Sparkle's Morpher (SPM) Dual / Hybrid License (All Rights Reserved + MIT)
-
-================================================================================
-1. All Rights Reserved (ARR) — Original Sparkle's Morpher (2.4.0+) Portions
-================================================================================
-
-Copyright (c) 2026 Marciken (Micaftic). All Rights Reserved.
-
-Unless explicitly stated otherwise in Section 2 below or in a separate third-party
-notice, all original source code, user interfaces, GPU/Blaze3D rendering bridges,
-Cloud/Peer client implementations, shaders, brand resources, and mod integrations
-created for Sparkle's Morpher (2.4.0 and later) are proprietary under All Rights
-Reserved. No part of these original portions may be copied, redistributed,
-modified, sublicensed, or used commercially without prior written permission from
-the copyright holder.
-
-================================================================================
-2. MIT License — Historical Portions (<= 2.3.2) & spm-core
-================================================================================
-
-The following components remain licensed under the MIT License (preserving their
-respective copyright and permission notices):
-- Sparkle's Morpher versions 2.3.2 and earlier (historical releases prior to the
-  complete spm-core replacement in 2.4.0+).
-- Independent core runtime modules from spm-core and third-party MIT-licensed
-  dependencies bundled or referenced by the project.
-
 MIT License
 
-Copyright (c) 2026 Marciken and respective spm-core contributors
+Copyright (c) 2026 Marciken (Micaftic)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -46,3 +19,37 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+NOTES (not part of the license grant)
+================================================================================
+
+1. This file covers the original Sparkle's Morpher (SPM) source code in this
+   repository: the mod itself, its user interface, the GPU/Blaze3D rendering
+   bridges, the Cloud/Peer client, the shaders, and the build logic.
+
+2. Third-party material redistributed inside this repository keeps its own
+   upstream license and is NOT relicensed by the MIT grant above:
+
+     org.concentus   BSD 3-Clause (Opus / SILK; Xiph.Org, Skype Limited)
+     org.gagravarr   Apache License 2.0 (Ogg / Vorbis / Opus / Theora / FLAC)
+
+   These components are listed and attributed in NOTICE.
+
+3. The core runtime spm-core is MIT licensed as well. Inside spm-core, the
+   synthetic test vectors under verification/src/test/resources/ysm/ are
+   Apache License 2.0 (verbatim upstream material) and carry their own
+   LICENSE in that directory.
+
+4. Model assets (.ysm, .bbmodel, .geo.json, .gltf / .glb, .figura, textures,
+   sounds) authored by third parties are not covered by this license and
+   remain under their respective authors' terms.
+
+5. Releases up to and including Sparkle's Morpher 2.3.2 were published under
+   the MIT License and remain so for anyone who obtained them. From 2.4.0
+   onward this repository continues under the MIT License as reproduced above.
+
+6. "Sparkle's Morpher", "SPM" and the associated logo are trademarks of the
+   copyright holder. The MIT License grants copyright permissions only; it
+   conveys no trademark rights. This project is not affiliated with, endorsed
+   by, or sponsored by Mojang Studios, Microsoft, Fabric, or NeoForge.

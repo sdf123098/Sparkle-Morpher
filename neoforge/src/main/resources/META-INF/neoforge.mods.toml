@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "${loader_version_range}"
-license = "All Rights Reserved & MIT"
+license = "${mod_license}"
 issueTrackerURL="https://github.com/sdf123098/Sparkle-Morpher/issues"
 logoFile="sparkle_morpher.png"
 

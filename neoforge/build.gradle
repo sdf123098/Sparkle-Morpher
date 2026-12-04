@@ -120,6 +120,7 @@ processResources {
             'mc_version'            : minecraft_version,
             'neoforge_version'      : neoforge_version,
             'mod_id'                : mod_id,
+            'mod_license'           : mod_license,
             'loader_version_range'  : loader_version_range,
             'neoforge_version_range': neoforge_version_range,
     ]
@@ -130,7 +131,7 @@ processResources {
         expand expandProps
     }
 
-    from(rootProject.file('LICENSE.txt')) {
+    from(rootProject.file('LICENSE')) {
         rename { 'LICENSE' }
     }
 

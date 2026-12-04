@@ -109,7 +109,7 @@ processResources {
     filesMatching('fabric.mod.json') {
         expand version: resourceModVersion
     }
-    from(rootProject.file('LICENSE.txt')) {
+    from(rootProject.file('LICENSE')) {
         rename { 'LICENSE' }
     }
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
