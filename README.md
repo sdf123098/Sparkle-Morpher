@@ -127,4 +127,4 @@ English, Chinese, Japanese and Korean follow the same section order, installatio
 
 ### License
 
-SPM uses a dual **[All Rights Reserved (ARR) & MIT](LICENSE)** license (original SPM `2.4.0+` mod code, UI, GPU/Blaze3D bridges, Cloud/Peer client, shaders and brand assets are All Rights Reserved; [`spm-core`](https://github.com/AIH-Interactive/spm-core) and historical `<= 2.3.2` portions remain MIT). Model assets retain their authors' licenses and usage terms.
+SPM is released under the **[MIT License](LICENSE)**. Original SPM `2.4.0+` mod code, UI, GPU/Blaze3D rendering bridges, Cloud/Peer client, shaders and brand assets are MIT; the core runtime [`spm-core`](https://github.com/AIH-Interactive/spm-core) is MIT as well (its synthetic test vectors under `verification/src/test/resources/ysm/` remain Apache-2.0 verbatim upstream material). Third-party code redistributed in this repository keeps its own upstream license: `org.concentus` (Opus/SILK audio) is BSD 3-Clause and `org.gagravarr` (Ogg containers) is Apache-2.0. See [NOTICE](NOTICE) for the component-by-component map. Model assets retain their authors' licenses and usage terms.
