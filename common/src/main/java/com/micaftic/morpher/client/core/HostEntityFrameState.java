@@ -16,6 +16,24 @@ public class HostEntityFrameState<T extends Entity> {
     private int currentTick;
     private Vec3 lastPosition;
     private String cachedControllerState;
+    /**
+     * 本帧的 {@link PlayerActionSnapshot} 缓存。
+     *
+     * <p>{@code ControllerActionResolver.snapshot()} 不是纯函数：它会推进
+     * {@code airborneJumpLatch} / {@code brakingFromRun} / {@code runningCoast} 这些有状态判定
+     * （{@code updateBrakingFromRun} 还把上一帧速度当基准）。同一帧里既有 {@code ctrl.*} 又有内置
+     * clip 选择，如果各采集一次快照，第二次会看到「速度没变」而把 braking 判成 false，滑步收速
+     * 的判定就永久失效。因此一帧只采集一次，两种语义都基于同一份快照派生。</p>
+     */
+    private com.micaftic.morpher.client.animation.PlayerActionSnapshot cachedActionSnapshot;
+    private boolean airborneJumpLatched;
+    /** Per-tick deceleration (blocks/tick²) above which a stop reads as "sliding to a halt". */
+    private static final double RUN_BRAKE_DECELERATION = 0.15d;
+    private static final float RUN_BRAKE_ENTRY_SPEED = 2.5f;
+    private static final float MIN_BRAKING_SPEED = 0.5f;
+    private float lastGroundSpeed = Float.NaN;
+    private boolean coastingFromRun;
+    private boolean brakingFromRun;
     public float currentTime;
     public float timeDelta;
     private Vec3 positionDelta = Vec3.ZERO;
@@ -82,6 +100,11 @@ public class HostEntityFrameState<T extends Entity> {
         this.lastPosition = null;
         this.positionDelta = Vec3.ZERO;
         this.cachedControllerState = null;
+        this.cachedActionSnapshot = null;
+        this.airborneJumpLatched = false;
+        this.lastGroundSpeed = Float.NaN;
+        this.brakingFromRun = false;
+        this.coastingFromRun = false;
         this.currentTime = 0.0f;
         this.timeDelta = 0.0f;
     }
@@ -105,6 +128,7 @@ public class HostEntityFrameState<T extends Entity> {
         this.timeDelta = newTime - oldTime;
         updatePosition(frameTime);
         this.cachedControllerState = null;
+        this.cachedActionSnapshot = null;
     }
 
     public void onTickUpdate(int newTick, int oldTick) {
@@ -145,6 +169,85 @@ public class HostEntityFrameState<T extends Entity> {
 
     public void setCachedControllerState(@Nullable String state) {
         this.cachedControllerState = state;
+    }
+
+    /** 本帧已采集的动作快照；{@code null} = 本帧还没采集过（见 {@link #cachedActionSnapshot} 的说明）。 */
+    public @Nullable com.micaftic.morpher.client.animation.PlayerActionSnapshot getCachedActionSnapshot() {
+        return this.cachedActionSnapshot;
+    }
+
+    public void setCachedActionSnapshot(
+            @Nullable com.micaftic.morpher.client.animation.PlayerActionSnapshot snapshot) {
+        this.cachedActionSnapshot = snapshot;
+    }
+
+    public boolean isAirborneJumpLatched() {
+        return this.airborneJumpLatched;
+    }
+
+    /**
+     * Latches a genuine jump/fall while airborne so crossing the jump apex (where verticalSpeed
+     * passes through {@code [-0.5, +0.15]}) does not drop JUMP back to RUN/WALK in mid-air.
+     * Cleared immediately on landing or entering water/flight/climbing/riding.
+     */
+    public boolean updateAirborneJumpLatch(boolean groundedOrSuppressed, boolean triggerAirborneJump) {
+        if (groundedOrSuppressed) {
+            this.airborneJumpLatched = false;
+        } else if (triggerAirborneJump) {
+            this.airborneJumpLatched = true;
+        }
+        return this.airborneJumpLatched;
+    }
+
+    /**
+     * Whether the entity is currently sliding to a halt from run speed.
+     *
+     * <p>Releasing sprint drops {@code isSprinting()} immediately while the player still carries
+     * 4-6 blocks/s of momentum for roughly half a second. Gait selection that only looks at the
+     * sprint flag therefore falls through RUN -> WALK -> IDLE, and every authored walk clip restarts
+     * at {@code t=0}: the default model's walk cycle then plays its whole arm swing while the player
+     * is already stopping, which reads as "the model waves twice when you brake". Holding RUN while
+     * the deceleration is still steep keeps the pose continuous and goes straight to IDLE.</p>
+     */
+    public boolean updateBrakingFromRun(float groundSpeed) {
+        boolean braking = false;
+        if (Float.isFinite(groundSpeed) && Float.isFinite(this.lastGroundSpeed)) {
+            double dt = Math.max(0.05d, getNormalizedTimeDelta());
+            double deceleration = (this.lastGroundSpeed - groundSpeed) / dt;
+            braking = deceleration > RUN_BRAKE_DECELERATION
+                    && this.lastGroundSpeed > RUN_BRAKE_ENTRY_SPEED
+                    && groundSpeed > MIN_BRAKING_SPEED;
+        }
+        this.brakingFromRun = braking;
+        this.lastGroundSpeed = groundSpeed;
+        return braking;
+    }
+
+    /**
+     * Tracks whether the current slide-to-halt started from a sprint.
+     *
+     * <p>Only a run that was actually sprinting keeps the run pose while the keys are released;
+     * a walk that stops keeps its walk pose. Collapsing both onto RUN made every walk stop show a
+     * run-pose flick before IDLE.</p>
+     */
+    public boolean updateRunCoast(boolean sprinting, float groundSpeed) {
+        if (!Float.isFinite(groundSpeed)) {
+            return this.coastingFromRun;
+        }
+        if (sprinting && groundSpeed > RUN_BRAKE_ENTRY_SPEED) {
+            this.coastingFromRun = true;
+        } else if (groundSpeed <= EPSILON) {
+            this.coastingFromRun = false;
+        }
+        return this.coastingFromRun;
+    }
+
+    public boolean isCoastingFromRun() {
+        return this.coastingFromRun;
+    }
+
+    public boolean isBrakingFromRun() {
+        return this.brakingFromRun;
     }
 
     public float getNormalizedTimeDelta() {

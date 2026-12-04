@@ -751,8 +751,10 @@ public final class HostMolangBindings {
             values.put("ysm.shoot_item_id", MolangValue.text(accessor.getOwnerItemId()));
         }
 
-        // ctrl.* state predicates from authoritative ControllerActionResolver
-        String currentCtrlState = ControllerActionResolver.resolve(event);
+        // ctrl.* state predicates from authoritative ControllerActionResolver (YSM semantics:
+        // run = onGround && sprinting, jump = !onGround && !inWater). Separate from the built-in clip
+        // gait so host convergence patches never leak into the author-visible ctrl.* interface.
+        String currentCtrlState = ControllerActionResolver.resolveController(event);
         for (String[] entry : CTRL_STATE_ENTRIES) {
             values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
@@ -1147,9 +1149,14 @@ public final class HostMolangBindings {
         ModelBoneView bone = pose == null ? null : pose.getBone(BoneIds.id(name));
         if (bone == null) return MolangValue.missing();
         return switch (channel) {
+            // YSM reports degrees with X/Y negated (ModelBuiltins#boneRotation: -toDegrees(rotX),
+            // -toDegrees(rotY), +toDegrees(rotZ)). Models feed the result back into their own
+            // integrators, so a sign flip is not cosmetic: Trissy's hair feedback loop
+            // (hairdelta_input = -4*(ysm.bone_rot('BackHair_M1').x - v.NewHairSimulator_Pa0))
+            // turns a wrong sign into positive feedback and diverges to 1e4 within a second.
             case ROT -> MolangValue.struct(Map.of(
-                    "x", safeNumber(Math.toDegrees(bone.getRotationX())),
-                    "y", safeNumber(Math.toDegrees(bone.getRotationY())),
+                    "x", safeNumber(-Math.toDegrees(bone.getRotationX())),
+                    "y", safeNumber(-Math.toDegrees(bone.getRotationY())),
                     "z", safeNumber(Math.toDegrees(bone.getRotationZ()))));
             case POS -> MolangValue.struct(Map.of(
                     "x", safeNumber(bone.getPositionX()),

@@ -1,4 +1,6 @@
 package com.micaftic.morpher.client.renderer;
+import com.micaftic.morpher.client.render.GlowAdditiveRenderTypes;
+import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 
 import com.micaftic.morpher.client.renderer.CustomEntityTranslucentRenderType;
@@ -29,7 +31,22 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         if (vertexConsumer == null) {
             vertexConsumer = bufferSource.getBuffer(renderType);
         }
-        ModelRendererBridge.renderMesh(vertexConsumer, poseStack.last(), model.getGeoModel(), model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5, animatable.getTextureLocation());
+        // Glow bones get their own translucent-emissive pass so the authored soft-alpha edges of
+        // a glow texture survive instead of being flattened by the cutout threshold. The base
+        // pass keeps every non-glow bone; both passes share the same geometry and light data.
+        VertexConsumer baseConsumer = vertexConsumer != null ? vertexConsumer : bufferSource.getBuffer(renderType);
+        ModelRendererBridge.renderMeshPass(baseConsumer, poseStack.last(), model.getGeoModel(),
+                model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5,
+                animatable.getTextureLocation(), ModelRendererBridge.BoneRenderPass.NON_GLOW);
+        if (ConfigPolicies.render().glowAdditiveBlend() && bufferSource != null) {
+            RenderType glowType = GlowAdditiveRenderTypes.of(animatable.getTextureLocation());
+            if (glowType != null) {
+                VertexConsumer glowConsumer = bufferSource.getBuffer(glowType);
+                ModelRendererBridge.renderMeshPass(glowConsumer, poseStack.last(), model.getGeoModel(),
+                        model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5,
+                        animatable.getTextureLocation(), ModelRendererBridge.BoneRenderPass.GLOW);
+            }
+        }
         setCurrentModelRenderCycle(RenderCycle.REPEATED);
     }
 

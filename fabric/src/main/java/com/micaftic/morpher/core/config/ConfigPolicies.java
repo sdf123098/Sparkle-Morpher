@@ -37,6 +37,7 @@ public final class ConfigPolicies {
         boolean useCompat = bool(GeneralConfig.USE_COMPATIBILITY_RENDERER, false);
         boolean useGpu = bool(GeneralConfig.USE_GPU_RENDERER, true);
         boolean disableGlow = bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true);
+        boolean glowAdditive = bool(GeneralConfig.GLOW_ADDITIVE_BLEND, true);
         boolean animLod = bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
         RenderPolicy c = cachedRender;
         if (c != null
@@ -49,10 +50,11 @@ public final class ConfigPolicies {
                 && c.useCompatibilityRenderer == useCompat
                 && c.useGpuRenderer == useGpu
                 && c.disableModelGlowInShaderpack == disableGlow
+                && c.glowAdditiveBlend == glowAdditive
                 && c.animationDistanceLod == animLod) {
             return c;
         }
-        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, useCompat, useGpu, disableGlow, animLod);
+        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, useCompat, useGpu, disableGlow, glowAdditive, animLod);
         cachedRender = next;
         return next;
     }
@@ -264,6 +266,7 @@ public final class ConfigPolicies {
                                boolean disableProjectileModel, boolean disableVehicleModel,
                                boolean disableExternalFirstPersonAnimation, boolean useCompatibilityRenderer,
                                boolean useGpuRenderer, boolean disableModelGlowInShaderpack,
+                               boolean glowAdditiveBlend,
                                boolean animationDistanceLod) {
     }
 

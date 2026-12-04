@@ -4,6 +4,7 @@ import com.micaftic.morpher.capability.PlayerCapability;
 import com.micaftic.morpher.client.core.HostActionEvent;
 import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.core.HostEntityFrameState;
+import com.micaftic.morpher.client.entity.PlayerEntityFrameState;
 import com.micaftic.morpher.client.entity.IPreviewAnimatable;
 import com.micaftic.morpher.core.compat.parcool.ParcoolCompat;
 import dev.spm.core.api.action.ActionId;
@@ -62,6 +63,16 @@ public final class ControllerActionResolver {
      */
     private static final float TAKEOFF_VERTICAL_SPEED = 0.15f;
     private static final float FALL_VERTICAL_SPEED = 0.5f;
+    /**
+     * Below this horizontal speed the <b>SPM built-in</b> run clip reads as running in place; the gait
+     * resolver falls back to walk. It must never leak into {@code ctrl.run}: YSM's own
+     * {@code AnimationRegister} registers {@code run = player.onGround() && player.isSprinting()} with
+     * no speed threshold, and authored models (e.g. Aly-Deepseek's {@code 奔跑} state, whose only two
+     * entries are gated on {@code v.roaming.run}) cannot enter their run state at all when the host
+     * withholds {@code ctrl.run} while sprinting at ≤ 2.5 m/s (sprint start, wall contact, uphill,
+     * water edge, hunger/slow effects). See {@link #resolveControllerState(PlayerActionSnapshot)}.
+     */
+    private static final float RUN_MIN_SPEED = 2.5f;
 
     private ControllerActionResolver() {
     }
@@ -77,9 +88,69 @@ public final class ControllerActionResolver {
         if (cachedState != null) {
             return cachedState;
         }
-        String state = resolve(animatable, entity, event);
+        String state = (animatable instanceof IPreviewAnimatable || isParcooling(entity))
+                ? PlayerActionState.NONE.animationName()
+                : resolveState(cachedSnapshot(event)).animationName();
         tracker.setCachedControllerState(state);
         return state;
+    }
+
+    /**
+     * {@code ctrl.*} 谓词的帧内状态解析 —— <b>YSM 原版语义</b>，与内置 clip 的
+     * {@link #resolve(HostActionEvent)} 分开。
+     *
+     * <p>为什么要分成两条：{@code ctrl.*} 是模型作者读的接口，YSM
+     * （{@code AnimationRegister}）给出的定义是
+     * {@code run = onGround && isSprinting()}、{@code walk = onGround && limbSwingAmount > MIN_SPEED}、
+     * {@code jump = !onGround && !isInWater()}；而 SPM 内置 clip 需要额外的抗抖动收敛
+     * （{@code RUN_MIN_SPEED} 防止跑原地、{@code airborneJumpLatch} 防止单帧
+     * {@code onGround=false} 抢播跳跃）。把两者绑成同一个状态，收敛补丁就会污染作者可见的语义。</p>
+     *
+     * <p>两者共用<b>同一份</b>帧内快照（{@link #cachedSnapshot(HostActionEvent)}）：快照采集会推进
+     * latch / braking / coast 这些有状态判定，一帧采集两次会让它们失真。</p>
+     */
+    public static String resolveController(HostActionEvent<?> event) {
+        if (event == null || !(event.getAnimatable().getEntity() instanceof LivingEntity entity)) {
+            return PlayerActionState.NONE.animationName();
+        }
+        HostAnimatable<?> animatable = event.getAnimatable();
+        if (animatable instanceof IPreviewAnimatable || isParcooling(entity)) {
+            return PlayerActionState.NONE.animationName();
+        }
+        PlayerActionSnapshot snapshot = animatable.getPositionTracker().getCachedActionSnapshot();
+        if (snapshot == null) {
+            snapshot = cachedSnapshot(event);
+        }
+        if (snapshot == null) {
+            return PlayerActionState.NONE.animationName();
+        }
+        return resolveControllerState(snapshot).animationName();
+    }
+
+    /**
+     * 帧内动作快照：同一帧内多处求值只采集一次。
+     *
+     * <p>返回 {@code null} 表示这条事件不属于 LivingEntity（无法采集）。</p>
+     */
+    public static @Nullable PlayerActionSnapshot cachedSnapshot(HostActionEvent<?> event) {
+        if (event == null) {
+            return null;
+        }
+        HostAnimatable<?> animatable = event.getAnimatable();
+        if (animatable == null) {
+            return null;
+        }
+        HostEntityFrameState<?> tracker = animatable.getPositionTracker();
+        PlayerActionSnapshot cached = tracker.getCachedActionSnapshot();
+        if (cached != null) {
+            return cached;
+        }
+        if (!(animatable.getEntity() instanceof LivingEntity entity)) {
+            return null;
+        }
+        PlayerActionSnapshot snapshot = snapshot(animatable, entity, event);
+        tracker.setCachedActionSnapshot(snapshot);
+        return snapshot;
     }
 
     /** String 兼容层：映射为统一的 {@link PlayerActionState} 后再取动画名。 */
@@ -104,15 +175,27 @@ public final class ControllerActionResolver {
         boolean onGround = entity.onGround();
         boolean inWater = entity.isInWater();
         boolean swimmingPose = entity.getPose() == Pose.SWIMMING;
+        boolean flying = isFlying(animatable, entity);
+        boolean elytraFlying = entity.getPose() == Pose.FALL_FLYING && entity.isFallFlying();
+        boolean onClimbable = entity.onClimbable();
+        boolean riding = isRidingAliveVehicle(entity);
+        boolean groundedOrSuppressed = onGround || inWater || onClimbable || flying || elytraFlying
+                || riding || entity.isSwimming() || swimmingPose;
+        boolean triggerAirborneJump = !groundedOrSuppressed
+                && (verticalSpeed > TAKEOFF_VERTICAL_SPEED
+                || verticalSpeed < -FALL_VERTICAL_SPEED
+                || !moving);
+        boolean airborneJumpLatched = tracker.updateAirborneJumpLatch(groundedOrSuppressed, triggerAirborneJump);
+        boolean brakingFromRun = tracker.updateBrakingFromRun(groundSpeed);
         return new PlayerActionSnapshot(
                 entity.isDeadOrDying(),
                 entity.isAutoSpinAttack(),
                 entity.getPose() == Pose.SLEEPING,
                 entity.isSwimming(),
                 swimmingPose,
-                entity.onClimbable(),
-                isFlying(animatable, entity),
-                entity.getPose() == Pose.FALL_FLYING && entity.isFallFlying(),
+                onClimbable,
+                flying,
+                elytraFlying,
                 inWater,
                 onGround,
                 entity.getPose() == Pose.CROUCHING,
@@ -120,12 +203,120 @@ public final class ControllerActionResolver {
                 entity.hurtTime > 0,
                 moving,
                 verticalSpeed,
-                isRidingAliveVehicle(entity)
+                riding,
+                airborneJumpLatched,
+                groundSpeed,
+                brakingFromRun,
+                hasMovementInput(animatable, entity),
+                tracker.updateRunCoast(entity.isSprinting(), groundSpeed)
         );
     }
 
-    /** 快照 → 状态映射（纯函数；RIDE 最先压制其余状态，与历史"骑乘即无动作"优先级一致）。 */
+    /**
+     * 快照 → 状态映射（纯函数；RIDE 最先压制其余状态，与历史"骑乘即无动作"优先级一致）。
+     *
+     * <p>这条链是 <b>SPM 内置 clip 的步态选择</b>：带 {@code RUN_MIN_SPEED} 降级、跳跃 latch 等
+     * 抗抖动收敛。{@code ctrl.*} 的 YSM 语义见 {@link #resolveControllerState(PlayerActionSnapshot)}。</p>
+     */
     public static PlayerActionState resolveState(PlayerActionSnapshot state) {
+        PlayerActionState priority = resolvePriorityState(state);
+        if (priority != null) {
+            return priority;
+        }
+        if (!state.onGround() && !state.inWater()) {
+            // Only a take-off (climbing) or a real fall may claim the JUMP state. A single leaked
+            // onGround=false frame while walking keeps WALK: returning IDLE here would be worse,
+            // because authored idle controllers then re-roll their random pose and lock a 10-16 s
+            // idle clip onto a walking player.
+            boolean takeOff = state.verticalSpeed() > TAKEOFF_VERTICAL_SPEED;
+            boolean falling = state.verticalSpeed() < -FALL_VERTICAL_SPEED;
+            if (state.airborneJumpLatched() || takeOff || falling || !state.moving()) {
+                return PlayerActionState.JUMP;
+            }
+            // Leaked airborne frame while moving: keep the ground gait the player is actually in.
+            // Falling through to the onGround-gated branches below would return IDLE, which makes
+            // authored idle controllers re-roll and lock a long idle clip onto a moving player.
+            if (state.crouching()) {
+                return PlayerActionState.SNEAK;
+            }
+            if (isRunning(state)) {
+                return PlayerActionState.RUN;
+            }
+            return PlayerActionState.WALK;
+        }
+        if (state.onGround() && state.crouching() && state.moving()) {
+            return PlayerActionState.SNEAK;
+        }
+        if (state.onGround() && state.crouching()) {
+            return PlayerActionState.SNEAKING;
+        }
+        if (state.onGround() && state.moving() && isRunning(state)) {
+            return PlayerActionState.RUN;
+        }
+        if (state.onGround() && state.moving()) {
+            // Coasting: the movement keys are already released but the entity still slides. Entering
+            // WALK here restarts the walk clip (and its arm channel) while the player is stopping,
+            // which is what read as the model waving twice when a sprint ended. Keep the run pose
+            // until the slide ends, then drop straight to IDLE.
+            if (!state.movementInput() && state.coastingFromRun()) {
+                return PlayerActionState.RUN;
+            }
+            return PlayerActionState.WALK;
+        }
+        return PlayerActionState.IDLE;
+    }
+
+    /**
+     * 快照 → {@code ctrl.*} 谓词状态，语义按 YSM {@code AnimationRegister} 原版对齐：
+     *
+     * <pre>
+     * run  (LOW)    = onGround &amp;&amp; isSprinting()           // 无速度阈值
+     * walk (LOW)    = onGround &amp;&amp; limbSwingAmount &gt; MIN_SPEED
+     * jump (NORMAL) = !onGround &amp;&amp; !isInWater()
+     * idle (LOWEST) = 其余
+     * </pre>
+     *
+     * <p>YSM 的 ORIGINAL 语义里没有 {@code RUN_MIN_SPEED}，也没有空中 latch：冲刺起步、贴墙、
+     * 上坡、水中边缘、被减速时 {@code ctrl.run} 仍然为 true，作者写的
+     * {@code 奔跑 ← v.roaming.run==0/1} 这类「全条件状态」才进得去；{@code ctrl.jump} 只要离地且
+     * 不在水里就为 true（跳起后穿过最高点时也不会掉回 walk，YSM 自己就是靠这条谓词而不是
+     * 垂直速度守门的）。</p>
+     *
+     * <p>骑乘/死亡/激流/睡眠/游泳/攀爬/鞘翅/飞行/受击/潜行这些高优先状态与内置 clip 链完全共用
+     * （{@link #resolvePriorityState(PlayerActionSnapshot)}），两条链只在「跑/走/跳」三档上不同。</p>
+     */
+    public static PlayerActionState resolveControllerState(PlayerActionSnapshot state) {
+        PlayerActionState priority = resolvePriorityState(state);
+        if (priority != null) {
+            return priority;
+        }
+        // YSM: jump = !onGround && !isInWater (Priority.NORMAL，先于 run/walk 求值)。
+        if (!state.onGround() && !state.inWater()) {
+            return PlayerActionState.JUMP;
+        }
+        if (state.onGround() && state.crouching() && state.moving()) {
+            return PlayerActionState.SNEAK;
+        }
+        if (state.onGround() && state.crouching()) {
+            return PlayerActionState.SNEAKING;
+        }
+        // YSM: run = onGround && isSprinting() —— 不看速度，也不看 moving。
+        if (state.onGround() && state.sprinting()) {
+            return PlayerActionState.RUN;
+        }
+        // YSM: walk = onGround && limbSwingAmount > MIN_SPEED。
+        if (state.onGround() && state.moving()) {
+            return PlayerActionState.WALK;
+        }
+        // YSM: idle = true (LOWEST)。
+        return PlayerActionState.IDLE;
+    }
+
+    /**
+     * 两条状态链共用的高优先状态（骑乘 &gt; 死亡 &gt; 激流 &gt; 睡眠 &gt; 游泳 &gt; 攀爬 &gt; 鞘翅 &gt;
+     * 飞行 &gt; 水中浮空 &gt; 受击）。返回 {@code null} 表示没有命中，交给调用方按各自的步态链继续。
+     */
+    private static @Nullable PlayerActionState resolvePriorityState(PlayerActionSnapshot state) {
         if (state.riding()) {
             return PlayerActionState.RIDE;
         }
@@ -168,40 +359,22 @@ public final class ControllerActionResolver {
         if (state.attacked()) {
             return PlayerActionState.ATTACKED;
         }
-        if (!state.onGround() && !state.inWater()) {
-            // Only a take-off (climbing) or a real fall may claim the JUMP state. A single leaked
-            // onGround=false frame while walking keeps WALK: returning IDLE here would be worse,
-            // because authored idle controllers then re-roll their random pose and lock a 10-16 s
-            // idle clip onto a walking player.
-            boolean takeOff = state.verticalSpeed() > TAKEOFF_VERTICAL_SPEED;
-            boolean falling = state.verticalSpeed() < -FALL_VERTICAL_SPEED;
-            if (takeOff || falling || !state.moving()) {
-                return PlayerActionState.JUMP;
-            }
-            // Leaked airborne frame while moving: keep the ground gait the player is actually in.
-            // Falling through to the onGround-gated branches below would return IDLE, which makes
-            // authored idle controllers re-roll and lock a long idle clip onto a moving player.
-            if (state.crouching()) {
-                return PlayerActionState.SNEAK;
-            }
-            if (state.sprinting()) {
-                return PlayerActionState.RUN;
-            }
-            return PlayerActionState.WALK;
-        }
-        if (state.onGround() && state.crouching() && state.moving()) {
-            return PlayerActionState.SNEAK;
-        }
-        if (state.onGround() && state.crouching()) {
-            return PlayerActionState.SNEAKING;
-        }
-        if (state.onGround() && state.sprinting() && state.moving()) {
-            return PlayerActionState.RUN;
-        }
-        if (state.onGround() && state.moving()) {
-            return PlayerActionState.WALK;
-        }
-        return PlayerActionState.IDLE;
+        return null;
+    }
+
+    /**
+     * Sprint flag plus a sanity check on the actual speed: releasing sprint keeps the flag for a
+     * moment while the player is already down to walking pace, and playing the run clip at 0.8 b/s
+     * reads as running in place (and makes RUN/WALK flicker at the tail of every stop).
+     * A snapshot without speed information (hand-built in tests, or a tracker that has not sampled
+     * yet) is trusted as-is.
+     *
+     * <p><b>只服务 SPM 内置 clip 的 run/walk 选择</b>（{@link #resolveState(PlayerActionSnapshot)}）。
+     * 模型作者读的 {@code ctrl.run} 走 {@link #resolveControllerState(PlayerActionSnapshot)}，
+     * 不看这个速度门槛 —— 否则冲刺起步/贴墙/上坡时作者写的「奔跑」状态进不去。</p>
+     */
+    private static boolean isRunning(PlayerActionSnapshot state) {
+        return state.sprinting() && (state.groundSpeed() <= 0.0f || state.groundSpeed() > RUN_MIN_SPEED);
     }
 
     public static boolean isState(String expectedState, HostAnimatable<?> animatable, LivingEntity entity, HostActionEvent<?> event) {
@@ -218,6 +391,14 @@ public final class ControllerActionResolver {
 
     public static float getVerticalSpeed(LivingEntity entity, HostEntityFrameState<?> tracker) {
         return tracker.getVerticalSpeed(entity);
+    }
+
+    private static boolean hasMovementInput(HostAnimatable<?> animatable, LivingEntity entity) {
+        HostEntityFrameState<?> tracker = animatable == null ? null : animatable.getPositionTracker();
+        if (tracker instanceof PlayerEntityFrameState playerTracker) {
+            return playerTracker.hasMovementInput();
+        }
+        return entity instanceof net.minecraft.world.entity.player.Player;
     }
 
     public static boolean isFlying(HostAnimatable<?> animatable, LivingEntity entity) {

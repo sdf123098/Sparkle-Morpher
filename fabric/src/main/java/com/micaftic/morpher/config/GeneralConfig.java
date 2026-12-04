@@ -37,6 +37,8 @@ public class GeneralConfig {
     public static ForgeConfigSpec.EnumValue<NativeSimdPolicy> NATIVE_SIMD_POLICY;
 
     public static ForgeConfigSpec.BooleanValue DISABLE_MODEL_GLOW_IN_SHADERPACK;
+    /** Glow bones in a translucent-emissive pass so soft alpha edges survive; see GlowAdditiveRenderTypes. */
+    public static ForgeConfigSpec.BooleanValue GLOW_ADDITIVE_BLEND;
     public static ForgeConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ForgeConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
@@ -185,6 +187,8 @@ public class GeneralConfig {
         NATIVE_SIMD_POLICY = builder.defineEnum("NativeSimdPolicy", NativeSimdPolicy.OFF);
         builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active.");
         DISABLE_MODEL_GLOW_IN_SHADERPACK = builder.define("DisableModelGlowInShaderpack", true);
+        builder.comment("Draw ysmGlow bones in a translucent-emissive pass so a glow texture's soft alpha edges survive instead of being flattened by the cutout threshold. DEFAULT ON; turn off to fall back to the plain cutout look.");
+        GLOW_ADDITIVE_BLEND = builder.define("GlowAdditiveBlend", true);
         builder.comment("Disable the per-cube face cull baked into models. Turn this on if a model loses faces/parts at certain angles. Changing it reloads models.");
         DISABLE_MODEL_FACE_CULLING = builder.define("DisableModelFaceCulling", false);
         ROULETTE_CONTENT_MODE = builder.defineEnum("RouletteContentMode", RouletteContentMode.ORIGINAL);
