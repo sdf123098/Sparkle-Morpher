@@ -24,8 +24,40 @@ public record PlayerActionSnapshot(
         boolean attacked,
         boolean moving,
         float verticalSpeed,
-        boolean riding
+        boolean riding,
+        boolean airborneJumpLatched,
+        float groundSpeed,
+        boolean brakingFromRun,
+        /** Whether the player is actually holding a movement key this frame. Coasting to a halt after
+         *  releasing the keys must not restart the walk clip, which is what made the model flick its
+         *  arms twice when a sprint ended. */
+        boolean movementInput,
+        /** True when the current slide-to-halt started from a sprint (see HostEntityFrameState#updateRunCoast). */
+        boolean coastingFromRun
 ) {
+
+    public PlayerActionSnapshot(
+            boolean deadOrDying,
+            boolean riptide,
+            boolean sleeping,
+            boolean swimming,
+            boolean swimmingPose,
+            boolean onClimbable,
+            boolean flying,
+            boolean elytraFlying,
+            boolean inWater,
+            boolean onGround,
+            boolean crouching,
+            boolean sprinting,
+            boolean attacked,
+            boolean moving,
+            float verticalSpeed,
+            boolean riding
+    ) {
+        this(deadOrDying, riptide, sleeping, swimming, swimmingPose, onClimbable,
+                flying, elytraFlying, inWater, onGround, crouching, sprinting, attacked, moving, verticalSpeed, riding,
+                false, 0.0f, false, true, false);
+    }
 
     public static Builder builder() {
         return new Builder();
@@ -53,7 +85,8 @@ public record PlayerActionSnapshot(
             boolean riding
     ) {
         return new PlayerActionSnapshot(deadOrDying, riptide, sleeping, swimming, swimmingPose, onClimbable,
-                flying, elytraFlying, inWater, onGround, crouching, sprinting, attacked, moving, verticalSpeed, riding);
+                flying, elytraFlying, inWater, onGround, crouching, sprinting, attacked, moving, verticalSpeed, riding,
+                false, 0.0f, false, true, false);
     }
 
     public static final class Builder {
@@ -74,6 +107,11 @@ public record PlayerActionSnapshot(
         private boolean moving;
         private float verticalSpeed;
         private boolean riding;
+        private boolean airborneJumpLatched;
+        private float groundSpeed;
+        private boolean brakingFromRun;
+        private boolean movementInput = true;
+        private boolean coastingFromRun;
 
         private Builder() {
         }
@@ -158,9 +196,35 @@ public record PlayerActionSnapshot(
             return this;
         }
 
+        public Builder airborneJumpLatched(boolean airborneJumpLatched) {
+            this.airborneJumpLatched = airborneJumpLatched;
+            return this;
+        }
+
+        public Builder groundSpeed(float groundSpeed) {
+            this.groundSpeed = groundSpeed;
+            return this;
+        }
+
+        public Builder brakingFromRun(boolean brakingFromRun) {
+            this.brakingFromRun = brakingFromRun;
+            return this;
+        }
+
+        public Builder movementInput(boolean movementInput) {
+            this.movementInput = movementInput;
+            return this;
+        }
+
+        public Builder coastingFromRun(boolean coastingFromRun) {
+            this.coastingFromRun = coastingFromRun;
+            return this;
+        }
+
         public PlayerActionSnapshot build() {
             return new PlayerActionSnapshot(deadOrDying, riptide, sleeping, swimming, swimmingPose, onClimbable,
-                    flying, elytraFlying, inWater, onGround, crouching, sprinting, attacked, moving, verticalSpeed, riding);
+                    flying, elytraFlying, inWater, onGround, crouching, sprinting, attacked, moving, verticalSpeed, riding,
+                    airborneJumpLatched, groundSpeed, brakingFromRun, movementInput, coastingFromRun);
         }
     }
 }

@@ -56,7 +56,12 @@ public class PlayerAnimationController {
         });
         registerController("vehicle", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new LivingMovementAnimationPredicate()));
         registerSlotController("pre_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
-        registerController("main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 2.0f, new ActionMainChannelPredicate()));
+        // No cross-fade on the main locomotion slot. Measured steady-state arm poses for idle (0.7 rad)
+        // and walk (0.6 rad) are nearly identical, so a linear blend between them cannot produce the
+        // +0.5 rad bump that was visible at the start of every walk; that bump comes from the blend
+        // itself (the transition captures a stale pose snapshot and the layers over-shoot). Cutting
+        // straight to the new clip removes the artifact and is invisible because the poses match.
+        registerController("main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new ActionMainChannelPredicate()));
         registerSlotController("post_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerSlotController("pre_hold", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerController("hold_offhand", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new OffHandHoldPredicate()));

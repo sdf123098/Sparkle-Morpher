@@ -96,10 +96,11 @@ final class SpmCoreBoneMatrixWriterTest {
         for (int i = 0; i < 16; i++) {
             assertEquals(expRootArr[i], readRoot[i], 1e-4f, "root matrix element " + i);
         }
-        // root tail (float): non-glow -> meta.z = 0.0
+        // root tail (float): non-glow -> meta.z = 0.0, meta.w (glow) = 0.0
         assertEquals((float) 0x00F0, outFloat.getFloat(128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(132), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(136), 1e-4f);
+        assertEquals(0.0f, outFloat.getFloat(140), 1e-4f);
 
         // child matrix & glow light + hidden=0 + emissive(meta.z)=1.0
         float[] readChild = new float[16];
@@ -114,6 +115,7 @@ final class SpmCoreBoneMatrixWriterTest {
         assertEquals((float) SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outFloat.getFloat(144 + 128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(144 + 132), 1e-4f);
         assertEquals(1.0f, outFloat.getFloat(144 + 136), 1e-4f);
+        assertEquals(1.0f, outFloat.getFloat(144 + 140), 1e-4f, "glow bone must set meta.w=1");
 
         // hidden_child hidden=1.0, emissive=0.0
         assertEquals(1.0f, outFloat.getFloat(2 * 144 + 132), 1e-4f);
@@ -138,8 +140,10 @@ final class SpmCoreBoneMatrixWriterTest {
         assertEquals(0x00F0, outInt.getInt(128));
         assertEquals(0, outInt.getInt(132));
         assertEquals(0, outInt.getInt(136));
+        assertEquals(0, outInt.getInt(140));
         assertEquals(SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outInt.getInt(144 + 128));
         assertEquals(1, outInt.getInt(144 + 136));
+        assertEquals(1, outInt.getInt(144 + 140), "int tail must also carry the glow flag at meta.w");
         assertEquals(1, outInt.getInt(2 * 144 + 132));
         assertEquals(0, outInt.getInt(2 * 144 + 136));
 

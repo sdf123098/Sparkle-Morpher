@@ -16,6 +16,7 @@ layout(location = 3) in vec2 texCoord0;
 layout(location = 4) flat in int packedLight;
 layout(location = 5) flat in uint cullable;
 layout(location = 6) flat in float facingSign;
+layout(location = 7) flat in float boneGlow;
 
 #ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
@@ -44,6 +45,10 @@ void main() {
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
 
     ivec2 lightUv = ivec2(packedLight & 0xFFFF, (packedLight >> 16) & 0xFFFF);
+    // Glowing bone (meta.w = 1): full-bright lightmap texel, identical to packedLight 0x00F000F0.
+    if (boneGlow > 0.5) {
+        lightUv = ivec2(240, 240);
+    }
     color *= sample_lightmap(Sampler2, lightUv);
 
     #ifdef OIT_ACCUMULATE

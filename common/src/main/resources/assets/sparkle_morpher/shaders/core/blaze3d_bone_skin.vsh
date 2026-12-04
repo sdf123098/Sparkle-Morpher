@@ -22,6 +22,10 @@ layout(location = 3) out vec2 texCoord0;
 layout(location = 4) flat out int packedLight;
 layout(location = 5) flat out uint cullable;
 layout(location = 6) flat out float facingSign;
+// Per-bone glow flag from the tail's fourth component (meta.w). 1.0 = ysmGlow / ysm.bone_glow
+// bone: the fragment stage forces the lightmap to full bright for it, exactly like the Java
+// paths do by writing packedLight = 0xf000f0.
+layout(location = 7) flat out float boneGlow;
 
 mat4 readBoneMatrix(int bone, int baseTexel) {
     int offset = bone * 9 + baseTexel;
@@ -45,6 +49,7 @@ void main() {
         packedLight = 0;
         cullable = 0u;
         facingSign = 1.0;
+        boneGlow = 0.0;
         return;
     }
 
@@ -57,7 +62,10 @@ void main() {
     sphericalVertexDistance = fog_spherical_distance(eyePos.xyz);
     cylindricalVertexDistance = fog_cylindrical_distance(eyePos.xyz);
     packedLight = int(round(meta.x));
-    bool emissive = meta.z > 0.5;
+    // meta.w carries the per-bone glow flag; a glowing bone is also emissive in YSM semantics
+    // (no directional light term), so it is treated as such even if meta.z were left at 0.
+    boneGlow = meta.w > 0.5 ? 1.0 : 0.0;
+    bool emissive = meta.z > 0.5 || boneGlow > 0.5;
     vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
     texCoord0 = UV0;
     cullable = Cullable;

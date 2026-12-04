@@ -15,6 +15,7 @@ layout(location = 3) in vec2 texCoord0;
 layout(location = 4) flat in int packedLight;
 layout(location = 5) flat in uint cullable;
 layout(location = 6) flat in float facingSign;
+layout(location = 7) flat in float boneGlow;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -38,6 +39,12 @@ void main() {
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
 
     ivec2 lightUv = ivec2(packedLight & 0xFFFF, (packedLight >> 16) & 0xFFFF);
+    // Glowing bone: clamp the lightmap coordinate to the full-bright texel (240, 240), which is
+    // exactly what packedLight = 0x00F000F0 samples. Doing it here means glow survives even when a
+    // producer left the ambient light in meta.x.
+    if (boneGlow > 0.5) {
+        lightUv = ivec2(240, 240);
+    }
     color *= sample_lightmap(Sampler2, lightUv);
 
     fragColor = apply_fog(color, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);

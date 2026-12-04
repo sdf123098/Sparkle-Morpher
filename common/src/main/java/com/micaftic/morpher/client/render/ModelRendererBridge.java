@@ -39,6 +39,25 @@ public class ModelRendererBridge {
     private static final boolean FORCE_CORE_NATIVE_RIGID = Boolean.getBoolean("spm.force.core.native.rigid");
     private static final AtomicBoolean LOGGED_NATIVE_RIGID_BYPASS = new AtomicBoolean(false);
 
+    // ---- glow diagnostics (opt-in, no behavior change) ---------------------
+    // Enable with -Dsm.glow.debug=true. Logs at most GLOW_DEBUG_EVERY draw calls apart, and at most
+    // GLOW_DEBUG_BONES glow bones per logged call, so a session cannot flood the log.
+    private static final boolean GLOW_DEBUG = Boolean.getBoolean("sm.glow.debug");
+    private static final int GLOW_DEBUG_EVERY = 120;
+    /**
+     * Per-call cap on per-bone lines. It used to be 3, which is why a world log could only ever show
+     * {@code ysmGlowhaloC/C2/C3}: the other glow bones were never printed, so "45 seen / 8 emitted"
+     * looked like "only 3 bones exist". 45 covers Trissy's 45 {@code ysmGlow*} bones in a single
+     * call; {@link #GLOW_DEBUG_EVERY} still bounds the total volume.
+     */
+    private static final int GLOW_DEBUG_BONES = 45;
+    private static final java.util.concurrent.atomic.AtomicLong GLOW_DEBUG_TICKS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    private static boolean glowDebugFrame() {
+        return GLOW_DEBUG && GLOW_DEBUG_TICKS.incrementAndGet() % GLOW_DEBUG_EVERY == 0;
+    }
+
     public enum BoneRenderPass {
         ALL,
         NON_GLOW,
@@ -233,6 +252,21 @@ public class ModelRendererBridge {
             renderBoneOrder = scratch.fallbackRenderOrder(boneCount);
         }
 
+        boolean glowDebug = glowDebugFrame();
+        int glowDebugLogged = 0;
+        // Glow accounting (diagnostic only, gated by -Dsm.glow.debug): separates "the glow bone was
+        // never emitted" from "emitted full-bright but still dark", which need different fixes.
+        int glowSeen = 0;
+        int glowEmitted = 0;
+        int glowEmittedQuads = 0;
+        int glowSkipInvisible = 0;
+        int glowSkipPass = 0;
+        int glowSkipMask = 0;
+        int glowSkipNoCubes = 0;
+        StringBuilder glowSkippedNames = null;
+        /** Names of glow bones culled by {@code boneVisible}; the survivors alone cannot explain the gap. */
+        StringBuilder glowCulledNames = null;
+
         Matrix4f rootPoseMat = pose.pose();
         Matrix3f rootNormalMC = pose.normal();
         float r00 = rootPoseMat.m00(), r01 = rootPoseMat.m01(), r02 = rootPoseMat.m02(), r03 = rootPoseMat.m03();
@@ -256,20 +290,58 @@ public class ModelRendererBridge {
 
         for (int orderIndex = 0; orderIndex < renderBoneOrder.length; orderIndex++) {
             int i = renderBoneOrder[orderIndex];
-            if (i < 0 || i >= boneCount || !boneVisible[i]) {
+            if (i < 0 || i >= boneCount) {
                 continue;
             }
 
             BuiltModel.BakedBone bone = mesh.bakedBones.get(i);
             boolean boneGlowing = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.isBoneGlowing(bone, i, stateBuffer);
+            if (glowDebug && boneGlowing) {
+                glowSeen++;
+                // Logged before the visibility gate on purpose: a glow bone culled here is exactly
+                // the case the log has to name, otherwise only the survivors get printed and the
+                // "seen=45 emitted=8" gap stays unexplained. Culled names are also accumulated so
+                // one summary line carries the whole list.
+                if (glowDebugLogged < GLOW_DEBUG_BONES) {
+                    glowDebugLogged++;
+                    logGlowBone(bone, i, boneGlowing, boneVisible[i], boneRenderPass, packedLight, disableGlow, isPreview, stateBuffer);
+                }
+            }
+            if (!boneVisible[i]) {
+                if (glowDebug && boneGlowing) {
+                    glowSkipInvisible++;
+                    if (glowCulledNames == null) {
+                        glowCulledNames = new StringBuilder();
+                    }
+                    if (glowCulledNames.length() < 600) {
+                        glowCulledNames.append(bone.name).append(' ');
+                    }
+                }
+                continue;
+            }
             if (boneRenderPass == BoneRenderPass.GLOW && !boneGlowing
                     || boneRenderPass == BoneRenderPass.NON_GLOW && boneGlowing) {
+                if (glowDebug && boneGlowing) {
+                    glowSkipPass++;
+                }
                 continue;
             }
             if (renderPartMask != 0 && bone.partMask != renderPartMask && bone.partMask != 3) {
+                if (glowDebug && boneGlowing) {
+                    glowSkipMask++;
+                }
                 continue;
             }
             if (bone.cubes.isEmpty()) {
+                if (glowDebug && boneGlowing) {
+                    glowSkipNoCubes++;
+                    if (glowSkippedNames == null) {
+                        glowSkippedNames = new StringBuilder();
+                    }
+                    if (glowSkippedNames.length() < 300) {
+                        glowSkippedNames.append(bone.name).append(' ');
+                    }
+                }
                 continue;
             }
 
@@ -313,6 +385,7 @@ public class ModelRendererBridge {
             float n22 = rn02 * ln20 + rn12 * ln21 + rn22 * ln22;
 
             int currentPackedLight = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.resolveBonePackedLight(bone, i, stateBuffer, packedLight, disableGlow);
+            // Per-bone line already emitted above (pre-visibility); nothing to log here.
             boolean neutralizeNormal = boneGlowing && allowEmissiveNormalOverride;
 
             // Most rigid bones have an orthonormal 3x3 normal matrix; when checked once per bone,
@@ -327,6 +400,10 @@ public class ModelRendererBridge {
 
             BuiltModel.BakedQuad[] flatQuads = bone.getOrBuildFlatQuads();
             int quadCount = flatQuads.length;
+            if (glowDebug && boneGlowing) {
+                glowEmitted++;
+                glowEmittedQuads += quadCount;
+            }
             if (useJavaVector && affineRoot) {
                 for (int q = 0; q < quadCount; q++) {
                     BuiltModel.BakedQuad quad = flatQuads[q];
@@ -414,6 +491,36 @@ public class ModelRendererBridge {
                 }
             }
         }
+
+        if (glowDebug) {
+            com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                    "[SM-GLOW] emit pass={} seen={} emitted={} emittedQuads={} skipInvisible={} skipPass={} skipMask={} skipNoCubes={}"
+                            + " mask={} bones={} vertexAlpha={} noCubeNames=[{}] culledNames=[{}]",
+                    boneRenderPass, glowSeen, glowEmitted, glowEmittedQuads,
+                    glowSkipInvisible, glowSkipPass, glowSkipMask, glowSkipNoCubes,
+                    renderPartMask, boneCount, a,
+                    glowSkippedNames == null ? "" : glowSkippedNames.toString().trim(),
+                    glowCulledNames == null ? "" : glowCulledNames.toString().trim());
+        }
+    }
+
+    /**
+     * One {@code [SM-GLOW] bone=…} line, including the visibility verdict that decides whether the
+     * bone is actually drawn. Kept out of the hot loop body so the inlined path stays unchanged
+     * when the diagnostic switch is off.
+     */
+    private static void logGlowBone(BuiltModel.BakedBone bone, int boneIndex, boolean glowing,
+                                    boolean visible, BoneRenderPass pass, int packedLight,
+                                    boolean disableGlow, boolean preview, float[] stateBuffer) {
+        int light = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter
+                .resolveBonePackedLight(bone, boneIndex, stateBuffer, packedLight, disableGlow);
+        float stateOverride = stateBuffer != null && (boneIndex * 4 + 3) < stateBuffer.length
+                ? stateBuffer[boneIndex * 4 + 3] : Float.NaN;
+        com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                "[SM-GLOW] bone={} glowing={} visible={} light=0x{} pass={} backendHint=java-bridge"
+                        + " entityLight=0x{} disableGlow={} preview={} stateOverride={}",
+                bone.name, glowing, visible, Integer.toHexString(light), pass,
+                Integer.toHexString(packedLight), disableGlow, preview, stateOverride);
     }
 
     public static boolean nativeRenderModel(
