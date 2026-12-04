@@ -31,6 +31,7 @@ public final class ConfigPolicies {
         boolean disableVeh = bool(GeneralConfig.DISABLE_VEHICLE_MODEL, false);
         boolean disableExtFp = bool(GeneralConfig.DISABLE_EXTERNAL_FP_ANIM, false);
         boolean disableGlow = bool(GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK, true);
+        boolean glowAdditive = bool(GeneralConfig.GLOW_ADDITIVE_BLEND, true);
         boolean animLod = bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
         RenderPolicy c = cachedRender;
         if (c != null
@@ -41,10 +42,11 @@ public final class ConfigPolicies {
                 && c.disableVehicleModel == disableVeh
                 && c.disableExternalFirstPersonAnimation == disableExtFp
                 && c.disableModelGlowInShaderpack == disableGlow
+                && c.glowAdditiveBlend == glowAdditive
                 && c.animationDistanceLod == animLod) {
             return c;
         }
-        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, false, true, disableGlow, animLod);
+        RenderPolicy next = new RenderPolicy(disableSelf, disableOther, disableHands, disableProj, disableVeh, disableExtFp, false, true, disableGlow, glowAdditive, animLod);
         cachedRender = next;
         return next;
     }
@@ -179,6 +181,9 @@ public final class ConfigPolicies {
         boolean simdLog = bool(GeneralConfig.NATIVE_SIMD_COMPATIBILITY_LOG, false);
         boolean gpuLog = bool(GeneralConfig.GPU_DEBUG_LOG, false);
         boolean gpuVerbose = bool(GeneralConfig.GPU_DEBUG_VERBOSE_LOG, false);
+        boolean vulkanGpu = bool(GeneralConfig.ENABLE_BLAZE3D_VULKAN_GPU_RENDERER, false);
+        boolean roulette = bool(GeneralConfig.ENABLE_BLAZE3D_ROULETTE_RENDERER, false);
+        boolean inPipeline = bool(GeneralConfig.ENABLE_BLAZE3D_IN_PIPELINE_DRAW, false);
         GraphicsPolicy c = cachedGraphics;
         if (c != null
                 && c.backendMode == mode
@@ -190,10 +195,13 @@ public final class ConfigPolicies {
                 && c.experimentalJavaVectorRenderer == javaVec
                 && c.nativeSimdCompatibilityLog == simdLog
                 && c.gpuDebugLog == gpuLog
-                && c.gpuDebugVerboseLog == gpuVerbose) {
+                && c.gpuDebugVerboseLog == gpuVerbose
+                && c.blaze3dVulkanGpuRenderer == vulkanGpu
+                && c.blaze3dRouletteRenderer == roulette
+                && c.blaze3dInPipelineDraw == inPipeline) {
             return c;
         }
-        GraphicsPolicy next = new GraphicsPolicy(mode, glLegacy, disableRawGl, glBlur, simd, simdVal, javaVec, simdLog, gpuLog, gpuVerbose);
+        GraphicsPolicy next = new GraphicsPolicy(mode, glLegacy, disableRawGl, glBlur, simd, simdVal, javaVec, simdLog, gpuLog, gpuVerbose, vulkanGpu, roulette, inPipeline);
         cachedGraphics = next;
         return next;
     }
@@ -240,11 +248,11 @@ public final class ConfigPolicies {
     }
 
     public record Snapshot(RenderPolicy render, MemoryPolicy memory, DiagnosticsPolicy diagnostics, PrivacyPolicy privacy) { }
-    public record RenderPolicy(boolean disableSelfModel, boolean disableOtherModel, boolean disableSelfHands, boolean disableProjectileModel, boolean disableVehicleModel, boolean disableExternalFirstPersonAnimation, boolean useCompatibilityRenderer, boolean useGpuRenderer, boolean disableModelGlowInShaderpack, boolean animationDistanceLod) { }
+    public record RenderPolicy(boolean disableSelfModel, boolean disableOtherModel, boolean disableSelfHands, boolean disableProjectileModel, boolean disableVehicleModel, boolean disableExternalFirstPersonAnimation, boolean useCompatibilityRenderer, boolean useGpuRenderer, boolean disableModelGlowInShaderpack, boolean glowAdditiveBlend, boolean animationDistanceLod) { }
     public record MemoryPolicy(int audioCacheMaxBytes, int maxCachedGpuModels, boolean lazyModelLoading, int maxResidentCpuModels, int unusedModelTtlSeconds) { }
     public record DiagnosticsPolicy(boolean animationFrameProfiler, boolean animationDebugLog, boolean warnRepeatedAnimationEvaluation, boolean resourceStationMonitorLog, boolean networkOnlineDebugLog, boolean modelMemoryProfiler, boolean modelImportPerformanceLog, boolean inputStateDebugLog) { }
     public record PrivacyPolicy(boolean enabled) { }
-    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur, NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode, boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog, boolean gpuDebugLog, boolean gpuDebugVerboseLog) { }
+    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur, NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode, boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog, boolean gpuDebugLog, boolean gpuDebugVerboseLog, boolean blaze3dVulkanGpuRenderer, boolean blaze3dRouletteRenderer, boolean blaze3dInPipelineDraw) { }
     public record AudioPolicy(double soundVolumePercent) { }
     public record FeaturePolicy(boolean experimentalFallbackElytraWithoutLocator, boolean experimentalEnableElytraForDefaultAndMiscModels, boolean vulkanExperimentalCapabilityProbe, boolean worldRendererHook, boolean animationRouletteDebugLog) { }
 }

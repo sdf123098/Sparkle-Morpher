@@ -3,6 +3,8 @@ package com.micaftic.morpher.client.renderer;
 import com.micaftic.morpher.client.compat.ClientRenderCompatibilityRegistry;
 import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.entity.SpmVehicleEntity;
+import com.micaftic.morpher.client.render.GlowAdditiveRenderTypes;
+import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -46,9 +48,14 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                                              float red, float green, float blue, float alpha, Identifier textureLocation) {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
+        // Glow bones need their own pass whenever we can render them: the additive material is
+        // what turns a soft-alpha glow texture into light instead of a hard cutout silhouette,
+        // and it can only apply to a pass that contains glow bones exclusively. A renderer
+        // module can also request the split; either reason is enough.
+        boolean additiveGlowPass = ConfigPolicies.render().glowAdditiveBlend();
         boolean splitEmissiveBones = vertexConsumer == null && textureLocation != null
                 && !renderType.isOutline()
-                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit()
+                && (additiveGlowPass || ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit())
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
@@ -65,7 +72,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,
                             extraPlayerMode, worldRenderMode, allowDirectGpuRenderer, basePass));
             if (splitEmissiveBones) {
-                RenderType emissiveType = RenderTypes.entityTranslucentEmissive(textureLocation);
+            RenderType emissiveType = glowMaterial(textureLocation);
                 collector.order(1).submitCustomGeometry(poseStack, emissiveType, (pose, buffer) ->
                         renderSubmittedGeometry(collector, buffer, pose, model, matrixData, absPivotData, textureIndex,
                                 packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,
@@ -80,8 +87,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
             ModelRendererBridge.renderMeshPass(baseBuffer, poseStack.last(), model.getGeoModel(),
                     model.getMatrixData(), model.getAbsPivotData(), textureIndex, 0, packedLight, packedOverlay,
                     red, green, blue, alpha, textureLocation, false, ModelRendererBridge.BoneRenderPass.NON_GLOW);
-            VertexConsumer emissiveBuffer = bufferSource.getBuffer(
-                    RenderTypes.entityTranslucentEmissive(textureLocation));
+            VertexConsumer emissiveBuffer = bufferSource.getBuffer(glowMaterial(textureLocation));
             ModelRendererBridge.renderMeshPass(emissiveBuffer, poseStack.last(), model.getGeoModel(),
                     model.getMatrixData(), model.getAbsPivotData(), textureIndex, 0, packedLight, packedOverlay,
                     red, green, blue, alpha, textureLocation, false, ModelRendererBridge.BoneRenderPass.GLOW);
@@ -94,6 +100,25 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                     red, green, blue, alpha, textureLocation, allowDirectGpuRenderer);
         }
         setCurrentModelRenderCycle(RenderCycle.REPEATED);
+    }
+
+    /**
+     * Material for the glow-only pass.
+     *
+     * <p>With {@code GlowAdditiveBlend} on (default) glow bones go through
+     * {@link GlowAdditiveRenderTypes}, which keeps the authored soft-alpha edges of a glow
+     * texture instead of discarding them at the cutout threshold. With it off the historical
+     * material ({@code entityTranslucentEmissive}) is used unchanged.</p>
+     */
+    private static RenderType glowMaterial(Identifier textureLocation) {
+        if (textureLocation == null) {
+            throw new IllegalStateException("glow pass requires a texture location");
+        }
+        if (!ConfigPolicies.render().glowAdditiveBlend()) {
+            return RenderTypes.entityTranslucentEmissive(textureLocation);
+        }
+        RenderType additive = GlowAdditiveRenderTypes.of(textureLocation);
+        return additive != null ? additive : RenderTypes.entityTranslucentEmissive(textureLocation);
     }
 
     private static void renderSubmittedGeometry(SubmitNodeCollector collector, VertexConsumer buffer, PoseStack.Pose pose,

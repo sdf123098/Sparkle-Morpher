@@ -7,6 +7,7 @@ import com.micaftic.morpher.config.ExtraPlayerRenderConfig;
 import com.micaftic.morpher.client.core.HostActionEvent;
 import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.render.ModelScenePose;
+import com.micaftic.morpher.util.InputUtil;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -53,9 +54,12 @@ public final class HudAnimationGate {
         if (HudPoseCache.isFirstPersonFrame()) {
             return Decision.FULL_EVAL;
         }
-        if (REUSE_WORLD_POSE_ENABLED
-                && HudPoseCache.canReuse(animatable, partialTick)
-                && HudPoseCache.headAnglesMatch(event.getModelData().headPitch, event.getModelData().netHeadYaw)) {
+        // In third-person the world render already drives the shared HostAnimationProcessor every frame.
+        // Reusing that world pose (and re-applying HUD head tracking on top) keeps ClassicHudHeadMode
+        // (e.g. STRAIGHT) working without letting the HUD pass step the shared animation processor
+        // with zeroed head_yaw / oldHud=true inputs and poison the world player's pose (e.g. run.Root
+        // roll snapping between 0 and 0.4*ysm.head_yaw while turning).
+        if (REUSE_WORLD_POSE_ENABLED && HudPoseCache.canReuse(animatable, partialTick)) {
             return Decision.REUSE_WORLD_POSE;
         }
         int fps = sampleFps();

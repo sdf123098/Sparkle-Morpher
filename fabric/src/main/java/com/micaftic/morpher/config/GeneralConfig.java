@@ -27,6 +27,7 @@ public class GeneralConfig {
     public static ModConfigSpec.DoubleValue SOUND_VOLUME;
 
     public static ModConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
+
     public static ModConfigSpec.EnumValue<ModelPickerStyle> MODEL_PICKER_STYLE;
 
     public static ModConfigSpec.BooleanValue SOPHISTICATEDBACKPACK;
@@ -50,6 +51,12 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue ENABLE_OPENGL_LEGACY_GPU_RENDERER;
 
     public static ModConfigSpec.BooleanValue ENABLE_OPENGL_GUI_BLUR;
+
+    public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_VULKAN_GPU_RENDERER;
+
+    public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_ROULETTE_RENDERER;
+
+    public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_IN_PIPELINE_DRAW;
 
     public static ModConfigSpec.BooleanValue MODEL_MEMORY_PROFILER;
 
@@ -81,6 +88,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue GPU_DEBUG_VERBOSE_LOG;
 
+    public static ModConfigSpec.BooleanValue VULKAN_EXPERIMENTAL_CAPABILITY_PROBE;
+
     public static ModConfigSpec.IntValue MAX_CACHED_GPU_MODELS;
 
     public static ModConfigSpec.BooleanValue LAZY_MODEL_LOADING;
@@ -105,6 +114,8 @@ public class GeneralConfig {
     public static ModConfigSpec.IntValue AUDIO_CACHE_MAX_BYTES;
 
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_GLOW_IN_SHADERPACK;
+    /** Additive glow pass for {@code ysmGlow*} bones; see {@code GlowAdditiveRenderTypes}. */
+    public static ModConfigSpec.BooleanValue GLOW_ADDITIVE_BLEND;
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ModConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
@@ -140,6 +151,13 @@ public class GeneralConfig {
      * STRICT_FALLBACK - disable Native SIMD for the session when mismatches occur.
      * CRASH_TEST      - development only; throws on mismatch.
      */
+    public enum NativeSimdValidationMode {
+        OFF,
+        LOG_MISMATCH,
+        STRICT_FALLBACK,
+        CRASH_TEST
+    }
+
     /**
      * 模型选择页的展示偏好默认值（可用模型页工具栏按钮当场覆盖，覆盖后不再回读本项）。
      * AUTO  - 列表区面积够就画 3D 卡片、不够自动回退图标+文字网格（默认）。
@@ -150,12 +168,6 @@ public class GeneralConfig {
         AUTO,
         CARDS,
         LIST
-    }
-    public enum NativeSimdValidationMode {
-        OFF,
-        LOG_MISMATCH,
-        STRICT_FALLBACK,
-        CRASH_TEST
     }
 
     public static boolean safeGet(ModConfigSpec.BooleanValue value) {
@@ -197,7 +209,7 @@ public class GeneralConfig {
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         builder.comment("If rendering errors occur, try turning on this.");
         USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
-        builder.comment("Legacy direct OpenGL GPU renderer master switch. This remains off by default and is additionally gated by GraphicsBackendMode and EnableOpenGlLegacyGpuRenderer.");
+        builder.comment("Legacy direct OpenGL GPU renderer master switch. Enabled by default (true) and additionally gated by GraphicsBackendMode and EnableOpenGlLegacyGpuRenderer.");
         USE_GPU_RENDERER = builder.define("UseGpuRenderer", true);
         GRAPHICS_BACKEND_MODE = builder.comment("Graphics backend policy. AUTO uses Minecraft's detected device, VANILLA_PIPELINE_ONLY disables raw OpenGL paths, OPENGL_LEGACY_COMPAT permits legacy OpenGL acceleration only on OpenGL, DISABLED_GPU_ACCELERATION disables raw OpenGL acceleration.")
                 .defineEnum("GraphicsBackendMode", SmRenderBackendMode.AUTO);
@@ -207,12 +219,20 @@ public class GeneralConfig {
                 .define("EnableOpenGlLegacyGpuRenderer", true);
         ENABLE_OPENGL_GUI_BLUR = builder.comment("Allow raw OpenGL GUI blur/shader effects on OpenGL. Disabled by default for Vulkan compatibility.")
                 .define("EnableOpenGlGuiBlur", false);
+        ENABLE_BLAZE3D_VULKAN_GPU_RENDERER = builder.comment("26.2 Blaze3D model GPU renderer for Vulkan. Enabled by default; the route is gated to a detected Vulkan backend and falls back safely when unavailable.")
+                .define("EnableBlaze3DVulkanGpuRenderer", true);
+        ENABLE_BLAZE3D_ROULETTE_RENDERER = builder.comment("Experimental 1.2.2 Blaze3D portable roulette (pie) renderer: CPU-triangulated ring segments submitted via 26.2 CommandEncoder, unified across OpenGL/Vulkan (replaces per-scanline graphics.fill on non-OpenGL). Disabled by default while the GUI pass timing is being validated.")
+                .define("EnableBlaze3DRouletteRenderer", false);
+        ENABLE_BLAZE3D_IN_PIPELINE_DRAW = builder.comment("Draw Blaze3D GPU-skinned models inside Minecraft's own frame graph: the draw is registered during the submit phase and executed by a SparkleMorpher frame-graph pass right after the always-on-top pass, so pass ordering, resource lifetimes and barriers stay managed by the engine. Off by default: it still needs in-game validation and currently covers only plain third-person world render (no preview, first person, shader packs, glowing entities, transparent textures or glow-split passes).")
+                .define("EnableBlaze3DInPipelineDraw", false);
         builder.comment("Native SIMD renderer policy. OFF uses the direct Java/GPU path without per-frame off-heap vertex marshaling (default). SAFE and AGGRESSIVE opt back into native CPU vertex transformation.");
         NATIVE_SIMD_POLICY = builder.defineEnum("NativeSimdPolicy", NativeSimdPolicy.OFF);
         builder.comment("Compare Java and native model state to hunt mismatches without changing the rendered path. OFF disables. LOG_MISMATCH logs a compact summary. STRICT_FALLBACK disables Native SIMD for the session on mismatch. CRASH_TEST throws on mismatch (development only).");
         NATIVE_SIMD_VALIDATION_MODE = builder.defineEnum("NativeSimdValidationMode", NativeSimdValidationMode.OFF);
-        builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active.");
+        builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active. DEFAULT ON: with a shader pack loaded, glow bones stop glowing unless this is set to false.");
         DISABLE_MODEL_GLOW_IN_SHADERPACK = builder.define("DisableModelGlowInShaderpack", true);
+        builder.comment("Draw ysmGlow bones as an additive (light-accumulating) pass instead of vanilla's cutout + full lightmap. DEFAULT ON: glow textures with soft alpha edges finally read as glow instead of hard grey blocks. Turn off to fall back to the plain full-bright cutout look.");
+        GLOW_ADDITIVE_BLEND = builder.define("GlowAdditiveBlend", true);
         builder.comment("Disable the per-cube face cull baked into models. Turn this on if a model loses faces/parts at certain angles. Changing it reloads models.");
         DISABLE_MODEL_FACE_CULLING = builder.define("DisableModelFaceCulling", false);
         ROULETTE_CONTENT_MODE = builder.defineEnum("RouletteContentMode", RouletteContentMode.ORIGINAL);
@@ -266,6 +286,8 @@ public class GeneralConfig {
         GPU_DEBUG_LOG = builder.define("GpuDebugLog", false);
         builder.comment("Print verbose per-draw [SM-GPU] diagnostics. Requires GpuDebugLog and may be noisy.");
         GPU_DEBUG_VERBOSE_LOG = builder.define("GpuDebugVerboseLog", false);
+        builder.comment("Run a 26.2-only Vulkan backend capability probe at client startup. Diagnostics only: no rendering, no compute dispatch, default off.");
+        VULKAN_EXPERIMENTAL_CAPABILITY_PROBE = builder.define("VulkanExperimentalCapabilityProbe", false);
         builder.comment("Maximum client models allowed to keep GPU/native render caches. 0 disables LRU unloading.");
         MAX_CACHED_GPU_MODELS = builder.defineInRange("MaxCachedGpuModels", 0, 0, 512);
         builder.comment("Load local and cached server models only when they are first rendered or selected.");

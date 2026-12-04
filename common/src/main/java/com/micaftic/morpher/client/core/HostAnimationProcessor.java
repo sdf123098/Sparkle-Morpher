@@ -8,6 +8,7 @@ import com.micaftic.morpher.client.animation.molang.AnimationProgramRuntime;
 import com.micaftic.morpher.client.animation.molang.KipfelRuntime;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
+import com.micaftic.morpher.client.diagnostics.HairPhysicsProbe;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import dev.spm.core.api.BonePose;
 import dev.spm.core.api.CancellationToken;
@@ -87,6 +88,19 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private final Map<String, ClipDrivenCache> clipDrivenCache = new HashMap<>();
     private final Map<String, ClipDrivenCache> stateDrivenCache = new HashMap<>();
     private final Map<String, ControllerSpec> activeControllerSpecs = new LinkedHashMap<>();
+    /**
+     * 状态权重全 0 诊断用：每个 controller slot 上一次诊断过的状态名。
+     *
+     * <p>只在「进入了一个新状态」时求值该状态的 blend 权重，所以代价是每次状态切换一次
+     * Molang 求值，而不是每帧每状态一次；切回同一个状态会重新诊断（切换状态即重置）。</p>
+     */
+    private final Map<String, String> diagnosedControllerStates = new HashMap<>();
+    /** 已经报过「权重全 0」的 controller+state，模型重建时清空。 */
+    private final Set<String> reportedZeroWeightStates = new LinkedHashSet<>();
+    /** 每个 controller slot 上次报警所在的 60Hz 步，防止状态抖动时刷屏。 */
+    private final Map<String, Long> lastZeroWeightWarnStep = new HashMap<>();
+    private static final long ZERO_WEIGHT_WARN_COOLDOWN_STEPS = 40L;
+    private static final int ZERO_WEIGHT_WARN_MAX_ENTRIES = 4;
     private @Nullable CodedAnimationCollection codedCollection;
     private @Nullable KipfelRuntime kipfelRuntime;
 
@@ -111,6 +125,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private @Nullable Object programWorld;
     private boolean programExternalWrites;
     private @Nullable BonePose lastPose;
+    /**
+     * Pose produced by the 60Hz step immediately before {@link #lastPose}. Both zero-step frames
+     * and newly stepped frames interpolate between {@code previousPose} and {@link #lastPose} using
+     * the exact fractional phase of the 60Hz mirror clock so render frames above 60 FPS move
+     * continuously without 60Hz staircases or step-boundary sawtooth snaps. Disable with
+     * {@code -Dsparkle_morpher.poseInterpolation=false}.
+     */
+    private @Nullable BonePose previousPose;
+    private static final boolean SUB_STEP_POSE_INTERPOLATION =
+            !"false".equalsIgnoreCase(System.getProperty("sparkle_morpher.poseInterpolation", "true"));
     private final Map<String, HostPlayState.State> slotStates = new LinkedHashMap<>();
 
     private record PendingExpression(
@@ -218,6 +242,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.mirrorClockStarted = false;
             this.mirrorClockPhase = 0L;
             this.lastPose = null;
+            this.previousPose = null;
             this.animatable.getPositionTracker().reset();
         }
         this.programWorld = world;
@@ -252,7 +277,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 && this.activeSlotPrograms.isEmpty()
                 && !hasKipfel
                 && wouldProduceZeroSteps(nowNanos)) {
-            scenePose.writeBonePose(this.lastPose);
+            scenePose.writeBonePose(interpolatedSubStepPose(nowNanos));
             if (!this.cachedDrivenRotationBones.isEmpty()) {
                 scenePose.markDrivenRotationBones(this.cachedDrivenRotationBones);
             }
@@ -326,7 +351,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             CodedPoseFrame frame = evaluateCodedWithRetry(frameId, nowNanos, event, baseInputs, baseInputsCallCount, sampledCalls, callCache, commands, hookArgs);
             if (frame != null) {
                 advanceMirrorClock(nowNanos);
-                advancedStep = frame.step() != this.lastEvaluatedCodedStep;
+                long previousStep = this.lastEvaluatedCodedStep;
+                advancedStep = frame.step() != previousStep;
                 this.lastEvaluatedCodedStep = frame.step();
                 if (advancedStep) {
                     // Only clear pending GUI/script variable sync flags once a real 60Hz core step
@@ -339,7 +365,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 if (!advancedStep && this.lastPose != null && frame.effects().isEmpty()) {
                     // Zero-step frame (e.g. 120-240Hz render frame between 60Hz animation ticks):
                     // reuse the already-evaluated pose without re-allocating.
-                    pose = this.lastPose;
+                    pose = interpolatedSubStepPose(nowNanos);
                 } else {
                     pose = frame.pose();
                     Map<String, CodedControllerSnapshot> snapByName = new HashMap<>(frame.controllers().size() * 2);
@@ -361,6 +387,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                             if (!snap.contributing()) {
                                 releaseSlotProgram(slot.getName());
                             }
+                            if (advancedStep) {
+                                diagnoseZeroWeightState(slot, event, sampledCalls, frame.step());
+                            }
                         }
                     }
                     // Apply bone color / transparency / glow effects
@@ -376,8 +405,29 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     // Propagate roaming variable writes back into RoamingStruct for server sync
                     if (advancedStep) {
                         syncRoamingFromCore();
+                        long stepDelta = previousStep >= 0L ? (frame.step() - previousStep) : 0L;
+                        this.previousPose = (stepDelta == 1L && this.lastPose != null) ? this.lastPose : pose;
+                        // 只读探针（-Dsm.hair.debug=true）：Trissy 这类模型把弹簧积分器手写进 v.*，
+                        // AnimationProgramAnalyzer 的 physicsNodes 收集不到（日志里是 nodes=[]），
+                        // 所以这里在「真实 60Hz 步之后」的 codedCollection 变量出口 dump 累加器实值，
+                        // 用来区分 frozen / diverged / jitter 三种乱观感（见 HairPhysicsProbe KDoc）。
+                        // 只在 advancedStep 采样：零步帧的变量快照与上一步完全相同，重复采样没有信息。
+                        if (HairPhysicsProbe.enabled()) {
+                            // Only SpmEntity carries the model id; other HostAnimatable subclasses (the
+                            // synthetic sample animatable) have no identity and stay silent.
+                            HairPhysicsProbe.sample(
+                                    this.animatable instanceof com.micaftic.morpher.client.entity.SpmEntity<?> identified
+                                            ? identified.getModelId() : null,
+                                    this.codedCollection.typedVariables());
+                        }
                     }
                     this.lastPose = pose;
+                    if (advancedStep) {
+                        // Also interpolate on step frames using the remainder phase after the step;
+                        // writing lastPose directly on step frames and previousPose on the next
+                        // zero-step frame produced a 60Hz forward-then-backward sawtooth snap.
+                        pose = interpolatedSubStepPose(nowNanos);
+                    }
                 }
             }
         }
@@ -1089,7 +1139,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.boneIndexByName.clear();
         this.clipDrivenCache.clear();
         this.stateDrivenCache.clear();
+        this.diagnosedControllerStates.clear();
+        this.reportedZeroWeightStates.clear();
+        this.lastZeroWeightWarnStep.clear();
         this.lastPose = null;
+        this.previousPose = null;
         this.initialized = false;
         this.frameCounter = 0;
         this.lastEvaluatedCodedStep = -1L;
@@ -1113,6 +1167,64 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             return false;
         }
         return delta * 60L + this.mirrorClockPhase < 1_000_000_000L;
+    }
+
+    /**
+     * Pose for a render frame that executes no 60Hz step: blend between the two most recent stepped
+     * poses by how far this frame sits into the current step, instead of freezing on the newest one.
+     *
+     * <p>Without this the model advances in 60Hz jumps while the camera, entity interpolation and
+     * block animation advance at render rate — the "model jitters/shudders while walking, worst on
+     * start / turn / jump" report. It costs up to one 60Hz step of pose latency in exchange for
+     * motion that is continuous at any frame rate.</p>
+     */
+    private BonePose interpolatedSubStepPose(long nowNanos) {
+        BonePose target = this.lastPose;
+        BonePose from = this.previousPose;
+        if (!SUB_STEP_POSE_INTERPOLATION
+                || target == null
+                || from == null
+                || from == target
+                || !this.mirrorClockStarted
+                || nowNanos < this.mirrorClockLastNanos
+                || from.boneCount() != target.boneCount()) {
+            return target;
+        }
+        long delta = nowNanos - this.mirrorClockLastNanos;
+        if (delta >= 1_000_000_000L) {
+            return target;
+        }
+        double progress = (delta * 60L + this.mirrorClockPhase) / 1_000_000_000.0;
+        if (progress >= 0.995) {
+            return target;
+        }
+        if (progress <= 0.005) {
+            return from;
+        }
+        float alpha = (float) progress;
+        float[] fromRotations = from.rotations();
+        float[] fromTranslations = from.translations();
+        float[] fromScales = from.scales();
+        float[] targetRotations = target.rotations();
+        float[] targetTranslations = target.translations();
+        float[] targetScales = target.scales();
+        int components = targetRotations.length;
+        float[] rotations = new float[components];
+        float[] translations = new float[components];
+        float[] scales = new float[components];
+        for (int i = 0; i < components; i++) {
+            float rotDiff = targetRotations[i] - fromRotations[i];
+            if (rotDiff > (float) Math.PI) {
+                rotDiff -= (float) (Math.PI * 2.0);
+            } else if (rotDiff < (float) -Math.PI) {
+                rotDiff += (float) (Math.PI * 2.0);
+            }
+            rotations[i] = fromRotations[i] + rotDiff * alpha;
+            translations[i] = fromTranslations[i] + (targetTranslations[i] - fromTranslations[i]) * alpha;
+            scales[i] = fromScales[i] + (targetScales[i] - fromScales[i]) * alpha;
+        }
+        return new BonePose(rotations, translations, scales,
+                target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
     }
 
     private void advanceMirrorClock(long nowNanos) {
@@ -1291,6 +1403,97 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         public OrderedJsonLayer(int slotIndex, String slotName, PoseFrame frame) {
             this(slotIndex, slotName, frame, null, null, null);
         }
+    }
+
+    /**
+     * 「某个 controller 的某个 state，所有 blend 权重都求值为 0」的可见性。
+     *
+     * <p>背景：YSM 控制器里常见「整个状态只挂 Molang 条件、没有无条件条目」的写法，例如
+     * Aly-Deepseek 的 {@code 奔跑} 只有 {@code 奔跑 ← v.roaming.run==0} 与
+     * {@code 奔跑-飞 ← v.roaming.run==1}。核心对权重 0 的处理是「这一条不参与采样」，于是整个状态
+     * 一条骨骼都不产出 —— 视觉上就是「跑步动作消失」，而 SPM 过去对此<b>没有任何日志</b>，
+     * 只能靠肉眼发现。这里在状态<b>进入时</b>求值一次该状态的权重：全 0 就打一条 WARN，
+     * 带上 controller/state 名、各条权重、权重源码以及 {@code v.roaming} 的前 16 个数值
+     * （就是模型 GUI「整体设置」写进去的配置变量，直接能看出是哪个开关没落在作者预期的取值上）。</p>
+     *
+     * <p>去重与代价：只在状态发生切换时求值（不是每帧每状态），每个 controller+state 只报一次；
+     * 切到别的状态会清掉该 slot 的「已报」标记（切换状态即重置），同时用
+     * {@link #ZERO_WEIGHT_WARN_COOLDOWN_STEPS} 给每个 slot 兜一个 40 步的冷却，
+     * 避免两个全 0 状态来回抖时把日志刷爆。</p>
+     */
+    private void diagnoseZeroWeightState(
+            HostControllerSlot<?> slot,
+            HostActionEvent<?> event,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            long step) {
+        ControllerSpec spec = this.activeControllerSpecs.get(slot.getName());
+        if (spec == null) {
+            return;
+        }
+        String stateName = slot.getActiveClipName();
+        if (stateName == null || stateName.isEmpty()) {
+            return;
+        }
+        if (stateName.equals(this.diagnosedControllerStates.get(slot.getName()))) {
+            return;
+        }
+        this.diagnosedControllerStates.put(slot.getName(), stateName);
+        // 切换状态 = 重置该 slot 的「已报」标记。
+        String slotPrefix = slot.getName() + '\u0000';
+        this.reportedZeroWeightStates.removeIf(key -> key.startsWith(slotPrefix));
+        HostAnimationAssets.ControllerStateSpec state = spec.states().get(stateName);
+        if (state == null || state.animations().isEmpty()) {
+            return;
+        }
+        for (HostAnimationAssets.BlendEntry entry : state.animations()) {
+            if (entry.weight() == null) {
+                // 无条件条目（空条件）权重恒为 1，这个状态不可能整段空白。
+                return;
+            }
+        }
+        String stateKey = slotPrefix + stateName;
+        if (this.reportedZeroWeightStates.contains(stateKey)) {
+            return;
+        }
+        Long lastWarnStep = this.lastZeroWeightWarnStep.get(slot.getName());
+        if (lastWarnStep != null && step - lastWarnStep < ZERO_WEIGHT_WARN_COOLDOWN_STEPS) {
+            return;
+        }
+        MolangContext context;
+        try {
+            context = buildDirectContext(event, sampledCalls);
+        } catch (RuntimeException failure) {
+            return;
+        }
+        StringBuilder weights = new StringBuilder();
+        StringBuilder sources = new StringBuilder();
+        boolean allZero = true;
+        int described = 0;
+        for (HostAnimationAssets.BlendEntry entry : state.animations()) {
+            double weight = entry.weight().evaluate(context);
+            if (weight > 0.0d) {
+                allZero = false;
+            }
+            if (described < ZERO_WEIGHT_WARN_MAX_ENTRIES) {
+                if (described > 0) {
+                    weights.append(", ");
+                    sources.append(" | ");
+                }
+                weights.append(entry.animationName()).append('=').append(weight);
+                sources.append(entry.weight().source());
+                described++;
+            }
+        }
+        if (!allZero) {
+            return;
+        }
+        this.reportedZeroWeightStates.add(stateKey);
+        this.lastZeroWeightWarnStep.put(slot.getName(), step);
+        YesSteveModel.LOGGER.warn(
+                "[SM-ANIM] Controller '{}' state '{}' produced an empty pose: every blend weight evaluated to 0 "
+                        + "({}); weight sources: {}; v.roaming={}",
+                slot.getName(), stateName, weights, sources,
+                this.roamingStruct != null ? this.roamingStruct.snapshotNumbers(16) : Map.of());
     }
 
     private @Nullable ClipDrivenCache resolveStateDrivenCache(String slotName, String stateOrClipName) {

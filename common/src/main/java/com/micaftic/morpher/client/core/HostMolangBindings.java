@@ -750,11 +750,19 @@ public final class HostMolangBindings {
             values.put("ysm.shoot_item_id", MolangValue.text(accessor.ysm$getOwnerItemId()));
         }
 
-        // ctrl.* state predicates from authoritative ControllerActionResolver
-        String currentCtrlState = ControllerActionResolver.resolve(event);
+        // ctrl.* state predicates from authoritative ControllerActionResolver.
+        // YSM 语义（run = onGround && sprinting，jump = !onGround && !inWater）：
+        // 与内置 clip 的步态选择分开解析，避免 RUN_MIN_SPEED / 跳跃 latch 这些宿主收敛补丁
+        // 污染作者可见的 ctrl.* 接口。两者共用同一份帧内快照。
+        String currentCtrlState = ControllerActionResolver.resolveController(event);
         for (String[] entry : CTRL_STATE_ENTRIES) {
             values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
+        // YSM v2 PlayState constants for player_ctrl_* Molang controller scripts
+        values.put("ctrl.state_stop", MolangValue.number(1.0));
+        values.put("ctrl.state_continue", MolangValue.number(2.0));
+        values.put("ctrl.state_pause", MolangValue.number(3.0));
+        values.put("ctrl.state_bypass", MolangValue.number(4.0));
 
         // External compat vars: bulk-copy static constants from unloaded mods, only sample dynamic vars
         if (!STATIC_EXTRA_VALUES.isEmpty()) {
@@ -1158,9 +1166,14 @@ public final class HostMolangBindings {
         ModelBoneView bone = pose == null ? null : pose.getBone(BoneIds.id(name));
         if (bone == null) return MolangValue.missing();
         return switch (channel) {
+            // YSM reports degrees with X/Y negated (ModelBuiltins#boneRotation: -toDegrees(rotX),
+            // -toDegrees(rotY), +toDegrees(rotZ)). Models feed the result back into their own
+            // integrators, so a sign flip is not cosmetic: Trissy's hair feedback loop
+            // (hairdelta_input = -4*(ysm.bone_rot('BackHair_M1').x - v.NewHairSimulator_Pa0))
+            // turns a wrong sign into positive feedback and diverges to 1e4 within a second.
             case ROT -> MolangValue.struct(Map.of(
-                    "x", safeNumber(Math.toDegrees(bone.getRotationX())),
-                    "y", safeNumber(Math.toDegrees(bone.getRotationY())),
+                    "x", safeNumber(-Math.toDegrees(bone.getRotationX())),
+                    "y", safeNumber(-Math.toDegrees(bone.getRotationY())),
                     "z", safeNumber(Math.toDegrees(bone.getRotationZ()))));
             case POS -> MolangValue.struct(Map.of(
                     "x", safeNumber(bone.getPositionX()),
