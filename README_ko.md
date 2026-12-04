@@ -127,4 +127,4 @@ SPM에는 Better Combat, Curios, Create, Iris/Sodium과 스킨 레이어 렌더�
 
 ### 라이선스
 
-SPM은 **[All Rights Reserved(ARR) + MIT](LICENSE)** 혼합 라이선스를 사용합니다(SPM `2.4.0+` 자체 코드, UI, GPU/Blaze3D 브리지, Cloud/Peer 클라이언트, 셰이더와 브랜드 에셋은 All Rights Reserved이며, [`spm-core`](https://github.com/AIH-Interactive/spm-core) 및 구형 `<= 2.3.2` 버전 부분은 MIT 라이선스가 적용됩니다). 모델 리소스에는 각 제작자의 라이선스와 이용 조건이 적용됩니다.
+SPM은 **[MIT 라이선스](LICENSE)** 로 배포됩니다. SPM `2.4.0+`의 자체 코드, UI, GPU/Blaze3D 브리지, Cloud/Peer 클라이언트, 셰이더, 브랜드 에셋은 모두 MIT입니다. 코어 런타임 [`spm-core`](https://github.com/AIH-Interactive/spm-core) 도 MIT입니다(`verification/src/test/resources/ysm/` 아래의 합성 테스트 벡터만 상류 Apache-2.0 원문으로 Apache-2.0을 유지). 이 저장소에 포함된 `org.concentus`(Opus/SILK 오디오, BSD 3-Clause)와 `org.gagravarr`(Ogg 컨테이너, Apache-2.0)는 서드파티 코드이며 각각의 상류 라이선스를 유지합니다. 컴포넌트별 대응표는 [NOTICE](NOTICE)를 참고하십시오. 모델 리소스에는 각 제작자의 라이선스와 이용 조건이 적용됩니다.
