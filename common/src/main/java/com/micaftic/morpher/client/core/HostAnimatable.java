@@ -25,7 +25,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -65,6 +64,16 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     public boolean needsReset = false;
     public boolean modelInitialized = false;
     private float smoothedRemoteSpeed = 0.0f;
+
+    /** Scene render frame id this animatable was last handed to by the renderer; {@code -1} = never. */
+    private int lastRenderFrameId = -1;
+    /**
+     * Whether the renderer drew this animatable in the previous scene frame. Feeds the 10 Hz tier of
+     * {@link HostAnimationRatePolicy}; deliberately NOT {@link #wasEvaluatedLastFrame}, because the
+     * distance LOD switch itself can skip an evaluation — keying the tier on that would feed the
+     * gate back into its own input and pin a nearby entity at 10 Hz.
+     */
+    private boolean renderedInPreviousFrame = false;
 
     private int lastAnimationEvaluationFrameId = -1;
     private float lastAnimationEvaluationSeekTime = Float.NaN;
@@ -119,6 +128,8 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         this.needsReset = false;
         this.wasEvaluatedLastFrame = false;
         this.seekTime = 0.0f;
+        this.lastRenderFrameId = -1;
+        this.renderedInPreviousFrame = false;
         this.lastAnimationEvaluationFrameId = -1;
         this.lastAnimationEvaluationSeekTime = Float.NaN;
         this.lastAnimationEvaluationActive = false;
@@ -232,23 +243,44 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         return true;
     }
 
+    /**
+     * Animation sampling ceiling in Hz for this animatable, following upstream YSM
+     * {@code AnimatableEntity#getFrameRateLimit()}: not rendered in the previous frame → 10 Hz,
+     * farther than 64 blocks from the local player → 30 Hz, farther than 40 blocks → 60 Hz,
+     * otherwise the monitor refresh rate.
+     *
+     * <p>{@code ANIMATION_DISTANCE_LOD} gates this (default off → the refresh rate, unchanged). The
+     * value is consumed by the existing {@link HostRateLimiter}; the ladder itself lives in
+     * {@link HostAnimationRatePolicy}. Before this wiring existed the value only reached the rate
+     * limiter, whose {@code request()} result was OR-ed with {@code active} in
+     * {@code setCustomAnimations}, so an animating entity evaluated every render frame regardless of
+     * the ladder.</p>
+     */
     public int getRefreshRate() {
+        int refreshRate = ClientTickEvent.getRefreshRate();
         if (!ConfigPolicies.isAnimationDistanceLod()) {
-            return ClientTickEvent.getRefreshRate();
+            return refreshRate;
         }
         var player = Minecraft.getInstance().player;
-        if (player != null && player != this.entity) {
-            Vec3 pos = player.position();
-            if (pos.x != 0.0 || pos.y != 0.0 || pos.z != 0.0) {
-                if (!this.isFirstFrameAfterReset) {
-                    double distSq = player.distanceToSqr(this.entity);
-                    if (distSq > 4096.0) return 15;
-                    if (distSq > 1024.0) return 30;
-                }
-                return ClientTickEvent.getRefreshRate();
-            }
+        boolean localPlayer = player == this.entity;
+        double distanceSq = 0.0;
+        if (player != null && !localPlayer) {
+            distanceSq = player.distanceToSqr(this.entity);
         }
-        return ClientTickEvent.getRefreshRate();
+        return HostAnimationRatePolicy.frameRateLimit(
+                refreshRate, this.lastRenderFrameId >= 0, this.renderedInPreviousFrame, localPlayer, distanceSq);
+    }
+
+    /**
+     * Maximum 60 Hz steps one render frame may execute; {@code 0} means uncapped, i.e. exactly the
+     * pre-2.4.0 full catch-up.
+     *
+     * <p>Gated by {@code ANIMATION_STEP_BUDGET} (default {@code false}) so a release build keeps the
+     * old behaviour bit for bit; when enabled, {@link HostAnimationStepBudget} clamps the clock handed
+     * to spm-core and the leftover steps of that frame are dropped, not deferred.</p>
+     */
+    public static int configuredAnimationStepBudget() {
+        return ConfigPolicies.isAnimationStepBudget() ? HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME : 0;
     }
 
     public @Nullable final HostActionEvent<?> processAnimation(float partialTick) {
@@ -351,6 +383,13 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     public void setCustomAnimations(@NotNull HostActionEvent<HostAnimatable<TEntity>> event) {
+        // Scene-frame bookkeeping for the distance LOD ladder: remember whether the renderer drew this
+        // animatable in the PREVIOUS frame (upstream YSM's "previous frame not rendered -> 10 Hz").
+        // AnimationFrameProfiler.getRenderFrameId() advances once per world render frame, so a gap of
+        // more than one frame means the renderer skipped us (culled, off screen, behind the camera).
+        int sceneFrameId = AnimationFrameProfiler.getRenderFrameId();
+        this.renderedInPreviousFrame = this.lastRenderFrameId >= 0 && sceneFrameId - this.lastRenderFrameId <= 1;
+        this.lastRenderFrameId = sceneFrameId;
         float currentTick = event.currentTick;
         boolean active = !shouldSkipAnimation(event);
         if (currentTick < this.lastTick - 1.0f) {
@@ -388,6 +427,14 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         if (!this.animationProcessor.isDisabled()) {
             this.isTickTriggered |= this.rateLimiter.request(this.seekTime / 20.0f);
             boolean evaluate = (this.isTickTriggered && !this.hasUpdatedThisTick) || this.wasAnimationActiveLastTick || active;
+            // Distance LOD (ANIMATION_DISTANCE_LOD, default off): hold the last pose until the sampling
+            // interval from getRefreshRate() has elapsed. Without this the `|| active` term above made
+            // the rate limiter irrelevant for any entity that is actually animating, which is the whole
+            // population the ladder targets. Preview animatables are exempt (the model screen is the one
+            // place where a lower rate is immediately visible).
+            if (!this.isTickTriggered && !(this instanceof IPreviewAnimatable) && ConfigPolicies.isAnimationDistanceLod()) {
+                evaluate = false;
+            }
             boolean firstStep = (!active || (this.seekTime == 0.0f && !this.hasUpdatedThisTick)) && this.isTickTriggered && !this.hasUpdatedThisTick;
             HudAnimationGate.Decision hudDecision = HudAnimationGate.decide(this, event);
             evaluate = HudAnimationGate.shouldEvaluate(hudDecision, evaluate);

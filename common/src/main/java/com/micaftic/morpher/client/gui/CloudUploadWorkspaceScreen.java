@@ -47,6 +47,8 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
     private final Map<String,Long> sourceSizes=new java.util.concurrent.ConcurrentHashMap<>();
     private PanelButton primary, failureDetails;
     private int scroll;
+    /** 触屏拖动滚动：行列表按像素折算成行（与滚轮同一条 scroll 路径）。 */
+    private final DragScrollGesture scrollDrag = new DragScrollGesture();
     private Component status = Component.empty();
 
     public CloudUploadWorkspaceScreen(Screen parent, Collection<String> modelIds) {
@@ -401,7 +403,48 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
         super.render(g,mx,my,pt);controls.forEach(b->b.renderTooltip(g,this,mx,my));if(tooltip!=null)RoulettePanelStyle.tooltip(g,font,tooltip,mx,my,width,height);
     }
     @Override
-    public boolean mouseClicked(double mouseX,double mouseY,int button){if(button==0&&RoulettePanelStyle.applicationRailClick(mouseX,mouseY,width,height,this::navigateFromRail))return true;return super.mouseClicked(mouseX,mouseY,button);}
+    public boolean mouseClicked(double mouseX,double mouseY,int button){if(button==0&&RoulettePanelStyle.applicationRailClick(mouseX,mouseY,width,height,this::navigateFromRail))return true;if(button==0&&beginScrollDrag(mouseX,mouseY))return true;return super.mouseClicked(mouseX,mouseY,button);}
+
+    // ---- 触屏拖动滚动 ------------------------------------------------------
+    // 行是可点击的 widget，按下就会勾选/切换，所以按下只把「这一下点了哪一行」挂起来：
+    // 越过阈值算拖动、抬手才结算（拖动过只滚列表，没拖动过才真的选中那一行）。
+
+    private boolean insideUploadList(double mx,double my){
+        return mx>=panelX()&&mx<panelX()+panelW()&&my>=listY()&&my<listY()+listH();
+    }
+
+    /** 按在溢出的列表上时接管本次按下；返回 true 表示行动作已延后到抬手。 */
+    private boolean beginScrollDrag(double mx,double my){
+        if(!insideUploadList(mx,my))return false;
+        if(filtered().size()<=rows())return false;
+        int row=(int)((my-listY())/rowH());
+        if(row<0||row>=rows())return false;
+        boolean checkbox=mx<panelX()+24;
+        scrollDrag.press(0,()->selectRow(row,!checkbox));
+        return true;
+    }
+
+    private void applyScrollDrag(double dx,double dy){
+        int steps=scrollDrag.steps(dx,dy,rowH());
+        if(steps==0)return;
+        scroll=Math.max(0,Math.min(Math.max(0,filtered().size()-rows()),scroll-steps));
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY){
+        if(scrollDrag.active()&&button==0){applyScrollDrag(dragX,dragY);return true;}
+        return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX,double mouseY,int button){
+        if(scrollDrag.active()){
+            Runnable deferred=scrollDrag.release();
+            if(deferred!=null)deferred.run();
+            return true;
+        }
+        return super.mouseReleased(mouseX,mouseY,button);
+    }
     @Override
     public boolean keyPressed(int key,int scanCode,int modifiers){
         if(key==261&&activeTab==UploadTab.LOCAL_FILES&&!uploading&&(search==null||!search.isFocused())){removeSelectedFiles();return true;}

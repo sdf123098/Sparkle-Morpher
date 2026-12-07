@@ -6,7 +6,9 @@ import com.micaftic.morpher.client.animation.molang.AnimationProgramAnalyzer;
 import com.micaftic.morpher.client.animation.molang.AnimationProgramPlan;
 import com.micaftic.morpher.client.animation.molang.AnimationProgramRuntime;
 import com.micaftic.morpher.client.animation.molang.KipfelRuntime;
+import com.micaftic.morpher.client.animation.molang.PhysicsManager;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
+import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
 import com.micaftic.morpher.client.diagnostics.HairPhysicsProbe;
 import com.micaftic.morpher.client.render.ModelScenePose;
@@ -25,6 +27,7 @@ import dev.spm.core.scene.MolangContext;
 import dev.spm.core.scene.MolangException;
 import dev.spm.core.scene.MolangHooks;
 import dev.spm.core.scene.MolangProgram;
+import dev.spm.core.scene.MolangVariableScope;
 import dev.spm.core.scene.MolangValue;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import dev.spm.core.scene.PoseControllerDefinition;
@@ -58,6 +61,23 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
     private static final int FRAME_BUDGET_STEPS = 4_000_000;
     private static final int FRAME_BUDGET_DEPTH = 128;
+    /**
+     * How many times one render frame may be re-evaluated while host calls are being discovered.
+     *
+     * <p>Was 128. A frame costs its full evaluation per attempt, so an unresolvable pack turned a
+     * single 莉奈娅 frame into 93 full evaluations (measured: {@code attempts total=475 max=93}, and
+     * a 291 ms frame max) with no possibility of converging — the call resolves to
+     * {@code MolangValue.missing()} and every retry sees it as "already known". Calls are now
+     * pre-scanned at assembly ({@link #prefetchKnownCalls()}), so a real miss is a defect and 8
+     * attempts is generous; anything beyond that is reported once and the frame is dropped.</p>
+     */
+    private static final int MAX_FRAME_CALL_ATTEMPTS = 8;
+    private static final Set<String> REPORTED_UNRESOLVED_CALLS = ConcurrentHashMap.newKeySet();
+    private static final int REPORTED_UNRESOLVED_CALLS_LIMIT = 2048;
+    /** Upper bound on assembly-time prefetched call sites (a guard, not a budget). */
+    private static final int PREFETCHED_CALL_LIMIT = 4096;
+    /** A clip that is played from many slots only needs a handful of scope variants prefetched. */
+    private static final int PREFETCHED_SCOPES_PER_CLIP = 8;
     private static final Set<String> REPORTED_FAILURES = ConcurrentHashMap.newKeySet();
     private static final AudioPlayerManager GLOBAL_AUDIO = new AudioPlayerManager();
 
@@ -66,6 +86,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     }
 
     private final HostAnimatable<TEntity> animatable;
+    /** Per-frame 60Hz step ceiling state; only consulted while {@code ANIMATION_STEP_BUDGET} is on. */
+    private final HostAnimationStepBudget stepBudget = new HostAnimationStepBudget();
     private final AudioPlayerManager audioPlayerManager = new AudioPlayerManager();
     private final CoreBoneEffects boneEffects = new CoreBoneEffects();
     private final ConcurrentLinkedQueue<PendingExpression> pendingExpressions = new ConcurrentLinkedQueue<>();
@@ -73,7 +95,22 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private final Map<String, HostMolangScript> extraFunctions = new LinkedHashMap<>();
     private final Map<String, List<HostMolangScript>> eventScripts = new LinkedHashMap<>();
     private final Map<String, MolangValue> adhocVariables = new LinkedHashMap<>();
+    /**
+     * 实体级 {@code v.*} 存储：同一个 animatable 的所有 controller 共用（对应 YSM 的
+     * {@code AnimationProcessor.MolangMemory}）。控制器之间通过 {@code v.*} 传递状态的模型
+     * （临战爱丽丝的 {@code v.tacshield} / {@code v.swordidle} / {@code v.swingrun} /
+     * {@code v.slashblade}）依赖它，否则跨控制器读取恒为 0。
+     */
+    private final MolangVariableScope sharedVariables = new MolangVariableScope();
     private final Set<MolangBindings.Call> knownCallRequests = new LinkedHashSet<>();
+    /**
+     * Physics domain for the namespace-qualified parent/child filters
+     * ({@code query.mod.ysm.first_order} / {@code query.mod.ysm.second_order}); advanced once per frame
+     * with the animation clock, cleared on (re)assembly. The short {@code ysm.first_order} spelling is
+     * integrated by spm-core itself, so this only ever backs the aliased spelling — see
+     * {@link HostMolangBindings.FrameCallCache#bindPhysics}.
+     */
+    private final PhysicsManager hostPhysics = new PhysicsManager();
     private final Set<String> registeredHookVarNames = new LinkedHashSet<>();
     private final Map<String, Double> pendingScalarVars = new LinkedHashMap<>();
     private boolean pendingRoamingSync;
@@ -103,6 +140,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private static final int ZERO_WEIGHT_WARN_MAX_ENTRIES = 4;
     private @Nullable CodedAnimationCollection codedCollection;
     private @Nullable KipfelRuntime kipfelRuntime;
+    /**
+     * YSM 原生丝带 / 发丝物理的宿主接管（{@code v.ribbonphy_*} / {@code v.L*}/{@code v.LH*}/{@code v.LL*}）。
+     * 模型没有这类通道时为 {@code null}，每帧只多一次判空。
+     */
+    private @Nullable com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime ribbonPhysicsRuntime;
 
     private record ClipDrivenCache(int[] rotIndices, int[] posIndices, int[] scaleIndices, Set<String> rotationBones) {
     }
@@ -117,6 +159,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private long mirrorClockPhase;
     private boolean hasAfterFrameHooks;
     private boolean hasSoundOverrideScripts;
+    /** {@link #prefetchKnownCalls()} already walked this assembly. */
+    private boolean callsPrefetched;
     private final Set<String> cachedDrivenRotationBones = new java.util.HashSet<>();
     private double lastSeekSeconds = -1.0;
     private float lastAudioTickTime;
@@ -171,7 +215,18 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.library = library != null
                 ? library
                 : HostAnimationAssets.compileLibrary("ysm:empty", List.of(), this.skeleton, this.bindPose);
+        // 装配期一次：把作者写在包里的丝带/发丝物理参数读成 spec 并建求解器。没有这类通道时返回
+        // null，此后每帧只多一次判空（不分配、不遍历）。模型切换/重载会走到这里 → 状态必然换新。
+        this.ribbonPhysicsRuntime = com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime
+                .install(this.animatable, this.library, this.skeleton);
 
+        // YSM keeps one MolangMemory per animatable (AnimationProcessor.java:44,
+        // tickAnimation:58-83 用它造唯一 MolangContext 串行喂所有 controller)，所以 `v.*` 是实体级：
+        // 一个控制器 on_exit 写、另一个控制器的 transition 读。此前每个控制器各持私有存储，这类
+        // 跨控制器读取恒为 0，状态机就「切了不生效」。模型（重）装配时按 YSM clearModel() 语义清空，
+        // 但**不能**放在 rebuildRuntimeControllers() 里 —— 那个方法在发现未知 hook 变量时也会跑，
+        // 清空会把控制器之间正在交换的实体变量全抹掉。
+        this.sharedVariables.clear();
         collectButtonHookVariableNames();
         if (this.roamingStruct != null) {
             this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
@@ -179,7 +234,106 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.pendingRoamingSync = true;
         }
         rebuildRuntimeControllers();
+        prefetchKnownCalls();
         this.initialized = true;
+    }
+
+    /**
+     * Assembly-time host-call prefetch: walks the same ASTs the runtime evaluates and fills
+     * {@link #knownCallRequests} with every call site whose arguments are literals.
+     *
+     * <p>Why it matters: {@code CodedAnimationCollection} throws on the first unresolvable call and
+     * the host answers by re-evaluating the <b>entire frame</b>. On 莉奈娅's first frame that happened
+     * 93 times ({@code attempts max=93}, 291 ms). A literal call site yields the identical
+     * {@code MolangBindings.Call} on every frame, so pre-binding it removes those re-evaluations
+     * instead of merely capping them. Dynamic-argument sites cannot be predicted and still cost one
+     * re-evaluation the first time they are seen — the retry limit and its WARN cover that case.</p>
+     *
+     * <p>Scope: the core stamps {@code MolangBindings.Call.controllerScope} with the <b>slot</b> name
+     * that is evaluating, and that applies to clip expressions too — measured on 莉奈娅, where a
+     * {@code parallel0} clip expression arrives as scope {@code player.parallel_0}. Clip call sites are
+     * therefore emitted once per slot that plays the clip (bounded by
+     * {@link #PREFETCHED_SCOPES_PER_CLIP}), and controller scripts once for their own slot. A
+     * scope-mismatched entry is inert, never wrong.</p>
+     */
+    private void prefetchKnownCalls() {
+        if (this.callsPrefetched) {
+            return;
+        }
+        this.callsPrefetched = true;
+        try {
+            // A clip's expression is evaluated inside whichever controller plays it, and the core
+            // stamps MolangBindings.Call.controllerScope with that controller's slot name — measured
+            // on 莉奈娅: a parallel0 clip expression arrives as scope "player.parallel_0", not "".
+            // So the clip's prefetch entries must be emitted per playing slot.
+            Map<String, Set<String>> clipScopes = new LinkedHashMap<>();
+            for (Map.Entry<String, ControllerSpec> entry : this.activeControllerSpecs.entrySet()) {
+                for (HostAnimationAssets.ControllerStateSpec state : entry.getValue().states().values()) {
+                    for (HostAnimationAssets.BlendEntry blend : state.animations()) {
+                        if (blend.animationName() != null && !blend.animationName().isBlank()) {
+                            clipScopes.computeIfAbsent(blend.animationName(), ignored -> new LinkedHashSet<>())
+                                    .add(entry.getKey());
+                        }
+                    }
+                }
+            }
+            if (this.library != null) {
+                for (String clipName : this.library.names()) {
+                    ClipSpec clip = this.animatable.getAnimation(clipName);
+                    if (clip == null || clip.programExpressions().isEmpty()) {
+                        continue;
+                    }
+                    Set<String> scopes = clipScopes.get(clipName);
+                    if (scopes == null || scopes.isEmpty()) {
+                        prefetchScripts(clip.programExpressions(), "");
+                        continue;
+                    }
+                    int emitted = 0;
+                    for (String scope : scopes) {
+                        prefetchScripts(clip.programExpressions(), scope);
+                        if (++emitted >= PREFETCHED_SCOPES_PER_CLIP) {
+                            break;
+                        }
+                    }
+                }
+            }
+            for (Map.Entry<String, ControllerSpec> entry : this.activeControllerSpecs.entrySet()) {
+                String scope = entry.getKey();
+                for (HostAnimationAssets.ControllerStateSpec state : entry.getValue().states().values()) {
+                    prefetchScripts(state.onEntry(), scope);
+                    prefetchScripts(state.onExit(), scope);
+                    for (HostAnimationAssets.BlendEntry blend : state.animations()) {
+                        prefetchScript(blend.weight(), scope);
+                    }
+                    for (HostAnimationAssets.TransitionEntry transition : state.transitions()) {
+                        prefetchScript(transition.condition(), scope);
+                    }
+                }
+            }
+            prefetchScripts(this.extraFunctions.values(), "");
+            for (List<HostMolangScript> scripts : this.eventScripts.values()) {
+                prefetchScripts(scripts, "");
+            }
+        } catch (RuntimeException ignored) {
+            // Prefetch is an optimization: a model that cannot be walked still animates, just with
+            // the old discover-by-retry behaviour.
+        }
+    }
+
+    private void prefetchScripts(@Nullable java.util.Collection<HostMolangScript> scripts, String scope) {
+        if (scripts == null || scripts.isEmpty()) {
+            return;
+        }
+        for (HostMolangScript script : scripts) {
+            prefetchScript(script, scope);
+        }
+    }
+
+    private void prefetchScript(@Nullable HostMolangScript script, String scope) {
+        if (script == null || this.knownCallRequests.size() >= PREFETCHED_CALL_LIMIT) {
+            return;
+        }
+        this.knownCallRequests.addAll(AnimationProgramAnalyzer.literalCalls(script, scope));
     }
 
     private void rebuildRuntimeControllers() {
@@ -217,7 +371,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 12,
                 seed,
                 coreFunctions,
-                hooks);
+                hooks,
+                this.sharedVariables);
     }
 
     @SuppressWarnings("unchecked")
@@ -243,6 +398,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.mirrorClockPhase = 0L;
             this.lastPose = null;
             this.previousPose = null;
+            this.hostPhysics.clear();
             this.animatable.getPositionTracker().reset();
         }
         this.programWorld = world;
@@ -257,6 +413,21 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         double seekSeconds = Math.max(0.0, seekTime / 20.0);
         this.lastSeekSeconds = seekSeconds;
         long nowNanos = (long) (seekSeconds * 1_000_000_000.0);
+        long frameId = ++this.frameCounter;
+        // Per-render-frame 60Hz step ceiling (ANIMATION_STEP_BUDGET, default off). Without a budget the
+        // live clock is handed to spm-core verbatim, i.e. the pre-existing full catch-up: at 10 FPS that
+        // is ~6 steps (6 full MoLang/controller evaluations) inside one render frame. With a budget the
+        // clock is clamped to maxSteps and the rest of the frame's steps are DROPPED — the base moves to
+        // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
+        int maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
+            HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
+                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId);
+            nowNanos = clamp.nanos();
+            if (clamp.report()) {
+                reportDroppedAnimationSteps(clamp.droppedSteps());
+            }
+        }
 
         var attachment = this.animatable.getAnimation(com.micaftic.morpher.resource.bundle.KipfelCompatibility.HAIR);
         boolean hasKipfel = active && attachment != null && attachment.isStableKipfelAttachments() && this.library != null;
@@ -287,10 +458,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         (HostControllerSlot<HostAnimatable<TEntity>>) fastSlots.get(i);
                 typedSlot.applyProceduralPose(event, scenePose);
             }
+            if (this.ribbonPhysicsRuntime != null) {
+                this.ribbonPhysicsRuntime.update(event, scenePose, ribbonAuthoredVariables());
+            }
             return;
         }
-
-        long frameId = ++this.frameCounter;
 
         // 1. Run pre-animation pending GUI / watch scripts
         runPending(event, true);
@@ -302,6 +474,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         List<HostControllerSlot<?>> slots = this.animatable.getControllerSlots();
         Map<String, CodedControllerCommand> commands = new LinkedHashMap<>(slots.size() * 2);
         HostMolangBindings.FrameCallCache callCache = HostMolangBindings.createCallCache(event);
+        // One physics step per animation frame; PhysicsManager treats a backwards jump or a gap
+        // wider than RECOVERY_SECONDS as a reset, so model reloads / timeline seeks re-seed the
+        // filters instead of integrating across the discontinuity.
+        this.hostPhysics.update(seekTime);
+        callCache.bindPhysics(this.hostPhysics);
         Map<MolangBindings.Call, MolangValue> sampledCalls = new HashMap<>(Math.max(16, this.knownCallRequests.size() * 2));
         for (MolangBindings.Call known : this.knownCallRequests) {
             sampledCalls.put(known, HostMolangBindings.resolveCall(event, known, callCache));
@@ -468,6 +645,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.kipfelRuntime.update(event, scenePose, buildDirectContext(event, sampledCalls));
         }
 
+        // 6b. YSM 原生丝带 / 发丝物理：作者只写参数（v.ribbonphy_* / v.L*），宿主弹簧求解器补上角度。
+        // 放在 Kipfel 之后，它是这批骨骼的最后一道写入；只对「作者写了物理公式」的骨骼生效。
+        if (this.ribbonPhysicsRuntime != null) {
+            this.ribbonPhysicsRuntime.update(event, scenePose, ribbonAuthoredVariables());
+        }
+
         // 7. Run post-animation GUI / watch scripts
         runPending(event, false);
         if (this.watchRegistry != null) {
@@ -477,6 +660,25 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
     public synchronized void setWatchRegistry(@Nullable com.micaftic.morpher.client.animation.molang.MolangWatchRegistry watchRegistry) {
         this.watchRegistry = watchRegistry;
+    }
+
+    /**
+     * One DEBUG line per {@link HostAnimationStepBudget#REPORT_EVERY_DROPS} throttled frame, naming the
+     * model so a pack that keeps hitting the ceiling is identifiable from a log alone.
+     */
+    private void reportDroppedAnimationSteps(long droppedSteps) {
+        YesSteveModel.LOGGER.debug("[SM-ANIM] dropped {} animation steps for {}",
+                droppedSteps, animationBudgetSubject());
+    }
+
+    private String animationBudgetSubject() {
+        if (this.animatable instanceof com.micaftic.morpher.client.entity.SpmEntity<?> identified) {
+            String modelId = identified.getModelId();
+            if (modelId != null && !modelId.isBlank()) {
+                return modelId;
+            }
+        }
+        return this.animatable.getEntity().getUUID().toString();
     }
 
     private @Nullable CodedPoseFrame evaluateCodedWithRetry(
@@ -489,7 +691,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             HostMolangBindings.FrameCallCache callCache,
             Map<String, CodedControllerCommand> commands,
             Map<MolangHooks.Phase, List<MolangValue>> hookArgs) {
-        for (int attempt = 0; attempt < 128; attempt++) {
+        // Lazily built: a frame that resolves everything costs no allocation here.
+        Set<String> unresolved = null;
+        for (int attempt = 0; attempt < MAX_FRAME_CALL_ATTEMPTS; attempt++) {
             ScriptBudget budget = new ScriptBudget(FRAME_BUDGET_STEPS, FRAME_BUDGET_DEPTH, new CancellationToken());
             try {
                 // First attempt reuses this frame's host sample directly (already includes commands).
@@ -503,6 +707,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     reportFailure("coded_collection", missing);
                     return null;
                 }
+                if (unresolved == null) {
+                    unresolved = new LinkedHashSet<>();
+                }
+                unresolved.add(req.name());
                 this.knownCallRequests.add(req);
                 sampledCalls.put(req, HostMolangBindings.resolveCall(event, req, callCache));
             } catch (RuntimeException ex) {
@@ -510,8 +718,30 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 return null;
             }
         }
+        reportUnresolvedCalls(unresolved);
         return null;
     }
+
+    /**
+     * One WARN when a frame burned every retry: the names are what the host could not resolve, so the
+     * operator can tell "pack uses an unimplemented call" from "host binding regressed".
+     */
+    private static void reportUnresolvedCalls(@Nullable Set<String> unresolved) {
+        if (unresolved == null || unresolved.isEmpty()) {
+            return;
+        }
+        String key = String.join(",", unresolved);
+        if (REPORTED_UNRESOLVED_CALLS.size() > REPORTED_UNRESOLVED_CALLS_LIMIT) {
+            REPORTED_UNRESOLVED_CALLS.clear();
+        }
+        if (!REPORTED_UNRESOLVED_CALLS.add(key)) {
+            return;
+        }
+        YesSteveModel.LOGGER.warn(
+                "[SM-ANIM] animation frame dropped after {} full re-evaluations; unresolved host calls: {}",
+                MAX_FRAME_CALL_ATTEMPTS, unresolved);
+    }
+
 
     private record ControllerScriptOutcome(@Nullable CodedControllerCommand command, boolean soundOverride) {
         static final ControllerScriptOutcome NONE = new ControllerScriptOutcome(null, false);
@@ -996,6 +1226,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
     }
 
+    /**
+     * The kernel's own immutable v.* map, read without copying (1.3.12+ returns the retained
+     * snapshot), so the ribbon solver can see when the model's authored timeline drives a channel.
+     */
+    private @Nullable Map<String, MolangValue> ribbonAuthoredVariables() {
+        CodedAnimationCollection collection = this.codedCollection;
+        return collection == null ? null : collection.typedVariables();
+    }
+
     public synchronized Map<String, MolangValue> typedVariables() {
         return this.codedCollection != null ? this.codedCollection.typedVariables() : Map.of();
     }
@@ -1115,6 +1354,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
     public synchronized void reset() {
         this.kipfelRuntime = null;
+        this.ribbonPhysicsRuntime = null;
         this.programWorld = null;
         this.programExternalWrites = false;
         this.programGeneration++;
@@ -1125,7 +1365,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.extraFunctions.clear();
         this.eventScripts.clear();
         this.adhocVariables.clear();
+        this.sharedVariables.clear();
         this.knownCallRequests.clear();
+        this.callsPrefetched = false;
+        this.hostPhysics.clear();
         this.registeredHookVarNames.clear();
         this.pendingScalarVars.clear();
         this.pendingRoamingSync = false;
@@ -1146,6 +1389,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.previousPose = null;
         this.initialized = false;
         this.frameCounter = 0;
+        this.stepBudget.reset();
         this.lastEvaluatedCodedStep = -1L;
         this.mirrorClockStarted = false;
         this.mirrorClockLastNanos = 0L;

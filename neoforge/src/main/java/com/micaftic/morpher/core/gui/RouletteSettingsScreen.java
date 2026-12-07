@@ -16,6 +16,8 @@ public final class RouletteSettingsScreen extends Screen {
     private final ModelAssembly assembly;
     private final HostAnimatable<?> target;
     private int rowOffset;
+    /** 触屏拖动滚动：行索引型列表，按下只记录、抬手才执行这一行。 */
+    private final com.micaftic.morpher.client.gui.DragScrollGesture dragScroll = new com.micaftic.morpher.client.gui.DragScrollGesture();
     private int visibleRows(){var c=IndependentPanelChrome.of(width,height);return Math.max(1,Math.min(5,(c.bottom()-30-(c.top()+76))/rowStride()));}
     public RouletteSettingsScreen(Screen parent,String id,ModelAssembly assembly,HostAnimatable<?> target){super(Component.translatable("gui.sparkle_morpher.roulette.settings.title"));this.parent=parent;modelId=id;this.assembly=assembly;this.target=target;}
     @Override public void render(GuiGraphics g,int mx,int my,float pt){
@@ -32,11 +34,34 @@ public final class RouletteSettingsScreen extends Screen {
         if(IndependentPanelChrome.inside(mouseX,mouseY,x,y,78,22)){int i=(int)(mouseX-x)/26;if(i==0)onClose();else if(i==1)InputUtil.setScreen(new CustomRouletteEditorScreen(modelId,assembly,this));else InputUtil.setScreen(new ModelSettingsScreen(assembly,target,this,null));return true;}
         if(visibleRows()<5&&IndependentPanelChrome.inside(mouseX,mouseY,x,c.bottom()-24,110,22)){rowOffset=Math.max(0,Math.min(5-visibleRows(),rowOffset+(mouseX<x+55?-visibleRows():visibleRows())));return true;}
         int index=rowOffset+(int)(mouseY-y-34)/rowStride();if(mouseY<y+34||index<0||index>4||!IndependentPanelChrome.inside(mouseX,mouseY,x,y+34,w,visibleRows()*rowStride()))return super.mouseClicked(mouseX,mouseY,button);
+        if(canScrollRows()){
+            // 列表还能滚：按下只记录，抬手才执行这一行——否则拖动翻列表会把沿途选项逐个点掉。
+            final int row=index;
+            dragScroll.press(button,()->activateRow(row));
+            return true;
+        }
+        activateRow(index);
+        return true;
+    }
+    @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY){
+        if(dragScroll.active()&&button==0){
+            int rows=dragScroll.steps(dragX,dragY,Math.max(1,rowStride()));
+            if(rows!=0)rowOffset=Math.max(0,Math.min(5-visibleRows(),rowOffset-rows));
+            return true;
+        }
+        return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+    @Override public boolean mouseReleased(double mouseX,double mouseY,int button){
+        if(dragScroll.active()){Runnable deferred=dragScroll.release();if(deferred!=null)deferred.run();return true;}
+        return super.mouseReleased(mouseX,mouseY,button);
+    }
+    /** 五行列表只有在放不下时才需要拖动滚动。 */
+    private boolean canScrollRows(){return visibleRows()<5;}
+    private void activateRow(int index){
         switch(index){case 0->{GeneralConfig.ROULETTE_CONTENT_MODE.set(GeneralConfig.ROULETTE_CONTENT_MODE.get()==GeneralConfig.RouletteContentMode.CUSTOM?GeneralConfig.RouletteContentMode.ORIGINAL:GeneralConfig.RouletteContentMode.CUSTOM);GeneralConfig.ROULETTE_CONTENT_MODE.save();}
             case 1->{GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG.set(!GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG.get());GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG.save();}
             case 2->{double current=GeneralConfig.SOUND_VOLUME.get();GeneralConfig.SOUND_VOLUME.set(current>=100?0:Math.min(100,current+5));GeneralConfig.SOUND_VOLUME.save();}
             case 3->InputUtil.setScreen(new CustomRouletteEditorScreen(modelId,assembly,this));case 4->InputUtil.setScreen(new ModelSettingsScreen(assembly,target,this,null));}
-        return true;
     }
     private int rowStride(){return Math.max(26,Math.min(47,(height-100)/5));}
     @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){if(sy!=0){rowOffset=Math.max(0,Math.min(5-visibleRows(),rowOffset+(sy>0?-1:1)));return true;}return super.mouseScrolled(mx,my,sx,sy);}

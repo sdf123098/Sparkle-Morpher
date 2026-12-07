@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "雲端發布失敗：%s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Cloud 查詢失敗：%s",
   "gui.sparkle_morpher.acceleration.auto": "GPU 暨 SIMD 加速（激策）",
-  "gui.sparkle_morpher.acceleration.auto.desc": "恆循舊制激策。Vulkan 諸項仍存於下。"
+  "gui.sparkle_morpher.acceleration.auto.desc": "恆循舊制激策。Vulkan 諸項仍存於下。",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "略無效動畫",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "止評估唯動不存之骨、所書之變無人讀者。觀感不變，壞包速增。",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "引擎補全基本動作",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "模型缺或空之基本動作，以本模型骨架所生之引擎動作補之，幅度隨實速，靜則不動。"
 }

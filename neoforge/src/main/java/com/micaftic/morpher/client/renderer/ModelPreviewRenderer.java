@@ -156,6 +156,18 @@ public final class ModelPreviewRenderer {
         }
     }
 
+    /**
+     * Whether the current render context is inside the first-person pass.
+     *
+     * <p>This is the value callers must save before {@link #setFirstPersonMode(boolean)} and restore
+     * afterwards. {@link #isFirstPerson()} also folds in the compat states (PBR / First Person mod),
+     * so using it as the previous value re-enters {@code FIRST_PERSON} and leaves the whole rest of the
+     * frame in that pass.
+     */
+    public static boolean isFirstPersonPass() {
+        return RenderContext.isFirstPerson();
+    }
+
     public static void setWorldRenderMode(boolean worldRenderMode) {
         ModelPreviewRenderer.worldRenderMode = worldRenderMode;
     }

@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Xuất bản trên đám mây không thành công: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Truy vấn đám mây không thành công: %s",
   "gui.sparkle_morpher.acceleration.auto": "Tăng tốc GPU + SIMD (Mạnh)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Sử dụng cố định chính sách Mạnh sẵn có. Các tùy chọn Vulkan vẫn khả dụng ở bên dưới."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Sử dụng cố định chính sách Mạnh sẵn có. Các tùy chọn Vulkan vẫn khả dụng ở bên dưới.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Skip Inert Animation Clips",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Stop evaluating clips that only drive bones the skeleton lacks and whose variables nothing reads. The pose is unchanged; broken packs get much faster.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Engine Basic-Action Fallback",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Fill standard actions a model leaves empty (idle/walk/run/jump/sneak/sit/swim/fly/climb) with engine-generated motion built from this model's own skeleton. Amplitude follows real speed, so a model at rest does not move."
 }

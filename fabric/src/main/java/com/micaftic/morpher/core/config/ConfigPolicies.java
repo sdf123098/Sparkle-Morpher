@@ -70,6 +70,26 @@ public final class ConfigPolicies {
     }
 
     /**
+     * Fill a standard action the pack left empty with an engine-generated clip built from that
+     * pack's own skeleton (see {@code EngineBasicActionClips}) instead of borrowing the default
+     * model. Default true; amplitude is gated on {@code query.ground_speed}/{@code query.vertical_speed}.
+     */
+    public static boolean engineBasicActionFallback() {
+        return bool(GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK, true);
+    }
+    /**
+     * Skip clips that cannot move anything (every authored channel targets a bone the skeleton does
+     * not define, no sound/particle instruction, and no other clip reads the variables they write).
+     *
+     * <p>Default true: the clip's pose contribution is already zero, so only its evaluation cost
+     * disappears — 莉奈娅 drops from 6.02 ms to 0.69 ms per step with a bit-identical pose. The
+     * switch exists so a pack can be compared against the old behaviour without a rebuild.</p>
+     */
+    public static boolean neutralizeInertAnimationClips() {
+        return bool(GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS, true);
+    }
+
+    /**
      * Model picker presentation default. The model screen seeds its per-session style from this
      * once and afterwards remembers the user's in-screen override.
      */
@@ -80,6 +100,14 @@ public final class ConfigPolicies {
 
     public static boolean isAnimationDistanceLod() {
         return bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
+    }
+
+    /**
+     * Per-render-frame 60 Hz step ceiling (default {@code false} = the unchanged full catch-up).
+     * See {@code HostAnimationStepBudget} for the cap, the drop semantics and the default value.
+     */
+    public static boolean isAnimationStepBudget() {
+        return bool(GeneralConfig.ANIMATION_STEP_BUDGET, false);
     }
 
     public static boolean isExperimentalJavaVectorRenderer() {

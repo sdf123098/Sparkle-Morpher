@@ -28,6 +28,9 @@ public final class CloudTargetManagementScreen extends Screen {
     private final List<Field> fields=new ArrayList<>();
     private record Hit(int x,int y,int w,int h,Runnable action){}
     private record Field(EditBox box,int x,int y,int w,int h){}
+    /** 触屏拖动滚动：列表是分页的，所以拖动按像素折算成翻页（与滚轮同一条 listPage 路径）。 */
+    private final DragScrollGesture scrollDrag=new DragScrollGesture();
+    private static final double DRAG_PX_PER_PAGE=96.0;
 
     CloudTargetManagementScreen(Screen parent,CloudManagementController management){
         super(Component.translatable("gui.sparkle_morpher.cloud.manage.target.title"));
@@ -145,14 +148,60 @@ public final class CloudTargetManagementScreen extends Screen {
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button){
         if(button!=0)return super.mouseClicked(mouseX,mouseY,button);
         if(!createOpen&&RoulettePanelStyle.applicationRailClick(mouseX,mouseY,width,height,this::navigate))return true;
+        if(beginScrollDrag(mouseX,mouseY))return true;
         for(Hit hit:List.copyOf(hits))if(RoulettePanelStyle.inside(mouseX,mouseY,hit.x,hit.y,hit.w,hit.h)){hit.action.run();return true;}
         return super.mouseClicked(mouseX,mouseY,button);
     }
+
+    // ---- 触屏拖动滚动 ------------------------------------------------------
+    // 列表行在按下时就会执行选择动作，所以按下只把「这一下点了哪一行」挂起来，越过阈值算拖动、
+    // 抬手才结算：拖动过就只翻页（scrollDrag.release() 返回 null），没拖动过才真的选行。
+
+    private int listRowHeight(){return height<400?27:38;}
+    private int listTop(){return (height<400?99:107)+25;}
+    private int listSize(){var snap=management.snapshot();return showingAcl?snap.acl().size():snap.targets().size();}
+    private int listVisibleRows(){return Math.max(1,Math.min(3,(formY()-34-listTop())/listRowHeight()));}
+    private boolean insideList(double mx,double my){return RoulettePanelStyle.inside(mx,my,layout.contentLeft,listTop(),layout.contentWidth,Math.max(1,formY()-listTop()));}
+
+    /** 按下点落在可滚动的列表上时接管：返回 true 表示这次按下交给手势，不再立即执行行动作。 */
+    private boolean beginScrollDrag(double mx,double my){
+        if(createOpen||!insideList(mx,my)||listSize()<=listVisibleRows())return false;
+        scrollDrag.press(0,hitActionAt(mx,my));
+        return true;
+    }
+
+    /** 与 mouseClicked 一致的取层顺序：最上面那个命中的动作，抬手时若不是拖动就补执行它。 */
+    private Runnable hitActionAt(double mx,double my){
+        for(int i=hits.size()-1;i>=0;i--){
+            Hit hit=hits.get(i);
+            if(RoulettePanelStyle.inside(mx,my,hit.x,hit.y,hit.w,hit.h))return hit.action;
+        }
+        return null;
+    }
+
+    private void applyScrollDrag(double dx,double dy){
+        int pages=scrollDrag.steps(dx,dy,DRAG_PX_PER_PAGE);
+        if(pages==0)return;
+        listPage=CloudScreenPagination.range(listSize(),listVisibleRows(),listPage-pages).page();
+    }
+
+    @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double dragX,double dragY){
+        if(scrollDrag.active()&&button==0){applyScrollDrag(dragX,dragY);return true;}
+        return super.mouseDragged(mouseX,mouseY,button,dragX,dragY);
+    }
+
+    @Override public boolean mouseReleased(double mouseX,double mouseY,int button){
+        if(scrollDrag.active()){
+            Runnable deferred=scrollDrag.release();
+            if(deferred!=null)deferred.run();
+            return true;
+        }
+        return super.mouseReleased(mouseX,mouseY,button);
+    }
+
     @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){
-        int header=height<400?99:107,rowH=height<400?27:38,listY=header+25;
-        if(!createOpen&&sy!=0&&RoulettePanelStyle.inside(mx,my,layout.contentLeft,listY,layout.contentWidth,Math.max(1,formY()-listY))){
-            int visible=Math.max(1,Math.min(3,(formY()-34-listY)/rowH));var snap=management.snapshot();int size=showingAcl?snap.acl().size():snap.targets().size();
-            listPage=CloudScreenPagination.range(size,visible,listPage+(sy>0?-1:1)).page();return true;
+        if(!createOpen&&sy!=0&&insideList(mx,my)){
+            listPage=CloudScreenPagination.range(listSize(),listVisibleRows(),listPage+(sy>0?-1:1)).page();return true;
         }
         return super.mouseScrolled(mx,my,sx,sy);
     }

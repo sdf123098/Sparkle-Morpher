@@ -51,6 +51,16 @@ public final class MolangOption {
         return b != null && b ? 1.0f : 0.0f;
     }
 
+    /**
+     * 排一次异步求值读出当前值（首帧缓存起点是 0/false）。
+     *
+     * <p>为什么首帧不做同步读：{@code HostAnimatable#getPropertyGetter()} 只暴露
+     * {@code HostAnimationProcessor.typedVariables()}，那是 core codedCollection 的变量表；而
+     * {@code v.roaming.*} 存在处理器的 {@code adhocVariables} 里，要等一次真实 core step
+     * （{@code pendingRoamingSync} 生效）才会进 codedCollection。GUI 打开时直接在渲染线程上
+     * 强制跑一次 core 同步，等于跨线程改 core 变量表，风险高于收益，所以保持现状：读值在
+     * 下一次求值后回到正确值（写入方向已经由 {@link #applyPendingNow} 同步生效）。</p>
+     */
     private static void evaluate(HostAnimatable<?> animatable, String expr, Consumer<String> consumer) {
         HostMolangScript script = HostMolangRegistry.parseExpression(expr);
         if (!script.parsedSuccessfully()) {
@@ -72,5 +82,25 @@ public final class MolangOption {
         if (!HostMolangRegistry.isRoamingVariableAssignment(expr)) {
             ClientMotionSources.expression(animatable, expr, java.util.List.of());
         }
+        // 旧内核（2.3.x geckolib）是「写变量立即生效」；2.4 的 HostAnimationProcessor.execute 只把
+        // 表达式排进 pendingExpressions，等下一次动画求值才执行。模型设置屏打开时游戏通常是暂停的
+        // （单机）或该模型本帧不再求值，于是部件开关点了没反应、"模型设置里看不到部件变化"。
+        // 这里在写入后同步跑一次该 animatable 的求值，把队列里的赋值立刻落进变量表。
+        applyPendingNow(animatable);
     }
+
+    /**
+     * Applies the just-queued variable assignment without waiting for the next animation tick.
+     *
+     * <p>Only used by GUI config forms (a user click), so one extra evaluation per interaction is
+     * acceptable; failures are swallowed so a model that is not ready can never break the screen.</p>
+     */
+    private static void applyPendingNow(HostAnimatable<?> animatable) {
+        try {
+            animatable.processAnimation(0.0f);
+        } catch (Throwable ignored) {
+            // Model not ready / preview not initialised: the queued expression still runs on the next tick.
+        }
+    }
+
 }
