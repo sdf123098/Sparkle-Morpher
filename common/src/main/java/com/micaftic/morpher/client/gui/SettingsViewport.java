@@ -12,6 +12,11 @@ final class SettingsViewport {
         if(wheel==0||maxOffset()==0)return false;
         offset=Math.max(0,Math.min(maxOffset(),offset-wheel*24));return true;
     }
+    /** 触屏拖动：直接按像素走（1:1 跟手），正数把内容向上推，仍走同一套钳制。 */
+    boolean scrollByPixels(double pixels){
+        if(pixels==0||maxOffset()==0)return false;
+        offset=Math.max(0,Math.min(maxOffset(),offset+pixels));return true;
+    }
     int offset(){return (int)Math.round(offset);}
     int maxOffset(){return Math.max(0,contentBottom-bottom);}
     int screenY(int contentY){return contentY-offset();}

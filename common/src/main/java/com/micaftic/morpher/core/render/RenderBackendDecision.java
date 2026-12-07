@@ -139,6 +139,19 @@ public final class RenderBackendDecision {
     }
 
     /**
+     * Whether the native SIMD writer may be used on this OS.
+     *
+     * <p>macOS is excluded: Apple's OpenGL stack stops at 4.1 (no SSBO, so no GL GPU path), and the
+     * macOS native dylib is outside the validated matrix — a 6965-bone pack intermittently reached the
+     * vertex stage with garbage bone matrices on macOS + OpenGL. The Java writer is the reference
+     * implementation and produces identical results, so this is a correctness guard, not a feature cut.</p>
+     */
+    static boolean nativeSimdAllowedOnThisPlatform() {
+        String osName = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        return !osName.contains("mac") && !osName.contains("darwin");
+    }
+
+    /**
      * RULE-GFX-5：按能力而非后端名字决定是否走 Blaze3D portable 路径。
      *
      * <p>条件是「本版本提供 Blaze3D 管线」+「设备支持 portable pipeline」+「当前无法使用
@@ -165,6 +178,15 @@ public final class RenderBackendDecision {
         // OFF: kill switch - always Java when the GPU path is not used.
         if (nativePolicy == NativeSimdPolicy.OFF) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: " + gpuReason + "; native SIMD policy OFF");
+        }
+        // macOS caps OpenGL at 4.1 (no SSBO), so the native block is the only accelerated path there and
+        // it is not covered by the Windows/Linux validation matrix. Measured on macOS: a 6965-bone pack
+        // intermittently renders as one giant blob on the GL backend (wrong bone matrices reaching the
+        // vertex stage), while the reference Java writer is correct. Keep macOS on Java until the macOS
+        // native build is validated; the cost is CPU skinning, which macOS pays anyway because it cannot
+        // use the SSBO GPU path.
+        if (!nativeSimdAllowedOnThisPlatform()) {
+            return new RenderBackendDecision(Backend.JAVA, "java fallback: " + gpuReason + "; native SIMD disabled on macOS (unvalidated)");
         }
 
         // AGGRESSIVE: prefer Native SIMD whenever the native runtime is loaded and

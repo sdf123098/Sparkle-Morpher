@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Cloud 发布失败：%s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Cloud 查询失败：%s",
   "gui.sparkle_morpher.acceleration.auto": "GPU＋SIMD 加速（激进策略）",
-  "gui.sparkle_morpher.acceleration.auto.desc": "固定使用原本的激进策略。Vulkan 相关设置保留在下方。"
+  "gui.sparkle_morpher.acceleration.auto.desc": "固定使用原本的激进策略。Vulkan 相关设置保留在下方。",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "跳过无效动画片段",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "停止评估那些只驱动骨架里不存在的骨骼、且写的变量无人读取的动画片段。观感不变，坏包显著变快。",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "引擎补全基础动作",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "模型缺少或留空的基础动作（待机/行走/奔跑/跳跃/潜行/坐下/游泳/飞行/攀爬）用本模型骨架生成的引擎动作补位，幅度跟随实际速度，静止时不动。"
 }

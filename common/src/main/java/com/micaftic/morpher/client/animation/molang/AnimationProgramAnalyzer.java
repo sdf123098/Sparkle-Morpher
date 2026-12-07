@@ -11,6 +11,7 @@ import com.micaftic.morpher.client.core.HostAnimationAssets.TransitionEntry;
 import com.micaftic.morpher.client.core.HostMolangScript;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import dev.spm.core.scene.CodedLoopMode;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -133,6 +134,122 @@ public final class AnimationProgramAnalyzer {
             scan.reject("parse failure: " + parseEx.getMessage());
         }
         return scan.result();
+    }
+
+    /**
+     * Calls that spm-core evaluates itself: they never consult {@code MolangBindings.calls()}, so
+     * pre-binding them would only add dead entries to the per-frame resolve loop.
+     */
+    private static final Set<String> CORE_NATIVE_CALLS = Set.of(
+            "ysm.first_order", "ysm.second_order", "ysm.perlin_noise",
+            "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds", "ysm.sync", "ysm.defer",
+            "ysm.bone_color", "ysm.bone_transparency", "ysm.bone_glow",
+            "ysm.particle", "ysm.abs_particle",
+            "ctrl.set_animation", "ctrl.set_beginning_transition_length", "ctrl.set_animation_speed",
+            "ctrl.reset", "ctrl.reset_animation", "ctrl.stop_transition", "ctrl.indicate_reload");
+
+    /**
+     * Host-call prefetch over the same AST that {@link #inspect} walks.
+     *
+     * <p>{@code CodedAnimationCollection} resolves a host call by exact
+     * {@link dev.spm.core.scene.MolangBindings.Call} identity (name + evaluated argument list +
+     * occurrence + controller scope) and <em>throws</em> when the map has no entry, which forces the
+     * host to re-evaluate the whole frame from scratch. Every call site whose arguments are literals
+     * produces the same {@code Call} on every frame, so it can be built here once, at assembly time,
+     * instead of being discovered by up to N full-frame re-evaluations on the model's first frame.</p>
+     *
+     * <p>Deliberately conservative: a call site is emitted only when <b>every</b> argument is a
+     * literal, because a dynamic argument makes the runtime {@code Call} unpredictable — a
+     * speculative entry would just be dead weight in the per-frame resolve loop.</p>
+     */
+    public static List<dev.spm.core.scene.MolangBindings.Call> literalCalls(
+            @Nullable HostMolangScript script,
+            String controllerScope) {
+        if (script == null || !script.parsedSuccessfully() || script.isConstant()) {
+            return List.of();
+        }
+        Set<dev.spm.core.scene.MolangBindings.Call> calls = new LinkedHashSet<>();
+        try {
+            for (Expr expr : new ExprParser(script.source(), true).parseProgram()) {
+                collectLiteralCalls(expr, controllerScope == null ? "" : controllerScope, calls);
+            }
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+        return List.copyOf(calls);
+    }
+
+    private static void collectLiteralCalls(
+            Expr expr,
+            String controllerScope,
+            Set<dev.spm.core.scene.MolangBindings.Call> out) {
+        switch (expr) {
+            case LiteralExpr ignored -> {
+            }
+            case ThisExpr ignored -> {
+            }
+            case VarExpr ignored -> {
+            }
+            case ReturnExpr ret -> collectLiteralCalls(ret.value, controllerScope, out);
+            case UnaryExpr unary -> collectLiteralCalls(unary.expr, controllerScope, out);
+            case AssignExpr assign -> {
+                collectLiteralCalls(assign.left, controllerScope, out);
+                collectLiteralCalls(assign.right, controllerScope, out);
+            }
+            case BinaryExpr binary -> {
+                collectLiteralCalls(binary.left, controllerScope, out);
+                collectLiteralCalls(binary.right, controllerScope, out);
+            }
+            case ArrowExpr arrow -> {
+                collectLiteralCalls(arrow.left, controllerScope, out);
+                collectLiteralCalls(arrow.right, controllerScope, out);
+            }
+            case TernaryExpr ternary -> {
+                collectLiteralCalls(ternary.cond, controllerScope, out);
+                collectLiteralCalls(ternary.whenTrue, controllerScope, out);
+                if (ternary.whenFalse != null) {
+                    collectLiteralCalls(ternary.whenFalse, controllerScope, out);
+                }
+            }
+            case BlockExpr block -> {
+                for (Expr child : block.statements) {
+                    collectLiteralCalls(child, controllerScope, out);
+                }
+            }
+            case CallExpr call -> {
+                String lower = call.symbol().toLowerCase(Locale.ROOT);
+                List<dev.spm.core.scene.MolangValue> arguments =
+                        CORE_NATIVE_CALLS.contains(lower) ? null : literalArguments(call.args());
+                if (arguments != null) {
+                    // Core looks the call up by the authored symbol; a pack may also spell it with
+                    // upper-case letters, so both spellings are offered (a stray entry is inert).
+                    out.add(new dev.spm.core.scene.MolangBindings.Call(call.symbol(), arguments, -1L, controllerScope));
+                    if (!lower.equals(call.symbol())) {
+                        out.add(new dev.spm.core.scene.MolangBindings.Call(lower, arguments, -1L, controllerScope));
+                    }
+                }
+                for (Expr arg : call.args()) {
+                    collectLiteralCalls(arg, controllerScope, out);
+                }
+            }
+        }
+    }
+
+    private static @Nullable List<dev.spm.core.scene.MolangValue> literalArguments(List<Expr> args) {
+        List<dev.spm.core.scene.MolangValue> values = new java.util.ArrayList<>(args.size());
+        for (Expr arg : args) {
+            if (!(arg instanceof LiteralExpr literal)) {
+                return null;
+            }
+            if (literal.stringValue() != null) {
+                values.add(dev.spm.core.scene.MolangValue.text(literal.stringValue()));
+            } else if (literal.numberValue() != null) {
+                values.add(dev.spm.core.scene.MolangValue.number(literal.numberValue()));
+            } else {
+                return null;
+            }
+        }
+        return List.copyOf(values);
     }
 
     private static List<String> definiteOverwrites(HostMolangScript script, Set<String> state) {
@@ -595,10 +712,23 @@ public final class AnimationProgramAnalyzer {
 
     private static final class ExprParser {
         private final String s;
+        private final boolean tolerateMemberAccess;
         private int pos;
 
         ExprParser(String s) {
+            this(s, false);
+        }
+
+        /**
+         * @param tolerateMemberAccess when {@code true}, a {@code .field} suffix on a call or a
+         *     parenthesised group is consumed instead of throwing. {@link #inspect} keeps the strict
+         *     mode on purpose (a program it cannot prove must stay rejected); only the host-call
+         *     prefetch, which merely wants to find call sites, relaxes it — the ribbon solver is
+         *     written as {@code ysm.bone_pivot_abs('x').y} and would otherwise parse as garbage.
+         */
+        ExprParser(String s, boolean tolerateMemberAccess) {
             this.s = s;
+            this.tolerateMemberAccess = tolerateMemberAccess;
         }
 
         List<Expr> parseProgram() {
@@ -729,6 +859,26 @@ public final class AnimationProgramAnalyzer {
         }
 
         private Expr parsePrimary() {
+            Expr atom = parsePrimaryAtom();
+            return this.tolerateMemberAccess ? memberSuffix(atom) : atom;
+        }
+
+        /** Consumes {@code .field}/{@code .x} suffixes; the value shape is irrelevant to a call scan. */
+        private Expr memberSuffix(Expr atom) {
+            while (true) {
+                skipWs();
+                if (peek() != '.') {
+                    return atom;
+                }
+                pos++;
+                while (pos < s.length()
+                        && (Character.isLetterOrDigit(s.charAt(pos)) || s.charAt(pos) == '_')) {
+                    pos++;
+                }
+            }
+        }
+
+        private Expr parsePrimaryAtom() {
             skipWs();
             if (pos >= s.length()) {
                 return new LiteralExpr(0.0, null);

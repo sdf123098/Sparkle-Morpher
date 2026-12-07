@@ -67,6 +67,16 @@ public class ModernPlayerModelScreen extends Screen {
     private final java.util.List<EditBox> settingsViewportFields=new java.util.ArrayList<>();
     private boolean settingsDrawingBody;
     private int settingsDrawingOffset,settingsContentBottom;
+    /** 触屏拖动滚动：一次按下的手势状态（按在哪个可滚动容器、延后到抬手的点击动作）。 */
+    private final DragScrollGesture scrollDrag=new DragScrollGesture();
+    private DragScrollTarget dragScrollTarget=DragScrollTarget.NONE;
+    private int dragViewportX,dragViewportY,dragViewportW,dragViewportH;
+    private boolean dragViewportValid;
+    private SettingsViewport dragViewportRef;
+    /** 拖动滚动能驱动的容器；每个容器各自认自己的矩形，避免「拖右侧却滚左侧」。 */
+    private enum DragScrollTarget { NONE, VIEWPORT, NAVIGATION, MODEL_GRID, RESOURCE_CATALOG, RESOURCE_QUEUE, CLOUD_INSTANCES, CLOUD_CLAIM, SITES }
+    /** 行/页型容器把像素折算成步时用到的基准；页面型列表拖这么多像素翻一页。 */
+    private static final double DRAG_PX_PER_PAGE=96.0;
     private String settingsViewportKey(){
         if(STATE.secondaryPanel!=ModelPanelState.SecondaryPanel.NONE)return "form:"+STATE.secondaryPanel+":"+sourceEditMode;
         if(isCloudSettingsPage())return "cloud:"+cloudAccountPage+":"+STATE.selectedCloudInstanceId;
@@ -219,7 +229,7 @@ public class ModernPlayerModelScreen extends Screen {
     private boolean editingCloudInstance;
     private boolean scopeCreateForm;
     private boolean identityProvidersTab;
-    private boolean performanceAdvanced, developerStateMenu, developerAdvanced;
+    private boolean performanceAdvanced, developerStateMenu, developerAdvanced = true;
     private Component confirmationAction=Component.translatable("gui.sparkle_morpher.model_panel.delete");
     private EditBox cloudPasswordBox;
     private Component cloudPanelStatus = Component.empty();
@@ -458,7 +468,7 @@ public class ModernPlayerModelScreen extends Screen {
             }
         }
         if(isCloudSettingsPage()&&cloudAccountPage==CloudAccountPage.INSTANCES){
-            var rect=FinalUiLayout.scene("instances",this.width,this.height).control(0);
+            var rect=cloudSceneControl(FinalUiLayout.scene("instances",this.width,this.height),0);
             instanceSearchBox=new EditBox(this.font,rect.x()+6,rect.y()+6,rect.w()-12,12,cloudText("instances"));
             instanceSearchBox.setBordered(false);instanceSearchBox.setValue(instanceSearchDraft);instanceSearchBox.setHint(Component.translatable("gui.sparkle_morpher.ui.search_instances"));
             instanceSearchBox.setResponder(v->{instanceSearchDraft=v;cloudAccountScroll=0;});addWidget(instanceSearchBox);
@@ -659,9 +669,11 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private AccountPanelLayout accountPanelLayout(){
-        int x=this.layout.contentLeft,y=this.layout.top+62,w=this.layout.contentWidth,h=this.layout.height-100;
+        int x=cloudBodyX(),y=cloudBodyTop()+28,w=cloudBodyWidth(),h=this.layout.height-100;
         if(cloudAccountPage==CloudAccountPage.ACCOUNT||cloudAccountPage==CloudAccountPage.PERFORMANCE)return new AccountPanelLayout(x,y,0,0,x,y,w,h);
-        if(cloudAccountPage==CloudAccountPage.INSTANCES){var a=FinalUiLayout.scene("instances",this.width,this.height);var l=a.area("listRect");var d=a.area("detailRect");return new AccountPanelLayout(l.x(),l.y(),l.w(),h,d.x(),d.y(),d.w(),h);}
+        if(cloudAccountPage==CloudAccountPage.INSTANCES){var a=FinalUiLayout.scene("instances",this.width,this.height);var l=a.area("listRect");var d=a.area("detailRect");
+            int sx=cloudBodyShiftX(),sy=cloudBodyShiftY();
+            return new AccountPanelLayout(l.x()+sx,l.y()+sy,l.w(),h,d.x()+sx,d.y()+sy,d.w(),h);}
         int lw=Math.min(240,w/3);return new AccountPanelLayout(x,y,lw,h,x+lw+12,y,w-lw-12,h);
     }
 
@@ -777,6 +789,7 @@ public class ModernPlayerModelScreen extends Screen {
         GuiModelRenderer.beginCardPreviewFrame();
         if (STATE.activeTab != ModelPanelState.Tab.RESOURCE || STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE) this.controller.pauseResourcePreviews();
         this.hits.clear();frameModelEntries=null;extractingPage=true;previewHitW=0;cardPartialTick=partialTick;
+        dragViewportValid=false;
         for(var child:children())if(child instanceof net.minecraft.client.gui.components.AbstractWidget widget){widget.visible=false;widget.active=false;}
         try {
         boolean modal = STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE;
@@ -2034,18 +2047,24 @@ public class ModernPlayerModelScreen extends Screen {
             var current=section;int xx=x+i++*d;
             renderReferenceTab(g,mx,my,xx,y,d-4,uiButtonHeight(),settingsText("network.section."+section.name().toLowerCase(Locale.ROOT)),networkSettingsSection==section,()->{networkSettingsSection=current;STATE.settingsScroll=0;setFocused(null);});
         }}
-        int top=y+36,bottom=y+columns.height()-6,first=this.hits.size();
-        if(peer)renderPeerSettingsDetail(g,mx,my,partialTick,x,top,w,bottom);else renderGeneralNetworkDetail(g,mx,my,x,top,w,bottom);
+        // 分区标签固定在列顶（y），只有下面的正文进像素视口：滚轮（mouseScrolled → settingsViewport().scroll）
+        // 与拖动（DragScrollTarget.VIEWPORT → scrollByPixels）驱动的是同一个 SettingsViewport，
+        // 滚动条、内容高度钳制全部由 renderSettingsViewport/measure 负责，页面自己不再画第二条滚动条。
+        int top=y+36,bottom=y+columns.height()-6;
+        renderSettingsViewport(g,mx,my,x,top,w,bottom,offset->{
+            int rowMouseY=my+offset;
+            if(peer)renderPeerSettingsDetail(g,mx,rowMouseY,partialTick,x,top,w,bottom);
+            else renderGeneralNetworkDetail(g,mx,rowMouseY,x,top,w);
+        });
 
     }
 
-    private void renderGeneralNetworkDetail(GuiGraphicsExtractor g, int mouseX, int mouseY, int x, int top, int w, int bottom) {
+    private void renderGeneralNetworkDetail(GuiGraphicsExtractor g, int mouseX, int mouseY, int x, int top, int w) {
         if (networkSettingsSection == NetworkSettingsSection.PRESETS) {
             var presets = com.micaftic.morpher.core.network.NetworkPreset.values();
             var current = com.micaftic.morpher.client.peer.ClientNetworkPreferences.preset();
-            var window = SettingsPanelLayout.window(top,top+presets.length*34,0,34,presets.length,0);
-            for (int i = window.firstRow(); i < window.endRowExclusive(); i++) {
-                var preset = presets[i]; int yy = top + (i-window.firstRow())*34;
+            for (int i = 0; i < presets.length; i++) {
+                var preset = presets[i]; int yy = top + i*34;
                 String key = preset.name().toLowerCase(Locale.ROOT); boolean selected = current == preset;
                 roundedSurface(g,x,yy,w,30,3,selected?0x18FFFFFF:0x08FFFFFF,selected?RED:0x18FFFFFF);
                 roundedFill(g,x+10,yy+14,9,9,4,selected?RED:0xFF777777);
@@ -2054,12 +2073,9 @@ public class ModernPlayerModelScreen extends Screen {
                 drawMuted(g,Component.literal(trim(help.getString(),Math.max(1,w-245))),x+225,yy+13);
                 hit(x,yy,w,30,help,()->com.micaftic.morpher.client.peer.ClientNetworkPreferences.select(preset));
             }
-            if(window.maxScroll()>0)renderScrollbar(g,mouseX,mouseY,x+w-4,top,4,bottom-top,presets.length,window.visibleRows(),window.scroll());
             return;
         }
-        int count = networkSettingsSection == NetworkSettingsSection.PRESETS ? 10 : networkSettingsSection == NetworkSettingsSection.PRIVACY ? 6 : 7;
-        var window = SettingsPanelLayout.window(top,top+count*24,0,24,count,0);
-        int y = top - window.scroll() * 24;
+        int y = top;
         switch (networkSettingsSection) {
             case PRESETS -> {
                 var current = com.micaftic.morpher.client.peer.ClientNetworkPreferences.preset();
@@ -2096,8 +2112,8 @@ public class ModernPlayerModelScreen extends Screen {
                 networkLine(g, settingsText("server.independent"), x, y + 96, w);
             }
         }
-        if (window.maxScroll() > 0) renderScrollbar(g, mouseX, mouseY, x + w - 4, top, 4,
-                Math.max(14, bottom - top), count, window.visibleRows(), window.scroll());
+        // 内容高度由 hit()/drawText() 里的 settingsExtent 累计，滚动条与钳制统一由 renderSettingsViewport 出，
+        // 这一层不再画自己的滚动条（曾经传到这里的 window scroll 恒为 0，那根条是死的、还会盖住真正的滚动条）。
     }
 
     private void renderPeerSettingsDetail(GuiGraphicsExtractor g,int mx,int my,float pt,int x,int top,int w,int bottom){
@@ -2149,7 +2165,6 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void renderSettingsTab(GuiGraphicsExtractor g,int mx,int my,float partialTick){
         var columns=settingsColumns();var page=settingsPanel().selectedPage();
-        if(page.kind()==SettingsPageRegistry.Kind.CLOUD){renderCloudAccountPanel(g,mx,my,layout.contentLeft,layout.top,layout.contentWidth,layout.height,partialTick);return;}
         if(page.kind()==SettingsPageRegistry.Kind.PEER_LAN&&(peerSettingsSection==PeerSettingsSection.CONNECTION||peerSettingsSection==PeerSettingsSection.PROBE)){
             pageHeader(g,mx,my,Component.literal(peerSettingsSection==PeerSettingsSection.PROBE?auditString("hardcoded_023"):auditString("hardcoded_024")),Component.literal(auditString("hardcoded_025")),()->selectPeerSection(PeerSettingsSection.ROOM));
             renderSettingsViewport(g,mx,my,layout.contentLeft,layout.top+42,layout.contentWidth,height-layout.top-12,offset->renderPeerConnectionReference(g,mx,my+offset,partialTick));return;
@@ -2160,12 +2175,29 @@ public class ModernPlayerModelScreen extends Screen {
         }else renderSettingGroups(g,mx,my,columns);
         if(columns.navigationWidth()>0)drawTitle(g,Component.translatable(page.titleKey()),columns.detailX(),layout.top+12);
 
+        if(page.kind()==SettingsPageRegistry.Kind.CLOUD){
+            // Cloud keeps its own body renderers, but the frame is now the shared one: the page list
+            // lives in the navigation column, the sub-page name sits under the detail title and the body
+            // scrolls inside the detail column. The old full-width header (with its back button) is
+            // replaced by that title row, which keeps the back entry as a small button on its right.
+            renderCloudBackEntry(g,mx,my,columns);
+            renderCloudHeadline(g);
+            renderCloudAccountPanel(g,mx,my,columns.detailX(),columns.top(),columns.detailWidth(),columns.height(),partialTick);
+            return;
+        }
+
+        if(page.kind()==SettingsPageRegistry.Kind.NETWORK||page.kind()==SettingsPageRegistry.Kind.PEER_LAN){
+            // 这两页自带分区标签条，标签条留在视口外当锚点，正文在它自己的像素视口里滚：
+            // 不这样拆的话，外层视口一滚会把标签条一起卷走，而正文又各自画着一条恒为 0 的死滚动条。
+            renderHierarchicalSettings(g,mx,my,partialTick,page,columns);
+            return;
+        }
+
         renderSettingsViewport(g,mx,my,columns.detailX(),columns.top(),columns.detailWidth(),columns.top()+columns.height()-6,offset->{
             int mouseY=my+offset;
             if(page.kind()==SettingsPageRegistry.Kind.OPTIONS&&settingsPanel().selectedGroup()==ModelPanelState.SettingGroup.PERFORMANCE){renderPerformanceReference(g,mx,mouseY);return;}
             if(page.kind()==SettingsPageRegistry.Kind.OPTIONS&&settingsPanel().selectedGroup()==ModelPanelState.SettingGroup.DEVELOPER&&!developerAdvanced){renderDeveloperReference(g,mx,mouseY,columns);return;}
             if(page.kind()==SettingsPageRegistry.Kind.APPEARANCE){renderAppearanceSettings(g,mx,mouseY,columns);return;}
-            if(page.kind()==SettingsPageRegistry.Kind.NETWORK||page.kind()==SettingsPageRegistry.Kind.PEER_LAN){renderHierarchicalSettings(g,mx,mouseY,partialTick,page,columns);return;}
             if(page.kind()==SettingsPageRegistry.Kind.OPTIONS){
                 int rowY=columns.top();for(var row:settingsRows()){renderSettingRow(g,mx,mouseY,columns.detailX(),rowY,columns.detailWidth(),row);rowY += settingRowHeight();}
             }else renderNetworkSettings(g,mx,mouseY,partialTick,page,columns.detailX(),columns.top(),columns.detailWidth(),columns.top()+columns.height()-6);
@@ -2173,6 +2205,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
     private void renderSettingsViewport(GuiGraphicsExtractor g,int mx,int my,int x,int top,int w,int bottom,java.util.function.IntConsumer render){
         var view=settingsViewport();int offset=view.offset(),first=hits.size();settingsViewportFields.clear();
+        dragViewportX=x;dragViewportY=top;dragViewportW=w;dragViewportH=Math.max(0,bottom-top);dragViewportValid=true;
         settingsDrawingOffset=offset;settingsContentBottom=top;settingsDrawingBody=true;
         g.enableScissor(x,top,x+w,bottom);g.pose().pushMatrix();g.pose().translate(0,-offset);
         try{render.accept(offset);}finally{g.pose().popMatrix();g.disableScissor();settingsDrawingBody=false;}
@@ -2280,22 +2313,59 @@ public class ModernPlayerModelScreen extends Screen {
         }
     }
 
-    private void renderCloudAccountPanel(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,float partialTick){
-        Component heading=switch(cloudAccountPage){
+    /**
+     * Geometry of the Cloud page body. Inside the shared settings frame it is exactly the detail
+     * column of {@link #settingsColumns()}; on the legacy standalone Cloud tab entry it stays the full
+     * content area, so both entries render the same body method at the same place.
+     */
+    private boolean cloudBodyFramed(){return isCloudSettingsPage();}
+    private int cloudBodyX(){return cloudBodyFramed()?settingsColumns().detailX():layout.contentLeft;}
+    private int cloudBodyWidth(){return cloudBodyFramed()?settingsColumns().detailWidth():layout.contentWidth;}
+    private int cloudBodyTop(){return cloudBodyFramed()?settingsColumns().top():layout.top+34;}
+    private int cloudBodyBottom(){return cloudBodyFramed()?settingsColumns().top()+settingsColumns().height()-6:height-layout.top-24;}
+    /** Authored Cloud content is measured from the content edge; this is how far it moves into the detail column. */
+    private int cloudBodyShiftX(){return cloudBodyX()-layout.contentLeft;}
+    /** Authored Cloud content is measured from the old body top; this is how far it moves down into the detail column. */
+    private int cloudBodyShiftY(){return cloudBodyTop()-(layout.top+34);}
+
+    private Component cloudHeadline(){
+        return switch(cloudAccountPage){
             case OFFLINE->cloudText("offline.title");case ACCOUNT->cloudText("title");case INSTANCES->cloudText("instances");case SCOPES->cloudText("scopes");case PERFORMANCE->settingsText("cloud.performance");
             case IDENTITY->cloudText("identity_panel.title");case CLAIM->cloudText("identity_panel.claim_title");case APPROVAL->cloudText("identity_panel.admin_title");
         };
-        pageHeader(g,mx,my,heading,Component.empty(),()->{if(scopeCreateForm){scopeCreateForm=false;init();}else backFromCloud();});
-        renderSettingsViewport(g,mx,my,layout.contentLeft,layout.top+34,layout.contentWidth,height-layout.top-24,offset->{
-            int mouseY=my+offset;
-            switch(cloudAccountPage){
-                case OFFLINE->renderOfflineReference(g,mx,mouseY,partialTick);
-                case ACCOUNT->renderAccountReference(g,mx,mouseY,partialTick);case INSTANCES->renderInstancesReference(g,mx,mouseY,partialTick);
-                case PERFORMANCE->renderCloudPerformanceReference(g,mx,mouseY);case SCOPES->renderScopesReference(g,mx,mouseY,partialTick);
-                case IDENTITY,CLAIM,APPROVAL->renderIdentityReference(g,mx,mouseY,partialTick);
-            }
-        });
-        if(!cloudPanelStatus.getString().isBlank())drawMuted(g,Component.literal(trim(cloudPanelStatus.getString(),w)),x,height-layout.top-16);
+    }
+
+    /** Leaving the Cloud pages: an open scope form closes first, otherwise the pre-existing route back. */
+    private void cloudBack(){if(scopeCreateForm){scopeCreateForm=false;init();}else backFromCloud();}
+
+    /** The back entry that used to live in the Cloud page header, now a small button in the title row. */
+    private void renderCloudBackEntry(GuiGraphicsExtractor g,int mx,int my,SettingsPanelLayout.Columns columns){
+        int size=uiButtonHeight();
+        toolbarButton(g,mx,my,columns.detailX()+columns.detailWidth()-size,layout.top+4,IconGlyph.BACK,Component.translatable("gui.back"),false,this::cloudBack);
+    }
+
+    /** Sub-page name shown under the detail title, standing in for the retired page header title. */
+    private void renderCloudHeadline(GuiGraphicsExtractor g){
+        if(!cloudBodyFramed())return;
+        drawMuted(g,Component.literal(trim(cloudHeadline().getString(),Math.max(1,cloudBodyWidth()-8))),cloudBodyX(),layout.top+30);
+    }
+
+    private void renderCloudAccountPanel(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,float partialTick){
+        // x / y / w / h describe the standalone Cloud tab frame; the settings page drives the very same
+        // body from settingsColumns(), so both entries share one container and the scrollbar key.
+        if(!cloudBodyFramed())pageHeader(g,mx,my,cloudHeadline(),Component.empty(),this::cloudBack);
+        renderSettingsViewport(g,mx,my,cloudBodyX(),cloudBodyTop(),cloudBodyWidth(),cloudBodyBottom(),offset->renderCloudAccountBody(g,mx,my+offset,partialTick));
+        String status=cloudPanelStatus.getString();
+        if(!status.isBlank())drawMuted(g,Component.literal(trim(status,Math.max(1,cloudBodyWidth()-8))),cloudBodyX(),height-layout.top-16);
+    }
+
+    private void renderCloudAccountBody(GuiGraphicsExtractor g,int mx,int my,float partialTick){
+        switch(cloudAccountPage){
+            case OFFLINE->renderOfflineReference(g,mx,my,partialTick);
+            case ACCOUNT->renderAccountReference(g,mx,my,partialTick);case INSTANCES->renderInstancesReference(g,mx,my,partialTick);
+            case PERFORMANCE->renderCloudPerformanceReference(g,mx,my);case SCOPES->renderScopesReference(g,mx,my,partialTick);
+            case IDENTITY,CLAIM,APPROVAL->renderIdentityReference(g,mx,my,partialTick);
+        }
     }
 
 
@@ -2725,6 +2795,7 @@ public class ModernPlayerModelScreen extends Screen {
                 setFocused(this.categoryEditBox);
                 return true;
             }
+            if(button==0&&beginScrollDrag(mouseX,mouseY))return true;
             for (int i = this.hits.size() - 1; i >= 0; i--) {
                 Hit hit = this.hits.get(i);
                 if (inside(mouseX, mouseY, hit.x(), hit.y(), hit.w(), hit.h())) {
@@ -2763,6 +2834,7 @@ public class ModernPlayerModelScreen extends Screen {
             setFocused(this.categoryEditBox);
             return true;
         }
+        if(button==0&&beginScrollDrag(mouseX,mouseY))return true;
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit hit = this.hits.get(i);
             if (inside(mouseX, mouseY, hit.x(), hit.y(), hit.w(), hit.h())) {
@@ -3431,6 +3503,14 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(javaVectorRendererRow(ModelPanelState.SettingGroup.DEVELOPER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.blaze3d_vulkan_gpu_renderer", GeneralConfig.ENABLE_BLAZE3D_VULKAN_GPU_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.blaze3d_in_pipeline_draw", GeneralConfig.ENABLE_BLAZE3D_IN_PIPELINE_DRAW));
+        // Clips that drive only bones the skeleton does not define cannot move anything; they still
+        // cost evaluation every step (Linnea: 1.2 MB of ribbon physics per tick for a dropped hair
+        // chain). Off keeps the old behaviour for A/B comparison; the tooltip explains the trade.
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips", GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS));
+        // Standard actions a pack left empty get engine-generated motion from this pack's own
+        // skeleton instead of the default model's clip. Amplitude follows the entity state, so it
+        // cannot invent motion at rest.
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback", GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_cdn_cache", GeneralConfig.CLOUD_CDN_CACHE));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_disk_cache", GeneralConfig.CLOUD_DISK_CACHE));
@@ -4017,6 +4097,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if(scrollDrag.active()&&event.button()==0){applyScrollDrag(dragX,dragY);return true;}
         if(previewDragging&&event.button()==0){detailYaw-=(float)dragX*.8f;detailPitch=Math.max(-35,Math.min(35,detailPitch-(float)dragY*.6f));return true;}
         // 右键拖动 = 平移预览（与模型设置界面一致），放大后可以把手/头挪回框内。
         if(previewDragging&&event.button()==1){detailPanX+=(float)dragX;detailPanY+=(float)dragY;return true;}
@@ -4037,6 +4118,12 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if(scrollDrag.active()){
+            // 拖动过就吞掉这次点击，没拖动过才补执行按下时登记的动作（等价于一次普通点击）。
+            Runnable deferred=scrollDrag.release();dragScrollTarget=DragScrollTarget.NONE;dragViewportRef=null;
+            if(deferred!=null)deferred.run();
+            return true;
+        }
         if(previewDragging&&(event.button()==0||event.button()==1)){previewDragging=false;setDragging(false);return true;}
         draggingSourceTab=null;
         if (this.draggingResourceScroll && event.button() == 0) {
@@ -4045,6 +4132,194 @@ public class ModernPlayerModelScreen extends Screen {
         }
         return super.mouseReleased(event);
     }
+
+    // ---- 触屏拖动滚动 ------------------------------------------------------
+    // 这个 screen 的按钮在按下时（mouseClicked 遍历 hits）就执行，所以拖动必须在按下时先把
+    // 「这一下点了什么」拦下来，抬手时再看是不是拖动：拖动过就只滚视图、丢掉这次点击，
+    // 没拖动过才补执行。滚动目标按按下点所在的容器分别判定，左右两栏各滚各的。
+
+    /** 按下时判定落在哪个可滚动容器；能滚才接管，否则返回 false 让按下回归原来的点击路径。 */
+    private boolean beginScrollDrag(double mouseX,double mouseY){
+        DragScrollTarget target=resolveDragScrollTarget(mouseX,mouseY);
+        if(target==DragScrollTarget.NONE)return false;
+        // 按在视口里的输入框上时不接管：焦点要照旧在按下时交给 widget。
+        if(target==DragScrollTarget.VIEWPORT&&pressOnViewportField(mouseX,mouseY))return false;
+        dragScrollTarget=target;
+        // 记下按下的那个视口实例，拖动过程中键值变化也不会滚错容器。
+        dragViewportRef=target==DragScrollTarget.VIEWPORT?settingsViewport():null;
+        Runnable click=hitActionAt(mouseX,mouseY);
+        scrollDrag.press(0,click!=null?click:()->setFocused(null));
+        return true;
+    }
+
+    /** 视口里的输入框（按上一帧的裁剪结果）是否盖住了按下点。 */
+    private boolean pressOnViewportField(double mouseX,double mouseY){
+        if(!dragViewportValid)return false;
+        for(var field:settingsViewportFields){
+            if(!field.visible||!field.active)continue;
+            if(inside(mouseX,mouseY,field.getX(),field.getY(),field.getWidth(),field.getHeight()))return true;
+        }
+        return false;
+    }
+
+    /** 按下点最上层的那个动作（与 mouseClicked 的遍历顺序一致），抬起时若只是一次点击就执行它。 */
+    private Runnable hitActionAt(double mouseX,double mouseY){
+        for(int i=this.hits.size()-1;i>=0;i--){
+            Hit hit=this.hits.get(i);
+            if(inside(mouseX,mouseY,hit.x(),hit.y(),hit.w(),hit.h()))return hit.action();
+        }
+        return null;
+    }
+
+    private DragScrollTarget resolveDragScrollTarget(double mouseX,double mouseY){
+        if(pendingConfirmation!=null)return DragScrollTarget.NONE;
+        boolean modal=STATE.secondaryPanel!=ModelPanelState.SecondaryPanel.NONE;
+        if(modal){
+            if(STATE.secondaryPanel==ModelPanelState.SecondaryPanel.SITES&&!sourceEditMode){
+                int[] area=sitesRowsArea();
+                if(inside(mouseX,mouseY,area[0],area[1],area[2]-area[0],area[3]-area[1])
+                        &&this.controller.siteUrls().size()>Math.max(1,(area[3]-area[1])/sitesRowHeight()))return DragScrollTarget.SITES;
+                return DragScrollTarget.NONE;
+            }
+            return scrollableViewportAt(mouseX,mouseY);
+        }
+        if(isCloudSettingsPage()){
+            // 与 mouseScrolled 的判定顺序保持一致：实例列表 / 认领列表比外层视口优先。
+            if(cloudAccountPage==CloudAccountPage.INSTANCES){
+                var listRect=FinalUiLayout.scene("instances",width,height).area("listRect");
+                if(inside(mouseX,mouseY,listRect.x(),listRect.y(),listRect.w(),height-listRect.y()-layout.top-24)
+                        &&CloudManagementScreen.management().registry().profiles().size()>cloudInstanceVisibleRows(listRect.y()))return DragScrollTarget.CLOUD_INSTANCES;
+            }
+            if(cloudAccountPage==CloudAccountPage.CLAIM){
+                var panels=accountPanelLayout();
+                if(inside(mouseX,mouseY,panels.listX(),panels.listY(),panels.listWidth(),panels.listHeight())
+                        &&cloudIdentityListSize()>panels.listRows())return DragScrollTarget.CLOUD_CLAIM;
+            }
+            return scrollableViewportAt(mouseX,mouseY);
+        }
+        switch(STATE.activeTab){
+            case SETTINGS -> {
+                var columns=settingsColumns();
+                boolean connection=settingsPanel().selectedPage().kind()==SettingsPageRegistry.Kind.PEER_LAN
+                        &&(peerSettingsSection==PeerSettingsSection.CONNECTION||peerSettingsSection==PeerSettingsSection.PROBE);
+                if(!connection&&columns.navigationWidth()>0&&showsScrollableNavigation(columns)
+                        &&inside(mouseX,mouseY,columns.navigationX(),columns.top(),columns.navigationWidth(),columns.height()))return DragScrollTarget.NAVIGATION;
+                return scrollableViewportAt(mouseX,mouseY);
+            }
+            case MODEL -> {
+                if(textureMenuOpen||sourceTabMenu||modelMenuOpen||toolbarOverflowOpen||compactPreviewOpen)return DragScrollTarget.NONE;
+                if(inside(mouseX,mouseY,modelListX(),modelGridTop(),modelListW(),currentModelGridH())&&modelListScrollable())return DragScrollTarget.MODEL_GRID;
+                return DragScrollTarget.NONE;
+            }
+            case RESOURCE -> {
+                if(resourceRoute==ResourceRoute.QUEUE){
+                    var page=ResourceStationLayout.queue(layout.contentLeft,layout.top,layout.contentWidth,layout.footerTop);
+                    int rows=Math.max(1,page.rows());
+                    if(inside(mouseX,mouseY,page.list().x(),page.list().y(),page.list().width(),page.list().height())
+                            &&this.controller.downloadTasks().size()>rows)return DragScrollTarget.RESOURCE_QUEUE;
+                    return DragScrollTarget.NONE;
+                }
+                if(resourceRoute==ResourceRoute.ERROR)return scrollableViewportAt(mouseX,mouseY);
+                var catalog=ResourceStationLayout.catalog(layout.contentLeft,layout.top,layout.contentWidth,layout.footerTop);
+                var cards=catalog.cards();
+                if(inside(mouseX,mouseY,cards.x(),cards.y(),cards.width(),cards.height())
+                        &&filteredResources().size()>catalog.grid().capacity())return DragScrollTarget.RESOURCE_CATALOG;
+                return DragScrollTarget.NONE;
+            }
+            default -> { return DragScrollTarget.NONE; }
+        }
+    }
+
+    /** 共享的像素视口（设置详情列、Cloud 表单、导入/分类/站点编辑、资源错误页…）只有真能滚时才接管。 */
+    private DragScrollTarget scrollableViewportAt(double mouseX,double mouseY){
+        if(!dragViewportValid)return DragScrollTarget.NONE;
+        if(!inside(mouseX,mouseY,dragViewportX,dragViewportY,dragViewportW,dragViewportH))return DragScrollTarget.NONE;
+        return settingsViewport().maxOffset()>0?DragScrollTarget.VIEWPORT:DragScrollTarget.NONE;
+    }
+
+    /** 设置左栏的页面列表是否溢出（renderSettingGroups 的 stride 是 28）。 */
+    private boolean showsScrollableNavigation(SettingsPanelLayout.Columns columns){
+        int visible=Math.max(1,columns.height()/28);
+        return SettingsPageRegistry.pages().size()>visible;
+    }
+
+    private void applyScrollDrag(double dragX,double dragY){
+        switch(dragScrollTarget){
+            case VIEWPORT -> {
+                double pixels=scrollDrag.drag(dragX,dragY);
+                if(pixels!=0.0){
+                    var view=dragViewportRef!=null?dragViewportRef:settingsViewport();
+                    view.scrollByPixels(-pixels);
+                }
+            }
+            case NAVIGATION -> {
+                int rows=scrollDrag.steps(dragX,dragY,28);
+                if(rows!=0)settingsPanel().scrollNavigationBy(-rows);
+            }
+            case SITES -> {
+                int rows=scrollDrag.steps(dragX,dragY,sitesRowHeight());
+                if(rows!=0)STATE.sitesScroll=Math.max(0,STATE.sitesScroll-rows);
+            }
+            case CLOUD_INSTANCES -> {
+                int rows=scrollDrag.steps(dragX,dragY,cloudInstanceRowStride());
+                if(rows!=0)cloudAccountScroll=Math.max(0,cloudAccountScroll-rows);
+            }
+            case CLOUD_CLAIM -> {
+                int rows=scrollDrag.steps(dragX,dragY,claimRowStride());
+                if(rows!=0)cloudAccountScroll=Math.max(0,cloudAccountScroll-rows);
+            }
+            case RESOURCE_CATALOG -> {
+                int pages=scrollDrag.steps(dragX,dragY,DRAG_PX_PER_PAGE);
+                if(pages!=0)STATE.resourceScroll=Math.max(0,STATE.resourceScroll-pages);
+            }
+            case RESOURCE_QUEUE -> {
+                int rows=scrollDrag.steps(dragX,dragY,DRAG_PX_PER_PAGE);
+                if(rows!=0)resourceQueueScroll=Math.max(0,resourceQueueScroll-rows);
+            }
+            case MODEL_GRID -> dragModelList(-scrollDrag.steps(dragX,dragY,DRAG_PX_PER_PAGE));
+            default -> { }
+        }
+    }
+
+    /** 模型列表：本地列表只挪索引（渲染时照旧钳制），Cloud 目录必须照滚轮那条分支按批拉取。 */
+    private void dragModelList(int delta){
+        if(delta==0)return;
+        if(STATE.modelSource!=ModelPanelState.ModelSource.LOCAL){
+            if(STATE.cloudLoading)return;
+            for(int i=0;i<Math.abs(delta);i++){
+                CloudModelPage page=cloudGridPage(modelListW(),currentModelGridH());
+                if(delta>0){advanceCloudPage(modelListW(),currentModelGridH());continue;}
+                if(page.scroll()>0)STATE.cloudScroll=page.previous();
+                else if(STATE.cloudPages.hasPrevious())requestCloudBatch(STATE.cloudPages.previous());
+            }
+            return;
+        }
+        STATE.modelScroll=Math.max(0,STATE.modelScroll+delta);
+    }
+
+    private boolean modelListScrollable(){
+        if(STATE.modelSource!=ModelPanelState.ModelSource.LOCAL)return !STATE.cloudLoading;
+        int listW=modelListW(),listH=currentModelGridH();
+        var entries=collectModelEntries();
+        if(gridMode(listW,listH)==ModelPickerLayout.GridMode.CARDS){
+            if(entries.isEmpty())return false;
+            return ModelPickerLayout.cards(listW,listH,entries.size(),denseModelToolbar()).totalPages(entries.size())>1;
+        }
+        return modelListMetrics(listW,listH,entries.size()).maxScroll()>0;
+    }
+
+    private int sitesRowHeight(){return width<560?38:width<800?46:58;}
+
+    /** 站点列表的行区（与 renderSitesPanel 的算法一致；只用来判定按下点是否落在列表里）。 */
+    private int[] sitesRowsArea(){
+        int x=secondaryPanelX(),y=secondaryPanelY(),w=secondaryPanelW();
+        int pad=8,left=x+pad,right=x+w-pad,bh=uiButtonHeight(),toolbarY=y+42,headerY=toolbarY+bh+12,footer=this.height-this.layout.top-bh-10;
+        return new int[]{left,headerY+26,right,footer};
+    }
+
+    private int cloudInstanceVisibleRows(int listY){return Math.max(1,(height-listY-45)/(cloudInstanceRowStride()));}
+    private int cloudInstanceRowStride(){int rowH=width<560?43:66;return rowH+6;}
+    private int claimRowStride(){var panels=accountPanelLayout();return Math.max(1,panels.listHeight()/panels.listRows());}
 
     private record Hit(int x, int y, int w, int h, Component tooltip, Runnable action) {
     }
@@ -4392,7 +4667,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void renderScopesReference(GuiGraphicsExtractor g,int mx,int my,float pt){
-        int x=layout.contentLeft,w=layout.contentWidth,bh=uiButtonHeight(),rh=settingRowHeight()+8,toolbarY=layout.top+42;
+        int x=cloudBodyX(),w=cloudBodyWidth(),bh=uiButtonHeight(),rh=settingRowHeight()+8,toolbarY=cloudBodyTop()+8;
         if(scopeCreateForm){
             int yy=toolbarY;EditBox[] fields={cloudScopeIdBox,cloudScopeNameBox,cloudWorldEpochBox};String[] keys={"scope_id","scope_name","world_epoch"};
             for(int i=0;i<fields.length;i++){drawText(g,cloudText(keys[i]),x+8,yy);renderReferenceField(g,mx,my,pt,fields[i],x+8,yy+15,Math.min(530,w-16),bh);yy+=bh+30;}
@@ -4416,18 +4691,18 @@ public class ModernPlayerModelScreen extends Screen {
         renderPrimaryButton(g,mx,my,x+w-108,yy+8,100,bh,cloudText("join_selected"),()->{if(selected!=null){cloudScopeIdBox.setValue(selected.scopeId());joinCloudScope();}});
     }
     private void renderIdentityReference(GuiGraphicsExtractor g,int mx,int my,float pt){
-        ensureCloudIdentityFlow();int x=this.layout.contentLeft,w=this.layout.contentWidth;
+        ensureCloudIdentityFlow();int x=cloudBodyX(),w=cloudBodyWidth(),oy=cloudBodyShiftY();
         String title=cloudAccountPage==CloudAccountPage.CLAIM?"identity_panel.claim_title":cloudAccountPage==CloudAccountPage.APPROVAL?"identity_panel.admin_title":"identity_panel.title";
         pageHeader(g,mx,my,cloudText(title),cloudText("account_intro"),this::backFromCloud);
         var flow=cloudIdentityFlow;
-        if(flow==null){drawText(g,cloudText("identity_panel.login_required"),x+16,90);renderPrimaryButton(g,mx,my,x+16,130,140,22,cloudText("login"),()->openCloudLoginForm(false));return;}
+        if(flow==null){drawText(g,cloudText("identity_panel.login_required"),x+16,oy+90);renderPrimaryButton(g,mx,my,x+16,oy+130,140,22,cloudText("login"),()->openCloudLoginForm(false));return;}
         cloudPanelStatus=cloudText("identity_panel."+(flow.busy()?"working":flow.message()));
         if(cloudAccountPage==CloudAccountPage.IDENTITY){
-            renderReferenceTab(g,mx,my,x,70,92,22,cloudText("identity_panel.identities"),!identityProvidersTab,()->identityProvidersTab=false);
-            renderReferenceTab(g,mx,my,x+98,70,92,22,Component.literal(auditString("hardcoded_055")),identityProvidersTab,()->identityProvidersTab=true);
-            toolbarButton(g,mx,my,x+w-22,70,IconGlyph.REFRESH,cloudText("identity_panel.refresh"),false,flow::refresh);
-            com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,108,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(auditString("hardcoded_056")),x+10,116);drawMuted(g,Component.literal(auditString("hardcoded_057")),x+w/2,116);drawMuted(g,Component.literal(auditString("hardcoded_058")),x+w*4/5,116);
-            int yy=132;
+            renderReferenceTab(g,mx,my,x,oy+70,92,22,cloudText("identity_panel.identities"),!identityProvidersTab,()->identityProvidersTab=false);
+            renderReferenceTab(g,mx,my,x+98,oy+70,92,22,Component.literal(auditString("hardcoded_055")),identityProvidersTab,()->identityProvidersTab=true);
+            toolbarButton(g,mx,my,x+w-22,oy+70,IconGlyph.REFRESH,cloudText("identity_panel.refresh"),false,flow::refresh);
+            com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,oy+108,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(auditString("hardcoded_056")),x+10,oy+116);drawMuted(g,Component.literal(auditString("hardcoded_057")),x+w/2,oy+116);drawMuted(g,Component.literal(auditString("hardcoded_058")),x+w*4/5,oy+116);
+            int yy=oy+132;
             for(var identity:flow.catalog().identities()){
                 boolean chosen=identity.equals(flow.selectedIdentity());
                 if(chosen){com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x+2,yy+2,w-4,36,4,0x16FFFFFF);com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x+4,yy+9,2,22,1,RED);}drawText(g,Component.literal(trim(identity.displayName(),w/2-20)),x+10,yy+16);drawMuted(g,Component.literal(identity.identityRef().kind().name()),x+w/2,yy+16);drawMuted(g,cloudText("identity_panel."+("VERIFIED".equals(identity.verificationStatus())?"verified_short":"offline_short")),x+w*4/5,yy+16);
@@ -4447,16 +4722,16 @@ public class ModernPlayerModelScreen extends Screen {
         if(cloudAccountPage==CloudAccountPage.CLAIM){
             var panels=accountPanelLayout();renderCloudIdentityList(g,mx,my,panels);
             int dx=panels.detailX()+8,dw=panels.detailWidth()-16;
-            drawTitle(g,cloudText("identity_panel.claim_help"),dx,82);renderCloudIdentityTargets(g,mx,my,dx,122,dw);
-            int buttons=246;identityAction(g,mx,my,dx,buttons,Math.min(160,dw/2-4),"register",flow.canRegister(),flow::register);identityAction(g,mx,my,dx+Math.min(168,dw/2+4),buttons,Math.min(180,dw/2-4),"request",flow.canRequest(),flow::request);
-            drawText(g,cloudText("identity_panel.code_help"),dx,306);renderReferenceField(g,mx,my,pt,cloudIdentityCodeBox,dx,330,dw,24);
-            identityAction(g,mx,my,dx+dw-110,382,110,"redeem",flow.canRedeem(),flow::redeem);return;
+            drawTitle(g,cloudText("identity_panel.claim_help"),dx,oy+82);renderCloudIdentityTargets(g,mx,my,dx,oy+122,dw);
+            int buttons=oy+246;identityAction(g,mx,my,dx,buttons,Math.min(160,dw/2-4),"register",flow.canRegister(),flow::register);identityAction(g,mx,my,dx+Math.min(168,dw/2+4),buttons,Math.min(180,dw/2-4),"request",flow.canRequest(),flow::request);
+            drawText(g,cloudText("identity_panel.code_help"),dx,oy+306);renderReferenceField(g,mx,my,pt,cloudIdentityCodeBox,dx,oy+330,dw,24);
+            identityAction(g,mx,my,dx+dw-110,oy+382,110,"redeem",flow.canRedeem(),flow::redeem);return;
         }
-        renderReferenceTab(g,mx,my,x,70,92,22,Component.literal(auditString("hardcoded_060")),!identityProvidersTab,()->identityProvidersTab=false);
-        renderReferenceTab(g,mx,my,x+98,70,92,22,Component.literal(auditString("hardcoded_061")),identityProvidersTab,()->identityProvidersTab=true);
-        if(!flow.canManage()){identityLine(g,"permission_denied",x+16,120,w-32);return;}
-        com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,108,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(auditString("hardcoded_062")),x+10,116);drawMuted(g,Component.literal(auditString("hardcoded_055")),x+w/3,116);drawMuted(g,Component.literal(auditString("hardcoded_058")),x+w*2/3,116);
-        int yy=132;for(var binding:flow.pending()){
+        renderReferenceTab(g,mx,my,x,oy+70,92,22,Component.literal(auditString("hardcoded_060")),!identityProvidersTab,()->identityProvidersTab=false);
+        renderReferenceTab(g,mx,my,x+98,oy+70,92,22,Component.literal(auditString("hardcoded_061")),identityProvidersTab,()->identityProvidersTab=true);
+        if(!flow.canManage()){identityLine(g,"permission_denied",x+16,oy+120,w-32);return;}
+        com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,oy+108,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(auditString("hardcoded_062")),x+10,oy+116);drawMuted(g,Component.literal(auditString("hardcoded_055")),x+w/3,oy+116);drawMuted(g,Component.literal(auditString("hardcoded_058")),x+w*2/3,oy+116);
+        int yy=oy+132;for(var binding:flow.pending()){
             var current=binding;String name=binding.identityDisplayName()==null?binding.entityUuid():binding.identityDisplayName();
             drawText(g,Component.literal(trim(name,w/3-18)),x+10,yy+15);drawText(g,Component.literal(trim(flow.targetName(binding.targetId()),w/3-18)),x+w/3,yy+15);drawMuted(g,Component.literal(binding.status()),x+w*2/3,yy+15);
             hit(x,yy,w-180,38,Component.literal(name),()->flow.selectBinding(current.bindingId()));
@@ -4651,7 +4926,7 @@ public class ModernPlayerModelScreen extends Screen {
         roundedFill(g,x,y,w,h,UiElementLayout.BUTTON_RADIUS,inside(mx,my,x,y,w,h)?0xFFEE6370:RED);drawCentered(g,Component.literal(trim(label.getString(),w-8)),x+w/2,UiElementLayout.centeredY(y,h,font.lineHeight),TEXT);hit(x,y,w,h,label,action);
     }
     private void renderAccountReference(GuiGraphicsExtractor g,int mx,int my,float pt){
-        int x=layout.contentLeft,w=layout.contentWidth,bh=uiButtonHeight(),gap=8,y=layout.top+42;
+        int x=cloudBodyX(),w=cloudBodyWidth(),bh=uiButtonHeight(),gap=8,y=cloudBodyTop()+8;
         pageHeader(g,mx,my,cloudText("title"),Component.empty(),this::backFromCloud);
         var registry=CloudManagementScreen.management().registry();var selected=registry.selected();
         String id=selected.map(CloudInstanceRegistry.CloudInstanceProfile::instanceId).orElse("");
@@ -4684,7 +4959,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void openOfflineIdentityPage(){setCloudAccountPage(CloudAccountPage.OFFLINE);}
     private void renderOfflineReference(GuiGraphicsExtractor g,int mx,int my,float pt){
-        int x=layout.contentLeft+8,w=Math.max(24,layout.contentWidth-16),y=layout.top+48,bh=uiButtonHeight();
+        int x=cloudBodyX()+8,w=Math.max(24,cloudBodyWidth()-16),y=cloudBodyTop()+14,bh=uiButtonHeight();
         drawText(g,cloudText("offline.help"),x,y);y+=28;
         var runtime=CloudClientRuntime.state();
         drawMuted(g,Component.literal(trim(runtime==null?"Cloud":CloudManagementScreen.management().accountId(runtime.instance().instanceId()),w)),x,y);y+=28;
@@ -4709,22 +4984,29 @@ public class ModernPlayerModelScreen extends Screen {
             }));
         }catch(RuntimeException failure){cloudFormBusy=false;cloudPanelStatus=Component.literal(CloudManagementScreen.errorText(failure));}
     }
+    /** Authored scene rect moved into the Cloud body container (0 shift outside the settings frame). */
+    private FinalUiLayout.Rect cloudSceneRect(FinalUiLayout.Scene scene,String key){
+        var r=scene.area(key);return new FinalUiLayout.Rect(r.x()+cloudBodyShiftX(),r.y()+cloudBodyShiftY(),r.w(),r.h());
+    }
+    private FinalUiLayout.Rect cloudSceneControl(FinalUiLayout.Scene scene,int index){
+        var r=scene.control(index);return new FinalUiLayout.Rect(r.x()+cloudBodyShiftX(),r.y()+cloudBodyShiftY(),r.w(),r.h());
+    }
     private void renderInstancesReference(GuiGraphicsExtractor g,int mx,int my,float pt){
-        var a=FinalUiLayout.scene("instances",this.width,this.height);int x=this.layout.contentLeft;
-        pageHeader(g,mx,my,cloudText("instances"),Component.empty(),this::backFromCloud);var sr=a.control(0);renderReferenceField(g,mx,my,pt,instanceSearchBox,sr.x(),sr.y(),sr.w(),sr.h());
+        var a=FinalUiLayout.scene("instances",this.width,this.height);
+        pageHeader(g,mx,my,cloudText("instances"),Component.empty(),this::backFromCloud);var sr=cloudSceneControl(a,0);renderReferenceField(g,mx,my,pt,instanceSearchBox,sr.x(),sr.y(),sr.w(),sr.h());
         var registry=CloudManagementScreen.management().registry();var profiles=registry.profiles().stream().filter(p->(CloudManagementScreen.displayName(p)+" "+p.instance().origin()).toLowerCase(Locale.ROOT).contains(instanceSearchDraft.toLowerCase(Locale.ROOT))).toList();
         var inspected=registry.find(inspectedInstanceId).orElseGet(()->registry.selected().orElse(null));
         IconGlyph[] icons={IconGlyph.PLUS,IconGlyph.REFRESH,IconGlyph.EDIT,IconGlyph.DELETE,IconGlyph.CHECK,IconGlyph.SITES,IconGlyph.USER,IconGlyph.GLOBE};
         Runnable[] actions={this::openCloudInstanceForm,()->{if(inspected!=null)selectCloudInstance(inspected);init();},()->{if(inspected!=null){openCloudInstanceForm();editingCloudInstance=true;cloudAddressDraft=inspected.instance().origin().toString();cloudNameDraft=CloudManagementScreen.displayName(inspected);init();}},()->{if(inspected!=null&&!CloudInstanceRegistry.isBuiltinOfficial(inspected)){selectCloudInstance(inspected);removeCloudInstance();}},()->{if(inspected!=null){selectCloudInstance(inspected);init();}},()->{if(inspected!=null){STATE.closedCloudTabs.remove(inspected.instanceId());switchCloudInstance(inspected);STATE.activeTab=ModelPanelState.Tab.MODEL;init();}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.ACCOUNT);}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.SCOPES);refreshCloudScopes();}}};
         String[] keys={"add_instance","refresh_scopes","instance_management","remove_instance","selected","instances","account","scopes"};
-        for(int i=0;i<8;i++){var b=a.control(i+1);toolbarButton(g,mx,my,b.x(),b.y(),icons[i],cloudText(keys[i]),false,actions[i]);}
-        var lr=a.area("listRect");int rowH=this.width<560?43:66,visible=Math.max(1,(this.height-lr.y()-45)/(rowH+6));cloudAccountScroll=clamp(cloudAccountScroll,0,Math.max(0,profiles.size()-visible));
+        for(int i=0;i<8;i++){var b=cloudSceneControl(a,i+1);toolbarButton(g,mx,my,b.x(),b.y(),icons[i],cloudText(keys[i]),false,actions[i]);}
+        var lr=cloudSceneRect(a,"listRect");int rowH=this.width<560?43:66,visible=Math.max(1,(this.height-lr.y()-45)/(rowH+6));cloudAccountScroll=clamp(cloudAccountScroll,0,Math.max(0,profiles.size()-visible));
         for(int i=cloudAccountScroll;i<Math.min(profiles.size(),cloudAccountScroll+visible);i++){var profile=profiles.get(i);int yy=lr.y()+(i-cloudAccountScroll)*(rowH+6);boolean chosen=profile.equals(inspected),active=registry.selected().map(p->p.instanceId().equals(profile.instanceId())).orElse(false);roundedSurface(g,lr.x(),yy,lr.w(),rowH,4,chosen?0x18FFFFFF:0x08FFFFFF,chosen?0x88DC4F5D:0x16FFFFFF);drawText(g,Component.literal((active?"◉ ":"○ ")+trim(CloudManagementScreen.displayName(profile),lr.w()-24)),lr.x()+8,yy+9);drawMuted(g,Component.literal(trim(CloudManagementScreen.management().accountId(profile.instanceId())+" · "+cloudText(CloudClientRuntime.state(profile.instanceId())!=null?"connected":"disconnected").getString(),lr.w()-24)),lr.x()+14,yy+rowH-17);hit(lr.x(),yy,lr.w(),rowH,Component.literal(profile.instance().origin().toString()),()->inspectedInstanceId=profile.instanceId());}
-        if(inspected!=null){var dr=a.area("detailRect");roundedSurface(g,dr.x(),dr.y(),dr.w(),dr.h(),4,0x0CFFFFFF,0x20FFFFFF);int dx=dr.x()+12,yy=dr.y()+14;drawTitle(g,Component.literal(CloudManagementScreen.displayName(inspected)),dx,yy);drawMuted(g,Component.literal(trim(inspected.instance().origin().toString(),dr.w()-24)),dx,yy+30);String[] values={inspected.instanceId(),registry.selected().map(CloudManagementScreen::displayName).orElse(""),cloudText(CloudClientRuntime.state(inspected.instanceId())==null?"disconnected":"connected").getString(),STATE.closedCloudTabs.contains(inspected.instanceId())?auditString("hardcoded_050"):resourceString("queue.action.open")};String[] labels={auditString("hardcoded_092"),auditString("hardcoded_093"),auditString("hardcoded_094"),auditString("hardcoded_095")};for(int i=0;i<4;i++){drawMuted(g,Component.literal(labels[i]),dx,yy+(this.width<560?52:64)+i*(this.width<560?22:36));drawText(g,Component.literal(trim(values[i],dr.w()/2)),dx+dr.w()/3,yy+(this.width<560?52:64)+i*(this.width<560?22:36));}}
+        if(inspected!=null){var dr=cloudSceneRect(a,"detailRect");roundedSurface(g,dr.x(),dr.y(),dr.w(),dr.h(),4,0x0CFFFFFF,0x20FFFFFF);int dx=dr.x()+12,yy=dr.y()+14;drawTitle(g,Component.literal(CloudManagementScreen.displayName(inspected)),dx,yy);drawMuted(g,Component.literal(trim(inspected.instance().origin().toString(),dr.w()-24)),dx,yy+30);String[] values={inspected.instanceId(),registry.selected().map(CloudManagementScreen::displayName).orElse(""),cloudText(CloudClientRuntime.state(inspected.instanceId())==null?"disconnected":"connected").getString(),STATE.closedCloudTabs.contains(inspected.instanceId())?auditString("hardcoded_050"):resourceString("queue.action.open")};String[] labels={auditString("hardcoded_092"),auditString("hardcoded_093"),auditString("hardcoded_094"),auditString("hardcoded_095")};for(int i=0;i<4;i++){drawMuted(g,Component.literal(labels[i]),dx,yy+(this.width<560?52:64)+i*(this.width<560?22:36));drawText(g,Component.literal(trim(values[i],dr.w()/2)),dx+dr.w()/3,yy+(this.width<560?52:64)+i*(this.width<560?22:36));}}
     }
     private void renderCloudPerformanceReference(GuiGraphicsExtractor g,int mx,int my){
         pageHeader(g,mx,my,settingsText("cloud.performance"),cloudText("account_intro"),this::backFromCloud);
-        int x=this.layout.contentLeft,w=this.layout.contentWidth,y=this.layout.top+58;
+        int x=cloudBodyX(),w=cloudBodyWidth(),y=cloudBodyTop()+24;
         drawText(g,settingsText("cloud.performance.preset"),x+10,y+12);
         var presets=com.micaftic.morpher.cloud.client.CloudClientPerformance.Preset.values();var current=com.micaftic.morpher.cloud.client.CloudClientPerformance.preset();
         renderTextButton(g,mx,my,x+w-160,y+7,150,22,settingsText("cloud.performance.preset."+current.name().toLowerCase(Locale.ROOT)),()->com.micaftic.morpher.cloud.client.CloudClientPerformance.select(presets[(current.ordinal()+1)%presets.length]));

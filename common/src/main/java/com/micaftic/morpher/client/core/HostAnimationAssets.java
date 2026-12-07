@@ -6,6 +6,7 @@ import com.micaftic.morpher.client.animation.molang.AnimationProgramPlan;
 import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.client.render.ModelBone;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
+import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import dev.spm.core.api.BonePose;
 import dev.spm.core.api.CancellationToken;
@@ -710,6 +711,7 @@ public final class HostAnimationAssets {
         Map<String, String> rejectionReasons = new LinkedHashMap<>();
         PoseAnimationLibrary library = compileTracked(identity, clipsByKey, skeleton, bindPose, limits, rejectionReasons);
         reportDroppedClips(identity, clipsByKey, library, rejectionReasons);
+        reportMissingBoneChannels(identity, clipsByKey, skeleton);
         return library;
     }
 
@@ -719,6 +721,457 @@ public final class HostAnimationAssets {
      */
     private static final Set<String> REPORTED_DROPPED_CLIPS = ConcurrentHashMap.newKeySet();
     private static final int REPORTED_DROPPED_CLIPS_LIMIT = 8192;
+
+    /**
+     * One model's authored channels whose bone name is absent from the compiled skeleton.
+     *
+     * <p>{@code channels} counts every authored channel entry (rotation / position / scale), so it is
+     * the number of curves that are decoded into the clip and then multiplied by a bone count that
+     * does not exist. {@code rotationChannels} is broken out because "the walk clip has rotation but
+     * nothing moves" is the usual symptom: the walk clip's channels can be 100% on missing bones.</p>
+     */
+    public record MissingBoneChannelReport(
+            String identity,
+            int channels,
+            int rotationChannels,
+            @Nullable String firstClip,
+            @Nullable String firstBone,
+            List<String> clips,
+            List<String> bones) {
+    }
+
+    /** Latest report per model identity, readable by diagnostics and tests. Bounded. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, MissingBoneChannelReport>
+            MISSING_BONE_CHANNEL_REPORTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MISSING_BONE_CHANNEL_REPORT_LIMIT = 512;
+    private static final Set<String> REPORTED_MISSING_BONE_CHANNELS = ConcurrentHashMap.newKeySet();
+    private static final int MISSING_BONE_CHANNEL_SAMPLES = 16;
+
+    /**
+     * The last {@link MissingBoneChannelReport} computed for a model, or {@code null} when its clips
+     * only touch bones the skeleton actually has.
+     */
+    public static @Nullable MissingBoneChannelReport missingBoneChannels(@Nullable String identity) {
+        if (identity == null || identity.isBlank()) {
+            return null;
+        }
+        return MISSING_BONE_CHANNEL_REPORTS.get(identity);
+    }
+
+    /** Test seam: forget every collected / reported missing-bone channel statistic. */
+    static void clearMissingBoneChannelReports() {
+        MISSING_BONE_CHANNEL_REPORTS.clear();
+        REPORTED_MISSING_BONE_CHANNELS.clear();
+    }
+
+    /**
+     * Counts authored animation channels whose bone name does not exist in the compiled skeleton and
+     * logs one line per model.
+     *
+     * <p>The core silently ignores a channel it cannot bind, which is correct (a pack may ship a
+     * superset for several variants) but leaves the artist with "my walk clip does nothing". 莉奈娅
+     * has 694 of its 4837 rotation channels — and both of the walk clip's channels — on names such as
+     * {@code clothe} / {@code long_h1} / {@code BackClothe} that its geometry never defines. This is a
+     * <b>pack defect</b>: the host reports it and never compensates for it.</p>
+     */
+    static MissingBoneChannelReport reportMissingBoneChannels(
+            String identity,
+            @Nullable Map<String, ClipSpec> clipsByKey,
+            @Nullable Skeleton skeleton) {
+        if (clipsByKey == null || clipsByKey.isEmpty() || skeleton == null || skeleton.boneCount() == 0) {
+            return null;
+        }
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        Set<String> bones = new java.util.LinkedHashSet<>(skeleton.names());
+        int channels = 0;
+        int rotationChannels = 0;
+        String firstClip = null;
+        String firstBone = null;
+        Set<String> clipSamples = new java.util.LinkedHashSet<>();
+        Set<String> boneSamples = new java.util.LinkedHashSet<>();
+        for (Map.Entry<String, ClipSpec> entry : clipsByKey.entrySet()) {
+            ClipSpec clip = entry.getValue();
+            if (clip == null || clip.raw() == null || clip.raw().boneAnimations == null) {
+                continue;
+            }
+            for (RawYsmModel.RawBoneAnimation bone : clip.raw().boneAnimations) {
+                if (bone == null || bone.boneName == null || bone.boneName.isBlank()) {
+                    continue;
+                }
+                if (bones.contains(bone.boneName)) {
+                    continue;
+                }
+                int authored = countAuthoredChannels(bone);
+                if (authored == 0) {
+                    continue;
+                }
+                channels += authored;
+                if (!bone.rotation.isEmpty()) {
+                    rotationChannels++;
+                }
+                if (firstClip == null) {
+                    firstClip = entry.getKey();
+                    firstBone = bone.boneName;
+                }
+                if (clipSamples.size() < MISSING_BONE_CHANNEL_SAMPLES) {
+                    clipSamples.add(entry.getKey());
+                }
+                if (boneSamples.size() < MISSING_BONE_CHANNEL_SAMPLES) {
+                    boneSamples.add(bone.boneName);
+                }
+            }
+        }
+        if (channels == 0) {
+            MISSING_BONE_CHANNEL_REPORTS.remove(safeIdentity);
+            return null;
+        }
+        MissingBoneChannelReport report = new MissingBoneChannelReport(
+                safeIdentity, channels, rotationChannels, firstClip, firstBone,
+                List.copyOf(clipSamples), List.copyOf(boneSamples));
+        if (MISSING_BONE_CHANNEL_REPORTS.size() > MISSING_BONE_CHANNEL_REPORT_LIMIT) {
+            MISSING_BONE_CHANNEL_REPORTS.clear();
+        }
+        MISSING_BONE_CHANNEL_REPORTS.put(safeIdentity, report);
+        // One WARN per model identity + channel total, so a reload is silent but a changed pack speaks up.
+        if (REPORTED_MISSING_BONE_CHANNELS.add(safeIdentity + '\u0000' + channels + '\u0000' + firstClip)) {
+            YesSteveModel.LOGGER.warn(
+                    "[SM-ANIM] {}: {} animation channels target bones missing from the skeleton"
+                            + " (first: {}/{}); those channels never drive anything",
+                    safeIdentity, channels, firstClip, firstBone);
+        }
+        return report;
+    }
+
+    /** Test seam: how many distinct models have already produced a missing-bone WARN. */
+    static int reportedMissingBoneChannelModels() {
+        return REPORTED_MISSING_BONE_CHANNELS.size();
+    }
+
+    /**
+     * Switch for neutralising clips that cannot move anything (see
+     * {@link #neutralizeInertClipBodies}). The player-facing value is
+     * {@code GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS} (settings → Performance, default on);
+     * {@code -Dsm.anim.neutralizeInertClips} / {@code SM_NEUTRALIZE_INERT_CLIPS} override it for a
+     * single run so a pack can be A/B compared without touching the config file.
+     */
+    static boolean neutralizesInertClips() {
+        String value = System.getProperty("sm.anim.neutralizeInertClips");
+        if (value == null) {
+            value = System.getenv("SM_NEUTRALIZE_INERT_CLIPS");
+        }
+        if (value != null) {
+            value = value.trim();
+            return value.isEmpty() || value.equals("1") || value.equalsIgnoreCase("true");
+        }
+        return ConfigPolicies.neutralizeInertAnimationClips();
+    }
+
+    private static final Set<String> REPORTED_INERT_CLIPS = ConcurrentHashMap.newKeySet();
+    private static final int REPORTED_INERT_CLIPS_LIMIT = 128;
+    /** Instructions that reach the game (sound/particle) rather than only the variable space. */
+    private static final java.util.regex.Pattern OBSERVABLE_INSTRUCTION =
+            java.util.regex.Pattern.compile("(?i)(sound_effects|particle_effects|ysm\\.play_sound|"
+                    + "particle_effect|play_sound|effect\\(|particle\\()");
+    /** A variable assignment, so a clip's produced names can be compared with everyone else's text. */
+    private static final java.util.regex.Pattern VARIABLE_WRITE =
+            java.util.regex.Pattern.compile("(?i)\\b(?:v|variable)\\.([a-z0-9_]+(?:\\.[a-z0-9_]+)*)\\s*=(?!=)");
+
+    /**
+     * A clip that provably cannot move a bone: every authored channel targets a bone the compiled
+     * skeleton does not define, and it carries no sound/particle instruction.
+     *
+     * <p>The core already drops an unbound channel at decode ({@code historicalYsm} →
+     * {@code continue}), so such a clip contributes exactly zero pose in both SPM and upstream YSM.
+     * What it still costs is evaluation, and 莉奈娅 is the shape that makes that expensive: its
+     * {@code ribbonphy_new_name} clip is a 0.01 s looping clip whose timeline re-runs ~1.24 MB of
+     * spring-physics Molang every tick, writing {@code v.ribbonphy_<bone>_rot} for a hair chain
+     * ({@code LeftHorseHair*}, {@code RightMahua*}, …) its geometry never defines — 53 of its output
+     * channels, 100 % of the ribbon pipeline, land on nothing. Neutralising it removes the work and
+     * cannot change the picture, because the picture was already empty.</p>
+     */
+    static boolean isDeadPoseClip(@Nullable ClipSpec clip, Set<String> bones) {
+        if (clip == null || bones.isEmpty()) {
+            return false;
+        }
+        RawYsmModel.RawAnimation raw = clip.raw();
+        if (raw == null) {
+            return false;
+        }
+        if (raw.soundEffects != null && !raw.soundEffects.isEmpty()) {
+            return false;
+        }
+        int dead = 0;
+        if (raw.boneAnimations != null) {
+            for (RawYsmModel.RawBoneAnimation bone : raw.boneAnimations) {
+                if (bone == null || bone.boneName == null || bone.boneName.isBlank()) {
+                    continue;
+                }
+                if (bones.contains(bone.boneName)) {
+                    return false;
+                }
+                if (countAuthoredChannels(bone) == 0) {
+                    continue;
+                }
+                dead++;
+            }
+        }
+        return dead > 0;
+    }
+
+    /**
+     * Reports — and, when {@link #neutralizesInertClips()} is on, removes — the body of every clip
+     * that {@link #isDeadPoseClip} accepts and whose variables no other clip mentions.
+     *
+     * <p>Neutralising rewrites the clip to keep only {@code animation_length} and {@code loop}, so
+     * {@code query.all_animations_finished}, loop phase and state timing stay exactly as authored.
+     * A clip whose variables are mentioned anywhere else is left untouched: a variable is a real
+     * output channel even when the bone that reads it is gone.</p>
+     */
+    static void neutralizeInertClipBodies(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            @Nullable Skeleton skeleton,
+            Map<String, ModelDocument.JsonValue> animEntries) {
+        if (skeleton == null || skeleton.boneCount() == 0 || animEntries.isEmpty()
+                || clipsByKey == null || clipsByKey.isEmpty()) {
+            return;
+        }
+        Set<String> bones = new HashSet<>(skeleton.names());
+        // A dead group is judged as a whole: 莉奈娅's two ribbon clips write each other's scratch
+        // variables (ribbonphy_v_d, ribbonphy_player_r_new, …), so per-clip isolation would refuse
+        // both while the pair is provably unread from outside.
+        List<String> deadGroup = new ArrayList<>();
+        Set<String> writtenByGroup = new java.util.LinkedHashSet<>();
+        for (Map.Entry<String, ClipSpec> entry : clipsByKey.entrySet()) {
+            String clipKey = entry.getKey();
+            if (clipKey == null || clipKey.isBlank()) {
+                continue;
+            }
+            ModelDocument.JsonValue json = animEntries.get(clipKey);
+            if (json == null || !isDeadPoseClip(entry.getValue(), bones)
+                    || carriesObservableInstruction(json)) {
+                continue;
+            }
+            deadGroup.add(clipKey);
+            writtenByGroup.addAll(writtenVariables(json));
+        }
+        if (deadGroup.isEmpty()) {
+            return;
+        }
+        // Anything outside the group that mentions a group-produced variable keeps the group alive.
+        boolean consumed = false;
+        for (Map.Entry<String, ModelDocument.JsonValue> entry : animEntries.entrySet()) {
+            if (deadGroup.contains(entry.getKey())) {
+                continue;
+            }
+            StringBuilder text = new StringBuilder(256);
+            appendJsonText(entry.getValue(), text);
+            for (String name : writtenByGroup) {
+                if (mentionsVariable(text, name)) {
+                    consumed = true;
+                    break;
+                }
+            }
+            if (consumed) {
+                break;
+            }
+        }
+        if (consumed) {
+            return;
+        }
+        boolean apply = neutralizesInertClips();
+        long savedChars = 0L;
+        List<String> inert = new ArrayList<>();
+        for (String clipKey : deadGroup) {
+            ModelDocument.JsonValue json = animEntries.get(clipKey);
+            savedChars += expressionCharacters(json);
+            inert.add(clipKey);
+            if (apply) {
+                ModelDocument.JsonObject stripped = stripToTiming(json);
+                if (stripped != null) {
+                    animEntries.put(clipKey, stripped);
+                }
+            }
+        }
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        if (REPORTED_INERT_CLIPS.size() > REPORTED_INERT_CLIPS_LIMIT) {
+            REPORTED_INERT_CLIPS.clear();
+        }
+        StringBuilder key = new StringBuilder(safeIdentity).append('\u0000').append(inert.size())
+                .append('\u0000').append(apply);
+        for (String clipKey : inert) {
+            key.append('\u0000').append(clipKey);
+        }
+        if (!REPORTED_INERT_CLIPS.add(key.toString())) {
+            return;
+        }
+        List<String> sample = inert.size() > 8 ? inert.subList(0, 8) : inert;
+        YesSteveModel.LOGGER.warn("[SM-ANIM] {}: {} clip(s) drive only bones the skeleton does not define,"
+                        + " and nothing outside them reads the {} variable(s) they write"
+                        + " ({} Molang chars/step): {}{}{}",
+                safeIdentity, inert.size(), writtenByGroup.size(), savedChars, sample,
+                inert.size() > sample.size() ? "…" : "",
+                apply ? " — bodies neutralised (sm.anim.neutralizeInertClips)"
+                        : " — bodies kept; enable sm.anim.neutralizeInertClips to stop paying for them");
+    }
+
+    /**
+     * Gives a standard action back its motion when the pack ships it empty (present but all
+     * channels on unknown bones) or not at all.
+     *
+     * <p>Upstream YSM borrows the <em>default model's</em> clip here; that grafts a different body
+     * onto the pack. SPM instead generates the motion against this pack's own skeleton — see
+     * {@link EngineBasicActionClips}, whose channels are gated on {@code query.ground_speed} /
+     * {@code query.vertical_speed} so a pack that uses one of these names as its rest state (莉奈娅's
+     * {@code pre_parallel_1} plays {@code walk} while standing) stays still. Switch:
+     * {@code GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK} (settings → Performance, default on).</p>
+     */
+    static void fillEmptyBasicActions(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            @Nullable Skeleton skeleton,
+            Map<String, ModelDocument.JsonValue> animEntries) {
+        if (skeleton == null || skeleton.boneCount() == 0 || !ConfigPolicies.engineBasicActionFallback()) {
+            return;
+        }
+        // Single-clip documents are the per-clip sanitize probes, not a model's real clip set: every
+        // other standard action would look absent and get regenerated for a throwaway document.
+        if (clipsByKey != null && clipsByKey.size() <= 1) {
+            return;
+        }
+        Set<String> bones = new HashSet<>(skeleton.names());
+        List<String> filled = new ArrayList<>();
+        for (String action : EngineBasicActionClips.ACTIONS) {
+            ClipSpec authored = clipsByKey == null ? null : clipsByKey.get(action);
+            boolean empty = authored != null
+                    ? EngineBasicActionClips.shouldFill(authored, action, bones)
+                    : !animEntries.containsKey(action);
+            if (!empty) {
+                continue;
+            }
+            ModelDocument.JsonObject generated = EngineBasicActionClips.build(action, skeleton);
+            if (generated == null) {
+                continue;
+            }
+            animEntries.put(action, generated);
+            filled.add(action);
+        }
+        if (filled.isEmpty()) {
+            return;
+        }
+        String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        if (REPORTED_ENGINE_ACTIONS.size() > REPORTED_INERT_CLIPS_LIMIT) {
+            REPORTED_ENGINE_ACTIONS.clear();
+        }
+        if (REPORTED_ENGINE_ACTIONS.add(safeIdentity)) {
+            YesSteveModel.LOGGER.info("[SM-ANIM] {}: engine basic action(s) {} generated for the gaps the"
+                    + " pack left (state-gated, this pack's skeleton only)", safeIdentity, filled);
+        }
+    }
+
+    private static final Set<String> REPORTED_ENGINE_ACTIONS = ConcurrentHashMap.newKeySet();
+
+    private static boolean mentionsVariable(CharSequence text, String name) {
+        int from = 0;
+        while (true) {
+            int at = text.toString().indexOf(name, from);
+            if (at < 0) {
+                return false;
+            }
+            int before = at - 1;
+            char prev = before >= 0 ? text.charAt(before) : '.';
+            int after = at + name.length();
+            char next = after < text.length() ? text.charAt(after) : ' ';
+            boolean boundaryBefore = !(Character.isLetterOrDigit(prev) || prev == '_' || prev == '.');
+            boolean boundaryAfter = !(Character.isLetterOrDigit(next) || next == '_');
+            if (boundaryBefore && boundaryAfter) {
+                return true;
+            }
+            from = at + 1;
+        }
+    }
+
+    private static Set<String> writtenVariables(@Nullable ModelDocument.JsonValue value) {
+        if (value == null) {
+            return Set.of();
+        }
+        StringBuilder text = new StringBuilder(1024);
+        appendJsonText(value, text);
+        Set<String> names = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher matcher = VARIABLE_WRITE.matcher(text);
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
+    }
+
+    private static boolean carriesObservableInstruction(@Nullable ModelDocument.JsonValue value) {
+        if (value == null) {
+            return false;
+        }
+        StringBuilder text = new StringBuilder(256);
+        appendJsonText(value, text);
+        return OBSERVABLE_INSTRUCTION.matcher(text).find();
+    }
+
+    private static void appendJsonText(@Nullable ModelDocument.JsonValue value, StringBuilder sink) {
+        if (value == null) {
+            return;
+        }
+        if (value instanceof ModelDocument.JsonString text) {
+            sink.append(text.value()).append('\n');
+        } else if (value instanceof ModelDocument.JsonObject object) {
+            for (ModelDocument.JsonValue child : object.values().values()) {
+                appendJsonText(child, sink);
+            }
+        } else if (value instanceof ModelDocument.JsonArray array) {
+            for (ModelDocument.JsonValue child : array.values()) {
+                appendJsonText(child, sink);
+            }
+        } else if (value instanceof ModelDocument.JsonTimeline timeline) {
+            sink.append(timeline.toString()).append('\n');
+        }
+    }
+
+    private static long expressionCharacters(@Nullable ModelDocument.JsonValue value) {
+        if (value == null) {
+            return 0L;
+        }
+        StringBuilder text = new StringBuilder(1024);
+        appendJsonText(value, text);
+        return text.length();
+    }
+
+    /** Keeps the timing fields a state machine depends on and drops everything that evaluates. */
+    private static @Nullable ModelDocument.JsonObject stripToTiming(@Nullable ModelDocument.JsonValue value) {
+        if (!(value instanceof ModelDocument.JsonObject object)) {
+            return null;
+        }
+        Map<String, ModelDocument.JsonValue> timing = new LinkedHashMap<>(2);
+        ModelDocument.JsonValue length = object.values().get("animation_length");
+        ModelDocument.JsonValue loop = object.values().get("loop");
+        if (length != null) {
+            timing.put("animation_length", length);
+        }
+        if (loop != null) {
+            timing.put("loop", loop);
+        }
+        return timing.isEmpty() ? null : new ModelDocument.JsonObject(timing);
+    }
+
+    private static int countAuthoredChannels(RawYsmModel.RawBoneAnimation bone) {
+        int authored = 0;
+        if (!bone.rotation.isEmpty()) {
+            authored++;
+        }
+        if (!bone.position.isEmpty()) {
+            authored++;
+        }
+        if (!bone.scale.isEmpty()) {
+            authored++;
+        }
+        return authored;
+    }
 
     /**
      * Logs every requested clip that is missing from the compiled library.
@@ -1144,6 +1597,8 @@ public final class HostAnimationAssets {
             animEntries.put(clipKey, rawAnimationToJson(clip.raw(), normalizeLegacy, sanitizeInvalidExpressions,
                     clipKey, sanitizeReport));
         }
+        neutralizeInertClipBodies(identity, clipsByKey, skeleton, animEntries);
+        fillEmptyBasicActions(identity, clipsByKey, skeleton, animEntries);
         // Bedrock / YSM controllers frequently reference implicit "empty" state clip.
         // Give it explicit zero duration so query.all_animations_finished is not pinned to 0.0 forever.
         if (animEntries.size() < 1024) {
@@ -1511,12 +1966,23 @@ public final class HostAnimationAssets {
         List<String> out = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
+        // Braces are part of the language: `cond ? { a; b; } : { c; }` and `loop(2, { ... })` carry
+        // semicolons of their own. Splitting on them cut an author's block conditional in the
+        // middle, so every fragment failed to compile and the authored script was dropped.
+        int braceDepth = 0;
         for (int i = 0; i < source.length(); i++) {
             char c = source.charAt(i);
             if (c == '\'' && (i == 0 || source.charAt(i - 1) != '\\')) {
                 inQuotes = !inQuotes;
             }
-            if (c == ';' && !inQuotes) {
+            if (!inQuotes) {
+                if (c == '{') {
+                    braceDepth++;
+                } else if (c == '}' && braceDepth > 0) {
+                    braceDepth--;
+                }
+            }
+            if (c == ';' && !inQuotes && braceDepth == 0) {
                 out.add(current.toString());
                 current.setLength(0);
             } else {
@@ -1767,10 +2233,34 @@ public final class HostAnimationAssets {
                 }
                 stateObj.put("sound_effects", new ModelDocument.JsonArray(sounds));
             }
-            double blendTransition = resolveControllerBlendTransition(rs);
-            if (blendTransition > 0.0) {
-                stateObj.put("blend_transition", new ModelDocument.JsonNumber(blendTransition));
+            // A point curve is the authored shape of the beginning transition: keys are seconds and
+            // values are the outgoing state's weight. Emitting it verbatim keeps the non-linear ramp;
+            // collapsing it to its last key (the previous behavior) turned every authored curve into
+            // a linear blend of the same total length.
+            Map<Float, Float> authoredCurve = rs.blendTransitions;
+            java.util.TreeMap<Float, Float> points = new java.util.TreeMap<>();
+            if (authoredCurve != null) {
+                for (Map.Entry<Float, Float> point : authoredCurve.entrySet()) {
+                    Float time = point.getKey();
+                    Float weight = point.getValue();
+                    if (time == null || weight == null || !Float.isFinite(time) || !Float.isFinite(weight)) {
+                        continue;
+                    }
+                    points.putIfAbsent(time, weight);
+                }
             }
+            if (points.size() >= 2) {
+                Map<String, ModelDocument.JsonValue> curve = new LinkedHashMap<>();
+                points.forEach((time, weight) -> curve.put(Float.toString(time), new ModelDocument.JsonNumber(weight)));
+                stateObj.put("blend_transitions", new ModelDocument.JsonObject(curve));
+            } else if (points.isEmpty()) {
+                double blendTransition = resolveControllerBlendTransition(rs);
+                if (blendTransition > 0.0) {
+                    stateObj.put("blend_transition", new ModelDocument.JsonNumber(blendTransition));
+                }
+            }
+            // A one-point curve is a YSM instant transition (LinearBlendTransition(0)), so nothing is
+            // emitted: collapsing it to its key would turn "switch immediately" into a linear fade.
             if (rs.blendViaShortestPath) {
                 stateObj.put("blend_via_shortest_path", new ModelDocument.JsonBoolean(true));
             }

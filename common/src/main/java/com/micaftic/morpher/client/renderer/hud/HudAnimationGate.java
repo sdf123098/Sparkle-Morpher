@@ -28,6 +28,8 @@ public final class HudAnimationGate {
     private static final HudSampledPose SAMPLED_POSE = new HudSampledPose();
     private static int sampledFps = -1;
     private static long nextSampleNanos;
+    /** Entity tick the held sample was captured in; a sample never survives into the next tick. */
+    private static int sampledTickCount = -1;
 
     private HudAnimationGate() {
     }
@@ -38,8 +40,8 @@ public final class HudAnimationGate {
     }
 
     public static Decision decide(HostAnimatable<?> animatable, HostActionEvent<?> event) {
-        if (!RenderContext.isOldHud()
-                || animatable.getEntity() != Minecraft.getInstance().player) {
+        net.minecraft.world.entity.Entity owner = animatable.getEntity();
+        if (!RenderContext.isOldHud() || owner == null || owner != Minecraft.getInstance().player) {
             return Decision.FULL_EVAL;
         }
         // 布局编辑器直接预览编辑中的布局，必须每帧求值，不能套用 HUD 采样节流。
@@ -51,7 +53,10 @@ public final class HudAnimationGate {
         // First-person frames carry camera-only visibility expressions, so the world pose is unusable and
         // the HUD must evaluate itself. Sampling a first-person pose and holding it alternates hidden and
         // visible head flags every frame (the doll's head flickers), so evaluate fully instead.
-        if (HudPoseCache.isFirstPersonFrame()) {
+        // The camera decides this, not the world publish: in plain first person the body is never
+        // rendered, so the first-person marker is never set and the HUD would keep a stale sample.
+        boolean firstPersonCamera = isFirstPersonCamera();
+        if (firstPersonCamera || HudPoseCache.isFirstPersonFrame()) {
             return Decision.FULL_EVAL;
         }
         // In third-person the world render already drives the shared HostAnimationProcessor every frame.
@@ -77,11 +82,26 @@ public final class HudAnimationGate {
             nextSampleNanos = now + sampleInterval(fps);
             return Decision.FULL_EVAL;
         }
+        // A held pose describes the tick it was captured in. Holding it across the tick boundary makes
+        // every state change (walk, use, sneak, emote) show up one tick late, and with a low sample rate
+        // it reads as a frozen doll.
+        if (sampledTickCount != owner.tickCount) {
+            nextSampleNanos = now + sampleInterval(fps);
+            return Decision.FULL_EVAL;
+        }
         if (now >= nextSampleNanos) {
             nextSampleNanos = Math.max(now + sampleInterval(fps), nextSampleNanos + sampleInterval(fps));
             return Decision.FULL_EVAL;
         }
         return Decision.HOLD_SAMPLED_POSE;
+    }
+
+    private static boolean isFirstPersonCamera() {
+        try {
+            return Minecraft.getInstance().options.getCameraType().isFirstPerson();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static void captureSample(HostAnimatable<?> animatable) {
@@ -95,6 +115,7 @@ public final class HudAnimationGate {
         if (isHudSampleOwner(animatable) && model != null) {
             SAMPLED_POSE.capture(animatable, model, model.getMatrixData(), model.getAbsPivotData(),
                     headBaseX, headBaseY);
+            sampledTickCount = animatable.getEntity().tickCount;
         }
     }
 
@@ -110,6 +131,7 @@ public final class HudAnimationGate {
     public static void invalidate(HostAnimatable<?> animatable) {
         if (SAMPLED_POSE.owns(animatable)) {
             SAMPLED_POSE.invalidate();
+            sampledTickCount = -1;
             nextSampleNanos = 0;
         }
     }

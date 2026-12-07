@@ -6,6 +6,7 @@ import com.micaftic.morpher.capability.PlayerCapability;
 import com.micaftic.morpher.client.animation.ControllerActionResolver;
 import com.micaftic.morpher.client.animation.condition.InnerClassify;
 import com.micaftic.morpher.client.animation.controller.UnifiedPlayerActionController;
+import com.micaftic.morpher.client.animation.molang.PhysicsManager;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
 import com.micaftic.morpher.client.animation.particle.AnimationParticleLocator;
 import com.micaftic.morpher.client.compat.touhoulittlemaid.TouhouLittleMaidClientCompat;
@@ -112,6 +113,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -778,6 +780,8 @@ public final class HostMolangBindings {
             }
         }
 
+        aliasNamespacedYsmValues(values);
+
         var syncMode = client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST;
         return new SceneInputs(
                 queries,
@@ -787,6 +791,44 @@ public final class HostMolangBindings {
                 hookArguments != null ? hookArguments : Map.of(),
                 commands);
     }
+
+    /**
+     * Mirrors every {@code ysm.*} host variable under {@code query.mod.ysm.*}.
+     *
+     * <p>YSM packs reach the same host values through two spellings: the short {@code ysm.head_yaw}
+     * and the Bedrock mod-namespace form {@code query.mod.ysm.head_yaw}. Both appear in one pack and
+     * even in one clip (莉奈娅's {@code parallel0} writes {@code ysm.head_yaw} for most eye bones and
+     * {@code query.mod.ysm.*} for the pupil bones), so an unresolved long form silently pins those
+     * bones at zero. Aliasing keeps one source of truth: the {@code ysm.*} entry that
+     * {@link #buildInputs} just computed.</p>
+     */
+    private static void aliasNamespacedYsmValues(Map<String, MolangValue> values) {
+        if (values.isEmpty()) {
+            return;
+        }
+        List<Map.Entry<String, MolangValue>> shortForms = null;
+        for (Map.Entry<String, MolangValue> entry : values.entrySet()) {
+            if (entry.getKey().startsWith(NAMESPACED_YSM_SOURCE_PREFIX)) {
+                if (shortForms == null) {
+                    shortForms = new java.util.ArrayList<>(16);
+                }
+                shortForms.add(entry);
+            }
+        }
+        if (shortForms == null) {
+            return;
+        }
+        for (Map.Entry<String, MolangValue> entry : shortForms) {
+            values.putIfAbsent(
+                    NAMESPACED_YSM_ALIAS_PREFIX + entry.getKey().substring(NAMESPACED_YSM_SOURCE_PREFIX.length()),
+                    entry.getValue());
+        }
+    }
+
+    /** Host values are authored as {@code ysm.<name>}; spm-core resolves them verbatim. */
+    private static final String NAMESPACED_YSM_SOURCE_PREFIX = "ysm.";
+    /** The Bedrock namespace spelling a pack may also use for the same value. */
+    private static final String NAMESPACED_YSM_ALIAS_PREFIX = "query.mod.ysm.";
 
     /**
      * Per-frame memoizing {@link CoreQueryFunctions.Source} reused across all {@code knownCallRequests}
@@ -804,8 +846,34 @@ public final class HostMolangBindings {
         private boolean cameraCached;
         private double cameraPitch;
         private double cameraYaw;
+        /**
+         * Per-animation {@link PhysicsManager} for the namespace-qualified physics calls
+         * ({@code query.mod.ysm.first_order} / {@code query.mod.ysm.second_order}).
+         *
+         * <p>spm-core implements the <em>short</em> forms ({@code ysm.first_order},
+         * {@code ysm.second_order}) itself inside {@code MolangPhysics}, but a pack that writes the
+         * Bedrock-namespace form gets a plain "no call" miss instead — 莉奈娅 writes
+         * {@code query.mod.ysm.second_order('眼睛yaw', …)} on 20 eye channels, and because an
+         * unresolved call aborts the whole frame that model never leaves its bind pose. The host
+         * therefore owns the same first/second order filters for the namespaced spelling. The clock
+         * is advanced once per frame by {@link HostAnimationProcessor}.</p>
+         */
+        private @Nullable PhysicsManager physics;
 
-        private FrameCallCache(@Nullable LivingEntity living) {
+        /**
+         * Attaches the per-entity physics domain. Without it the namespaced physics calls degrade to
+         * a pass-through of their input (GUI / watch scripts build a cache-less call, see
+         * {@link #resolveCall(HostActionEvent, MolangBindings.Call)}).
+         */
+        public void bindPhysics(@Nullable PhysicsManager manager) {
+            this.physics = manager;
+        }
+
+        public @Nullable PhysicsManager physics() {
+            return this.physics;
+        }
+
+        FrameCallCache(@Nullable LivingEntity living) {
             this.living = living;
         }
 
@@ -996,6 +1064,13 @@ public final class HostMolangBindings {
             case "ysm.bone_pos" -> resolveBoneVec(event.getAnimatable(), args, BoneChannel.POS);
             case "ysm.bone_scale" -> resolveBoneVec(event.getAnimatable(), args, BoneChannel.SCALE);
             case "ysm.bone_pivot_abs" -> resolveBoneVec(event.getAnimatable(), args, BoneChannel.PIVOT_ABS);
+            // Bedrock namespace spelling of the two physics filters. The short forms (`ysm.first_order`
+            // / `ysm.second_order`) are implemented by spm-core's own MolangPhysics and never reach
+            // this switch; these two only exist so a pack that writes `query.mod.ysm.*` is not a
+            // frame-killing "no call" miss. Arguments are (name, input, response) and
+            // (name, input, frequency, damping, response) — same order as PhysicsManager.
+            case "query.mod.ysm.first_order" -> resolveNamespacedPhysics(call, cache, false);
+            case "query.mod.ysm.second_order" -> resolveNamespacedPhysics(call, cache, true);
             case "ysm.get_root_locator_offset" -> MolangValue.number(0.0);
             case "ysm.dump_equipped_item", "ysm.dump_relative_block" -> MolangValue.missing();
             case "ctrl.armor" -> resolveCtrlArmor(living, args);
@@ -1023,6 +1098,100 @@ public final class HostMolangBindings {
             case 2 -> safeNumber(vec.z);
             default -> MolangValue.number(0.0);
         };
+    }
+
+    // ---------------------------------------------------------------- namespaced YSM physics
+
+    /**
+     * Physics identities are strings inside the pack ({@code '眼睛yaw'}, {@code '胸部垂直'}) but
+     * {@link PhysicsManager} keys its filters by {@code int}. Interning keeps the mapping stable
+     * across frames (a {@code String.hashCode()} would risk two identities sharing one filter) and
+     * costs one map lookup per call.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Integer> PHYSICS_IDENTITIES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicInteger PHYSICS_IDENTITY_SEQUENCE =
+            new java.util.concurrent.atomic.AtomicInteger();
+    /** Bound so a pathological pack cannot grow the intern table without limit. */
+    private static final int PHYSICS_IDENTITY_LIMIT = 4096;
+    /** Call names whose malformed arguments were already reported (one WARN per name + shape). */
+    private static final Set<String> REPORTED_PHYSICS_ARGUMENTS = ConcurrentHashMap.newKeySet();
+
+    private static int physicsIdentity(String identity) {
+        Integer known = PHYSICS_IDENTITIES.get(identity);
+        if (known != null) {
+            return known;
+        }
+        if (PHYSICS_IDENTITIES.size() >= PHYSICS_IDENTITY_LIMIT) {
+            return identity.hashCode();
+        }
+        return PHYSICS_IDENTITIES.computeIfAbsent(identity, ignored -> PHYSICS_IDENTITY_SEQUENCE.incrementAndGet());
+    }
+
+    /**
+     * {@code query.mod.ysm.first_order(name, input, response)} /
+     * {@code query.mod.ysm.second_order(name, input, frequency, damping, response)}.
+     *
+     * <p>Degrades exactly like every other unimplemented call: a malformed argument list (missing
+     * arguments, no leading string identity, non-finite numbers) yields {@link MolangValue#missing()}
+     * and a single WARN per call name. With no physics domain attached (cache-less callers such as the
+     * GUI/watch script path) the input passes through unchanged, which keeps the animation readable
+     * instead of silently pinning the bone at zero.</p>
+     */
+    static MolangValue resolveNamespacedPhysics(
+            MolangBindings.Call call,
+            @Nullable FrameCallCache cache,
+            boolean secondOrder) {
+        String callName = call.name();
+        List<MolangValue> args = call.arguments();
+        int required = secondOrder ? 5 : 3;
+        if (args == null || args.size() < required) {
+            warnPhysicsArguments(callName, args == null ? 0 : args.size(), required);
+            return MolangValue.missing();
+        }
+        if (!(args.getFirst() instanceof MolangValue.TextValue identity) || identity.value().isBlank()) {
+            warnPhysicsArguments(callName, args.size(), required);
+            return MolangValue.missing();
+        }
+        double input = args.get(1).number();
+        if (!Double.isFinite(input)) {
+            warnPhysicsArguments(callName, args.size(), required);
+            return MolangValue.missing();
+        }
+        PhysicsManager manager = cache == null ? null : cache.physics;
+        if (manager == null) {
+            return MolangValue.number(input);
+        }
+        int id = physicsIdentity(identity.value());
+        if (!secondOrder) {
+            double response = args.get(2).number();
+            if (!Double.isFinite(response)) {
+                warnPhysicsArguments(callName, args.size(), required);
+                return MolangValue.missing();
+            }
+            return MolangValue.number(manager.sampleFirst(id, (float) input, (float) response));
+        }
+        double frequency = args.get(2).number();
+        double damping = args.get(3).number();
+        double response = args.get(4).number();
+        if (!Double.isFinite(frequency) || !Double.isFinite(damping) || !Double.isFinite(response)) {
+            warnPhysicsArguments(callName, args.size(), required);
+            return MolangValue.missing();
+        }
+        return MolangValue.number(manager.sampleSecond(
+                id, (float) input, (float) frequency, (float) damping, (float) response));
+    }
+
+    private static void warnPhysicsArguments(String callName, int actual, int required) {
+        String key = callName + '/' + required;
+        if (!REPORTED_PHYSICS_ARGUMENTS.add(key)) {
+            return;
+        }
+        YesSteveModel.LOGGER.warn(
+                "[SM-ANIM] {} called with {} argument(s) instead of the expected {}"
+                        + " (name, input, {}); the value degrades to missing",
+                callName, actual, required,
+                required == 5 ? "frequency, damping, response" : "response");
     }
 
     private static MolangValue resolveCoreQuerySafely(LivingEntity living, MolangBindings.Call call, @Nullable FrameCallCache cache) {

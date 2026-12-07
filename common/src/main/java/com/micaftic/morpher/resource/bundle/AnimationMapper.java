@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 1.2.7 §24.1：将 raw YSM 动画/控制器 JSON 结构映射为 SPM 宿主规范（{@link ClipSpec} /
@@ -96,11 +98,21 @@ public final class AnimationMapper {
         if (rawControllers == null) {
             return result;
         }
+        List<String> blankEntries = new ArrayList<>();
         for (RawYsmModel.RawAnimationController rac : rawControllers.values()) {
             Map<String, ControllerStateSpec> states = new LinkedHashMap<>();
             for (RawYsmModel.RawControllerState rs : rac.states) {
                 List<BlendEntry> animations = new ArrayList<>(rs.animations.size());
                 for (Map.Entry<String, String> e : rs.animations) {
+                    // 莉奈娅 ships 3 controller states whose `animations` list holds an entry with an
+                    // empty clip name. Building a BlendEntry for it produces an entry that can only
+                    // ever resolve to the empty pose while still taking a share of the blend weight,
+                    // so the author's real clips are under-weighted. There is nothing to play: skip it
+                    // and report once per model.
+                    if (e.getKey() == null || e.getKey().isBlank()) {
+                        blankEntries.add(rac.animationName + "/" + rs.name);
+                        continue;
+                    }
                     HostMolangScript blend = (e.getValue() != null && !e.getValue().isEmpty()) ? parse(e.getValue()) : null;
                     animations.add(new BlendEntry(e.getKey(), blend));
                 }
@@ -117,7 +129,37 @@ public final class AnimationMapper {
             String initialState = (rac.initialState == null || rac.initialState.isEmpty()) ? "default" : rac.initialState;
             result.put(rac.animationName, new ControllerSpec(rac.animationName, initialState, states, rac, mergeMultilineExpr));
         }
+        reportBlankClipEntries(rawControllers, blankEntries);
         return result;
+    }
+
+    /** Controller + state pairs whose {@code animations} entry had a blank clip name: {@code ctrl/state}. */
+    private static final Set<String> REPORTED_BLANK_CLIP_ENTRIES = ConcurrentHashMap.newKeySet();
+    private static final int REPORTED_BLANK_CLIP_ENTRIES_LIMIT = 4096;
+
+    /**
+     * 装配期每条被跳过的空名 clip 项统计一次（同一模型一条 debug）。
+     *
+     * <p>用「该批控制器名 + 被跳过项」做去重键：同一模型重载时不会重复打印，而控制器内容真的变了
+     * （作者修好了包）会重新打一行。debug 级：这是包脏数据，不是玩家能处理的错误。</p>
+     */
+    private static void reportBlankClipEntries(
+            Map<String, RawYsmModel.RawAnimationController> rawControllers,
+            List<String> blankEntries) {
+        if (blankEntries.isEmpty()) {
+            return;
+        }
+        String key = String.join(",", rawControllers.keySet()) + '\u0000' + String.join(",", blankEntries);
+        if (REPORTED_BLANK_CLIP_ENTRIES.size() > REPORTED_BLANK_CLIP_ENTRIES_LIMIT) {
+            REPORTED_BLANK_CLIP_ENTRIES.clear();
+        }
+        if (!REPORTED_BLANK_CLIP_ENTRIES.add(key)) {
+            return;
+        }
+        YesSteveModel.LOGGER.debug(
+                "[SM-ANIM] skipped {} controller state animation entries with a blank clip name ({});"
+                        + " such an entry can only resolve to the empty pose and was consuming blend weight",
+                blankEntries.size(), blankEntries);
     }
 
     public static List<HostMolangScript> parse(List<String> array, boolean mergeMultilineExpr) {

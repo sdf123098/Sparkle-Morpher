@@ -82,6 +82,14 @@ public final class ConfigPolicies {
         return bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
     }
 
+    /**
+     * Per-render-frame 60 Hz step ceiling (default {@code false} = the unchanged full catch-up).
+     * See {@code HostAnimationStepBudget} for the cap, the drop semantics and the default value.
+     */
+    public static boolean isAnimationStepBudget() {
+        return bool(GeneralConfig.ANIMATION_STEP_BUDGET, false);
+    }
+
     public static boolean isExperimentalJavaVectorRenderer() {
         return bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
     }
@@ -241,6 +249,26 @@ public final class ConfigPolicies {
     private static int integer(ModConfigSpec.IntValue value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
     private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
     private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+
+    /**
+     * Fill a standard action the pack left empty with an engine-generated clip built from that
+     * pack's own skeleton (see {@code EngineBasicActionClips}) instead of borrowing the default
+     * model. Default true; amplitude is gated on {@code query.ground_speed}/{@code query.vertical_speed}.
+     */
+    public static boolean engineBasicActionFallback() {
+        return bool(GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK, true);
+    }
+    /**
+     * Skip clips that cannot move anything (every authored channel targets a bone the skeleton does
+     * not define, no sound/particle instruction, and no other clip reads the variables they write).
+     *
+     * <p>Default true: the clip's pose contribution is already zero, so only its evaluation cost
+     * disappears — 莉奈娅 drops from 6.02 ms to 0.69 ms per step with a bit-identical pose. The
+     * switch exists so a pack can be compared against the old behaviour without a rebuild.</p>
+     */
+    public static boolean neutralizeInertAnimationClips() {
+        return bool(GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS, true);
+    }
 
     /** [FP-COMPAT] first-person arm diagnostics; default false keeps release builds silent. */
     public static boolean firstPersonRenderDiagnostics() {

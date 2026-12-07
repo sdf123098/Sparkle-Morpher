@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Ошибка публикации в облаке: %s.",
   "gui.sparkle_morpher.cloud_player.query_failed": "Не удалось выполнить запрос к облаку: %s.",
   "gui.sparkle_morpher.acceleration.auto": "Ускорение GPU + SIMD (Агрессивный)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Использует установленную политику «Агрессивный». Параметры Vulkan по-прежнему доступны ниже."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Использует установленную политику «Агрессивный». Параметры Vulkan по-прежнему доступны ниже.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Пропускать неработающие клипы",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Не вычислять клипы, которые двигают только отсутствующие кости и чьи переменные никто не читает. Внешний вид не меняется, сломанные паки работают заметно быстрее.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Базовые действия от движка",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Пустые стандартные действия (стойка/ходьба/бег/прыжок/присед/сидение/плавание/полёт/лазание) заполняются движением, сгенерированным по скелету самой модели. Амплитуда следует реальной скорости, поэтому в покое модель не двигается."
 }

@@ -45,7 +45,17 @@ public final class HostMolangScript {
         try {
             return new HostMolangScript(source, null, MolangProgram.compile(source), false, 0.0);
         } catch (RuntimeException error) {
-            return new HostMolangScript(source, error.getMessage() != null ? error.getMessage() : error.toString(), null, false, 0.0);
+            HostMolangScript failed = new HostMolangScript(
+                    source,
+                    error.getMessage() != null ? error.getMessage() : error.toString(),
+                    null,
+                    false,
+                    0.0);
+            // 运行层降级必须可观测：表达式编译失败此前只在求值时静默返回 0，
+            // 这里把失败旁路接到 HostMolangRegistry.logParseWarning（WARN 级），
+            // 让模型导入/GUI 生成阶段就能看到哪段 Molang 编译不过。
+            HostMolangRegistry.logParseWarning("molang-expression", source, failed);
+            return failed;
         }
     }
 

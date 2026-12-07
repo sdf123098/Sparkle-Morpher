@@ -1365,5 +1365,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Cloud publish failed: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Cloud query failed: %s",
   "gui.sparkle_morpher.acceleration.auto": "GPU + SIMD acceleration (Aggressive)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Uses the established Aggressive policy. Vulkan options remain available below."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Uses the established Aggressive policy. Vulkan options remain available below.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Skip Inert Animation Clips",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Stop evaluating clips that only drive bones the skeleton lacks and whose variables nothing reads. The pose is unchanged; broken packs get much faster.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Engine Basic-Action Fallback",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Fill standard actions a model leaves empty (idle/walk/run/jump/sneak/sit/swim/fly/climb) with engine-generated motion built from this model's own skeleton. Amplitude follows real speed, so a model at rest does not move."
 }
