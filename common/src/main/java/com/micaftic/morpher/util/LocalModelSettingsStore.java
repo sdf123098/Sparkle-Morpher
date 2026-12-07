@@ -22,6 +22,12 @@ import java.util.LinkedHashMap;
 /**
  * Persists local-player roaming model settings independently from a server's player data.
  * This lets the same settings follow the player when a proxy moves them between subservers.
+ *
+ * <p>本文件的读写都<b>不</b>按名字数截断：原版 YSM 的 {@code MAX_ROAMING_VARIABLES=64} 只用于
+ * 网络报文校验（{@code ProtocolLimits}），本地 {@code MolangMemory} 没有名字上限，这个 JSON 也只在本机
+ * 读写、从不上报文。早先 {@code readValues} 恢复到 64 个就 break，导致临战爱丽丝这类 100+ 个
+ * {@code v.roaming.*} 的模型只有前 64 个能恢复，GUI 写在后面的开关重启就丢（「切了又变回去」）。
+ * 发布侧的 64 窗口在 {@code RoamingPublishWindow}，那里截断会留 WARN。</p>
  */
 public final class LocalModelSettingsStore {
 
@@ -72,9 +78,6 @@ public final class LocalModelSettingsStore {
             }
             Map<String, Float> saved = new LinkedHashMap<>();
             for (Map.Entry<String, JsonElement> entry : modelElement.getAsJsonObject().entrySet()) {
-                if (saved.size() >= RoamingStruct.MAX_VARS) {
-                    break;
-                }
                 String variableName = entry.getKey();
                 if (!isValidVariableName(variableName)) {
                     continue;

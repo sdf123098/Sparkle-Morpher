@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Bulut yayınlama başarısız oldu: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Bulut sorgusu başarısız oldu: %s",
   "gui.sparkle_morpher.acceleration.auto": "GPU + SIMD hızlandırma (Agresif)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Yerleşik Agresif ilkesini kullanır. Vulkan seçenekleri aşağıda kullanılabilir olmaya devam eder."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Yerleşik Agresif ilkesini kullanır. Vulkan seçenekleri aşağıda kullanılabilir olmaya devam eder.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Etkisiz animasyon kliplerini atla",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Yalnızca iskelette olmayan kemikleri hareket ettiren ve değişkenlerini kimsenin okumadığı klipleri değerlendirme. Görünüm değişmez, bozuk paketler çok daha hızlı olur.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Temel hareketleri motor doldurur",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Boş bırakılan standart hareketler (durma/yürüme/koşma/zıplama/eğilme/oturma/yüzme/uçma/tırmanma) bu modelin iskeletinden üretilen motor hareketiyle doldurulur. Genlik gerçek hıza bağlıdır; dururken hareket olmaz."
 }

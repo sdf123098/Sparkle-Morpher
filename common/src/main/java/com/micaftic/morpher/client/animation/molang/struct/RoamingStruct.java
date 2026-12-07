@@ -15,9 +15,22 @@ import java.util.function.Consumer;
 /**
  * Synchronized per-entity float variable container ({@code v.roaming.*}) with optional
  * delta change tracking and immutable snapshots for {@code spm-core}.
+ *
+ * <p>本地容量不设名字上限：原版 YSM 的 {@code MAX_ROAMING_VARIABLES=64} 只用于<b>网络报文校验</b>
+ * （{@code ProtocolLimits}），本地 {@code MolangMemory} 的作用域表本身没有名字上限，脚本可以自由
+ * 写入任意多个 {@code v.roaming.*}。因此这里的 {@link #putProperty} / {@link #applyMolangDiff}
+ * 都不再按名字数拒绝写入（临战爱丽丝一类模型引用 154 个 {@code v.roaming.*}，超过 64 后旧逻辑会
+ * 静默丢弃新名字，表现为「点了没反应 / 切了又变回去」）。</p>
+ *
+ * <p>64 只保留在对外发布这一层，见 {@link RoamingPublishWindow}（Peer 报文 / 云端报文 / 运动快照），
+ * 那里截断是显式的并且会留 WARN。</p>
  */
 public class RoamingStruct {
 
+    /**
+     * 对外发布（网络报文 / 云端运动快照）的变量名窗口；<b>不是</b>本地容量上限。
+     * 本地写入不再受它约束，只在 {@link RoamingPublishWindow} 里执行。
+     */
     public static final int MAX_VARS = 64;
 
     public static final int MAX_VAR_NAME_LENGTH = 32;
@@ -74,7 +87,11 @@ public class RoamingStruct {
         }
         this.varNames.add(nameId);
         this.revision++;
-        if (!this.trackChanges || this.varNames.size() > MAX_VARS) {
+        // 本地变量表没有名字上限（原版 YSM 本地 MolangMemory 同样没有），所以这里不再按
+        // varNames.size() 丢弃待同步项：早先超过 64 个名字后新写入不进 pendingBoneData，
+        // 既不持久化也不同步，GUI 改动下一帧就被 core 快照覆盖回去（「切了又变回去」）。
+        // 64 的截断只发生在发布点：RoamingPublishWindow。
+        if (!this.trackChanges) {
             return;
         }
         this.pendingBoneData.changedVariables().put(nameId, value);
@@ -127,8 +144,15 @@ public class RoamingStruct {
         }
     }
 
+    /**
+     * 取一份可发布的数值快照（供云端 / 运动快照使用）。
+     *
+     * <p>上限取调用方要求与 {@link RoamingPublishWindow#LIMIT} 的较小值：这个方法是「出进程」的一侧，
+     * 报文侧最多接受 64 个名字。调用方要求更小（16 / 32）时按调用方要求裁剪，那属于调用方自己的
+     * 预算，不算 64 窗口降级，因此只有真正的发布点（{@code RoamingPublishWindow.trim}）才记 WARN。</p>
+     */
     public Map<String, Float> snapshotNumbers(int maxEntries) {
-        int limit = Math.max(0, maxEntries);
+        int limit = Math.max(0, Math.min(maxEntries, RoamingPublishWindow.LIMIT));
         Map<String, Float> out = new LinkedHashMap<>();
         ObjectIterator<Int2FloatMap.Entry> it = this.floatVars.int2FloatEntrySet().iterator();
         while (it.hasNext() && out.size() < limit) {
@@ -159,6 +183,14 @@ public class RoamingStruct {
         return MolangValue.struct(fields);
     }
 
+    /**
+     * Applies the {@code roaming} struct produced by {@code spm-core} back onto this table.
+     *
+     * <p>不按名字数过滤：core 的变量表同样没有名字上限（原版 YSM 本地 {@code MolangMemory}
+     * 的 {@code scopedMap} 也没有），早先 {@code varNames.size() < MAX_VARS} 的判断会让第 65 个
+     * 之后的名字永远进不了本地表，而 {@code toMolangStruct()} 又把不带它们的旧快照写回 core，
+     * 赋值被反复覆盖 —— 这正是「待机/部件切换没反应、切了又变回去」的直接原因。</p>
+     */
     public void applyMolangDiff(MolangValue value) {
         if (!(value instanceof MolangValue.StructValue struct)) {
             return;
@@ -174,9 +206,7 @@ public class RoamingStruct {
             }
             int id = BoneIds.id(name);
             if (!this.floatVars.containsKey(id) || Float.compare(this.floatVars.get(id), next) != 0) {
-                if (this.varNames.size() < MAX_VARS || this.varNames.contains(id)) {
-                    putProperty(id, next);
-                }
+                putProperty(id, next);
             }
         }
     }

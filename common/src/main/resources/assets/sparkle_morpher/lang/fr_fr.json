@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Échec de la publication dans le cloud : %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Échec de la requête cloud : %s",
   "gui.sparkle_morpher.acceleration.auto": "Accélération GPU + SIMD (Agressif)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Utilise la politique Agressif établie. Les options Vulkan restent disponibles ci-dessous."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Utilise la politique Agressif établie. Les options Vulkan restent disponibles ci-dessous.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Ignorer les clips inertes",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Ne plus évaluer les clips qui n'animent que des os absents du squelette et dont les variables ne sont lues par personne. L'apparence est inchangée, les packs cassés vont bien plus vite.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Actions de base par le moteur",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Les actions standard laissées vides (attente/marche/course/saut/accroupi/assis/nage/vol/escalade) sont remplies par un mouvement généré à partir du squelette du modèle. L'amplitude suit la vitesse réelle, donc au repos le modèle ne bouge pas."
 }

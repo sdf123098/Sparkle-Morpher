@@ -15,7 +15,15 @@ public final class HostMolangRegistry {
 
     private static final Pattern LINE_COMMENT = Pattern.compile("//.*$", Pattern.MULTILINE);
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
-    private static final Pattern ROAMING_ASSIGNMENT = Pattern.compile("(?:^|[;\\s])(?:v|variable)\\.roaming\\.[a-zA-Z0-9_]+\\s*=");
+    /**
+     * 单条语句形态：一条 {@code v.roaming.*} / {@code variable.roaming.*} 赋值（必须有值）。
+     *
+     * <p>对齐原版 YSM {@code CustomMolangParser.ROAMING_ASSIGNMENT_PATTERN}
+     * （{@code .sources/OhMyYesSteveModel-reference/src/main/java/com/elfmcys/ysm/client/animation/molang/CustomMolangParser.java:19}），
+     * 同样大小写不敏感，并要求 {@code =} 之后确实有内容。</p>
+     */
+    private static final Pattern ROAMING_ASSIGNMENT =
+            Pattern.compile("^\\s*(?:v|variable)\\.roaming\\.[A-Za-z0-9_]+\\s*=\\s*\\S", Pattern.CASE_INSENSITIVE);
 
     private HostMolangRegistry() {
     }
@@ -64,11 +72,30 @@ public final class HostMolangRegistry {
         }
     }
 
+    /**
+     * 判断整段表达式是否「全部语句都是 roaming 赋值」。
+     *
+     * <p>语义对齐原版 YSM {@code CustomMolangParser.hasOnlyRoamingAssignment}（同文件 :75-77）：
+     * 按 {@code ;} 拆分后，只有每一条非空语句都是 roaming 赋值时才返回 true。
+     * 混合语句（例如 {@code v.roaming.a = 1; v.other = 2;} 或 {@code v.roaming.a = 1; /cmd}）
+     * 必须返回 false，让非 roaming 部分照旧发布到 peer，避免整段被当成纯 roaming 而丢掉同步。</p>
+     */
     public static boolean isRoamingVariableAssignment(String source) {
-        if (source == null || source.isEmpty()) {
+        if (source == null || source.isBlank()) {
             return false;
         }
-        return ROAMING_ASSIGNMENT.matcher(source).find();
+        boolean sawAssignment = false;
+        for (String statement : source.split(";")) {
+            String trimmed = statement.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (!ROAMING_ASSIGNMENT.matcher(trimmed).find()) {
+                return false;
+            }
+            sawAssignment = true;
+        }
+        return sawAssignment;
     }
 
     public static String normalizeKey(String key) {

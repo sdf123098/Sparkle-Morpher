@@ -263,6 +263,12 @@ class OldKernelExperienceRegressionTest {
                           "blend_transition": { "0.0": 0.0, "0.25": 1.0 },
                           "blend_via_shortest_path": true
                         },
+                        "sibling": {
+                          "blend_transitions": { "0.0": 1.0, "0.1": 0.0, "0.4": 1.0 }
+                        },
+                        "single": {
+                          "blend_transitions": { "0.25": 0.0 }
+                        },
                         "other": {
                           "blend_transition": 0.0
                         }
@@ -280,17 +286,32 @@ class OldKernelExperienceRegressionTest {
         var rac = acFile.controllers.get("controller.animation.player.post_swing");
         assertNotNull(rac);
         RawYsmModel.RawControllerState defState = rac.states.stream().filter(s -> "default".equals(s.name)).findFirst().orElseThrow();
+        RawYsmModel.RawControllerState siblingState = rac.states.stream().filter(s -> "sibling".equals(s.name)).findFirst().orElseThrow();
+        RawYsmModel.RawControllerState singleState = rac.states.stream().filter(s -> "single".equals(s.name)).findFirst().orElseThrow();
         RawYsmModel.RawControllerState otherState = rac.states.stream().filter(s -> "other".equals(s.name)).findFirst().orElseThrow();
         assertTrue(defState.blendViaShortestPath, "YSMFolderDeserializer must parse blend_via_shortest_path");
         assertFalse(otherState.blendViaShortestPath);
+        assertEquals(3, siblingState.blendTransitions.size(),
+                "the sibling blend_transitions key that YSM's own dumper writes must be read, not dropped");
+        assertEquals(1, singleState.blendTransitions.size());
 
         ModelDocument.JsonObject coreJson = HostAnimationAssets.controllerToCoreJson(rac, false, false);
         var statesObj = ((ModelDocument.JsonObject) ((ModelDocument.JsonObject) ((ModelDocument.JsonObject)
                 coreJson.values().get("animation_controllers")).values().get("controller.animation.player.post_swing")).values().get("states")).values();
         var defJson = ((ModelDocument.JsonObject) statesObj.get("default")).values();
+        var siblingJson = ((ModelDocument.JsonObject) statesObj.get("sibling")).values();
+        var singleJson = ((ModelDocument.JsonObject) statesObj.get("single")).values();
         var otherJson = ((ModelDocument.JsonObject) statesObj.get("other")).values();
-        assertEquals(0.25, ((ModelDocument.JsonNumber) defJson.get("blend_transition")).value(), 1e-6,
-                "Map blend_transition must preserve non-zero transition duration");
+        var defCurve = ((ModelDocument.JsonObject) defJson.get("blend_transitions")).values();
+        assertEquals(2, defCurve.size(), "an authored map must reach Core as a point curve, not as one duration");
+        assertEquals(0.0, ((ModelDocument.JsonNumber) defCurve.get("0.0")).value(), 1e-6);
+        assertEquals(1.0, ((ModelDocument.JsonNumber) defCurve.get("0.25")).value(), 1e-6);
+        assertFalse(defJson.containsKey("blend_transition"), "the curve replaces the collapsed scalar duration");
+        assertEquals(3, ((ModelDocument.JsonObject) siblingJson.get("blend_transitions")).values().size());
+        assertFalse(singleJson.containsKey("blend_transitions"),
+                "a one-point curve is an instant transition and must not become a fade");
+        assertFalse(singleJson.containsKey("blend_transition"),
+                "a one-point curve must not be collapsed to its key either");
         assertTrue(defJson.containsKey("blend_via_shortest_path"));
         assertFalse(otherJson.containsKey("blend_via_shortest_path"),
                 "Unset blend_via_shortest_path must not emit false unconditionally");

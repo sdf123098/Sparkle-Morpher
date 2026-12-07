@@ -83,12 +83,12 @@ public class HandItemRenderer {
         float[] boneParams = model.getMatrixData().clone();
         float[] absPivotData = model.getAbsPivotData().clone();
         collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> {
-            boolean previousFirstPersonMode = ModelPreviewRenderer.isFirstPerson();
+            boolean previousFirstPersonPass = ModelPreviewRenderer.isFirstPersonPass();
             ModelPreviewRenderer.setFirstPersonMode(true);
             try {
                 ModelRendererBridge.renderMesh(buffer, pose, model.getGeoModel(), boneParams, absPivotData, textureIndex, renderPartMask, packedLight, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f, Identifier, false);
             } finally {
-                ModelPreviewRenderer.setFirstPersonMode(previousFirstPersonMode);
+                ModelPreviewRenderer.setFirstPersonMode(previousFirstPersonPass);
             }
         });
         poseStack.popPose();

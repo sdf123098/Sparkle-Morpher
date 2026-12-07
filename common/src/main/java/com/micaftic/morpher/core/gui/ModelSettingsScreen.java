@@ -29,6 +29,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import com.micaftic.morpher.core.gui.components.groups.IdentifiedGroup;
 import com.micaftic.morpher.core.gui.molang.MolangOption;
+import com.micaftic.morpher.core.gui.molang.RadioIndex;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -62,6 +63,10 @@ public class ModelSettingsScreen extends OptionScreen {
     private double dropdownPressY = 0.0;
     private int dropdownScrollAtPress = 0;
     private static final int DD_ITEM_H = 16;
+    /** 触屏拖动滚动：行区按行位移、分组标签条按像素横向位移；点击延后到抬手。 */
+    private final com.micaftic.morpher.client.gui.DragScrollGesture dragScroll = new com.micaftic.morpher.client.gui.DragScrollGesture();
+    private DragTarget dragTarget = DragTarget.NONE;
+    private enum DragTarget { NONE, ROWS, GROUPS }
     private final Map<OptionGroup, List<SettingItem>> settingItems = new HashMap<>();
 
     private float yaw = 200.0f;
@@ -316,7 +321,7 @@ public class ModelSettingsScreen extends OptionScreen {
             // The two halves of the value field decrement/increment; scrolling is also supported.
             return;
         }
-        IndependentPanelChrome.button(g, font, mouseX, mouseY, cx, y + 13, cw, Component.literal(item.labelAt(currentIndex(item)) + " ▾"), false);
+        IndependentPanelChrome.button(g, font, mouseX, mouseY, cx, y + 13, cw, Component.literal(RadioIndex.labelAt(item.labels, currentIndex(item)) + " ▾"), false);
     }
 
     private void renderDropdown(GuiGraphicsExtractor g, int mouseX, int mouseY) {
@@ -332,6 +337,7 @@ public class ModelSettingsScreen extends OptionScreen {
         int listW = scrollable ? b.w - 3 : b.w;
 
         RoulettePanelStyle.roundedSurface(g, b.x, b.y, b.w, b.h, 5, 0xF212161E, 0x48FFFFFF);
+        // current 可能是 -1（无选中）：此时没有任何一行命中 selected，列表照样画，只是不画选中框。
         int current = currentIndex(item);
         for (int row = 0; row < b.visible; row++) {
             int i = row + dropdownScroll;
@@ -471,6 +477,9 @@ public class ModelSettingsScreen extends OptionScreen {
             return true;
         }
         openDropdown = -1;
+        if (beginScrollDragPress(event.x(), event.y(), event.button())) {
+            return true;
+        }
         if (handleGroupClick(event.x(), event.y())) {
             return true;
         }
@@ -487,6 +496,13 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (dragScroll.active() && event.button() == dragScroll.button()) {
+            // 拖动过就只滚视图、丢掉这次点击；没拖动过才补成一次普通点击。
+            Runnable deferred = dragScroll.release();
+            dragTarget = DragTarget.NONE;
+            if (deferred != null) deferred.run();
+            return true;
+        }
         if (draggingDropdown && event.button() == draggingButton) {
             boolean wasDrag = dropdownDragged;
             draggingDropdown = false;
@@ -506,6 +522,10 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (dragScroll.active() && event.button() == dragScroll.button()) {
+            applyScrollDrag(dragX, dragY);
+            return true;
+        }
         if (draggingDropdown && event.button() == draggingButton) {
             if (Math.abs(event.y() - dropdownPressY) > 4.0) dropdownDragged = true;
             List<SettingItem> items = activeItems();
@@ -565,6 +585,38 @@ public class ModelSettingsScreen extends OptionScreen {
 
     private boolean isInPreview(double mouseX, double mouseY) {
         return mouseX >= previewLeft && mouseX < previewRight && mouseY >= previewTop && mouseY < previewBottom;
+    }
+
+    /**
+     * 按下时判定落点：行区（行索引滚动）或分组标签条（横向像素滚动）。能滚才接管这一下，
+     * 并把「这一下点了什么」延后到抬手——否则拖动会顺带把沿途的开关/下拉框点开。
+     */
+    private boolean beginScrollDragPress(double mouseX, double mouseY, int button) {
+        if (button != 0) return false;
+        boolean rows = RoulettePanelStyle.inside(mouseX, mouseY, rowsLeft, rowsTop, rowsRight - rowsLeft, rowsBottom - rowsTop)
+                && maxRowScroll > 0;
+        boolean groups = RoulettePanelStyle.inside(mouseX, mouseY, groupLeft, groupTop, groupRight - groupLeft, groupBottom - groupTop)
+                && groupLayout.maxScroll() > 0;
+        if (!rows && !groups) return false;
+        final DragTarget target = rows ? DragTarget.ROWS : DragTarget.GROUPS;
+        dragTarget = target;
+        dragScroll.press(button, () -> {
+            if (target == DragTarget.ROWS) handleRowClick(mouseX, mouseY);
+            else handleGroupClick(mouseX, mouseY);
+        });
+        return true;
+    }
+
+    private void applyScrollDrag(double dragX, double dragY) {
+        if (dragTarget == DragTarget.ROWS) {
+            int rows = dragScroll.steps(dragX, dragY, Math.max(1, rowHeight()));
+            if (rows != 0) rowScrollOffset = Mth.clamp(rowScrollOffset - rows, 0, maxRowScroll);
+        } else if (dragTarget == DragTarget.GROUPS) {
+            double pixels = dragScroll.dragHorizontal(dragX, dragY);
+            if (pixels != 0.0) {
+                groupScrollOffset = Mth.clamp((int) Math.round(groupScrollOffset - pixels), 0, groupLayout.maxScroll());
+            }
+        }
     }
 
     private boolean handleGroupClick(double mouseX, double mouseY) {
@@ -704,9 +756,15 @@ public class ModelSettingsScreen extends OptionScreen {
         return settingItems.getOrDefault(activeGroup, List.of());
     }
 
+    /**
+     * radio 的当前索引；<b>越界返回 -1（一个都不选中）</b>，与原版 YSM
+     * {@code AnimationRouletteScreen#radioIndex} 一致。早先这里钳到 {@code [0, n-1]}，于是
+     * 两个 radio 共用同一个变量时（例如 {@code v.roaming.index22} 同时供 5 项的「待机动画」和
+     * 2 项的「真实相机辅助绑定」使用）会把另一个 radio 的合法值误显示成本 radio 的选项。
+     */
     private int currentIndex(SettingItem item) {
-        if (!(item.option.get() instanceof Integer value)) return 0;
-        return Mth.clamp(value, 0, Math.max(0, item.labels.size() - 1));
+        if (!(item.option.get() instanceof Integer value)) return RadioIndex.NONE;
+        return RadioIndex.resolve(value, item.labels.size());
     }
 
     private static String formatValue(Double value, double step) {

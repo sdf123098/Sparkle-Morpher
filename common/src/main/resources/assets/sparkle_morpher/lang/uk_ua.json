@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Помилка публікації в хмарі: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Помилка хмарного запиту: %s",
   "gui.sparkle_morpher.acceleration.auto": "Прискорення GPU + SIMD (Агресивний)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "Використовує встановлену політику «Агресивний». Параметри Vulkan залишаються доступними нижче."
+  "gui.sparkle_morpher.acceleration.auto.desc": "Використовує встановлену політику «Агресивний». Параметри Vulkan залишаються доступними нижче.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "Пропускати неактивні кліпи",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "Не обчислювати кліпи, які рухають лише відсутні кістки й чиї змінні ніхто не читає. Вигляд не змінюється, зламані паки працюють значно швидше.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "Базові дії від рушія",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "Порожні стандартні дії (стояння/ходьба/біг/стрибок/присід/сидіння/плавання/політ/лазіння) заповнюються рухом, згенерованим зі скелета цієї моделі. Амплітуда йде за реальною швидкістю, у спокої модель не рухається."
 }

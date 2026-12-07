@@ -214,6 +214,13 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             List<String> names = []
             def enumeration = zip.entries()
             while (enumeration.hasMoreElements()) names.add(enumeration.nextElement().name)
+            // 第三方「存在性探测」类绝不能随本模组分发：ModernUI 等模组用「类路径里有没有
+            // net.irisshaders.iris.api.v0.IrisApi」判断 Iris 是否安装，自带接口桩会让它们误判，
+            // 在 Iris 未启用（实例为 null）时每帧 NPE。探针一律走反射，不打包该类。
+            List<String> probeNamespaceViolations = names.findAll { it.startsWith('net/irisshaders/') }
+            if (!probeNamespaceViolations.isEmpty()) {
+                throw new GradleException("Refusing to ship third-party presence-probe classes (other mods detect Iris by their presence): ${probeNamespaceViolations} in ${artifact.name}")
+            }
             String metadataPath = isNeoForge ? 'META-INF/neoforge.mods.toml' : 'fabric.mod.json'
             def coreErrors = coreArtifactEntryViolations(names, metadataPath)
             if (!coreErrors.isEmpty()) throw new GradleException("Final JAR entry audit failed for ${artifact.name}: ${coreErrors}")
@@ -274,6 +281,10 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
                     nestedZip.close()
                 }
                 if (nestedNames.isEmpty()) throw new GradleException("Nested JAR is empty or unreadable: ${nestedPath}")
+                List<String> nestedProbeViolations = nestedNames.findAll { it.startsWith('net/irisshaders/') }
+                if (!nestedProbeViolations.isEmpty()) {
+                    throw new GradleException("Nested JAR ${nestedPath} ships third-party presence-probe classes: ${nestedProbeViolations}")
+                }
                 def nestedDuplicates = nestedNames.groupBy { it }.findAll { name, occurrences -> occurrences.size() > 1 }.keySet()
                 if (!nestedDuplicates.isEmpty()) throw new GradleException("Duplicate entries in nested JAR ${nestedPath}: ${nestedDuplicates}")
                 if (nestedPath.contains('sparkle-morpher-')) {

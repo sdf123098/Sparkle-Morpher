@@ -1,0 +1,68 @@
+package com.micaftic.morpher.architecture;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 莉奈娅「解码成功但停在绑定姿态」四条修复的接线契约测试。
+ *
+ * <p>行为测试（{@code HostAnimationBindingFixesTest}）证明每条语义都对；这里只钉住「修复真的接在
+ * 生产路径上」，因为这三处接线一旦被删掉，编译与既有测试都仍然全绿：
+ * {@code resolveCall} 的分派、装配期预扫描的调用点、以及重试上限。</p>
+ */
+class AnimationHostCallWiringContractTest {
+
+    @Test
+    void resolveCallDispatchesNamespacedPhysicsQueries() throws IOException {
+        String bindings = RepoSourceLookup.readSource("com/micaftic/morpher/client/core/HostMolangBindings.java");
+        assertTrue(bindings.contains("case \"query.mod.ysm.first_order\" ->"),
+                "query.mod.ysm.first_order must be bound in resolveCall; 莉奈娅 reaches the same filter "
+                        + "through the Bedrock namespace spelling and a miss silently pins the eye bones at zero");
+        assertTrue(bindings.contains("case \"query.mod.ysm.second_order\" ->"),
+                "query.mod.ysm.second_order must be bound in resolveCall");
+        assertTrue(bindings.contains("manager.sampleSecond(") && bindings.contains("manager.sampleFirst("),
+                "the namespaced spellings must delegate to PhysicsManager, not re-implement the filters");
+        assertTrue(bindings.contains("aliasNamespacedYsmValues(values)"),
+                "ysm.* host values must also answer to query.mod.ysm.* — the pack mixes both spellings in one clip");
+    }
+
+    @Test
+    void processorPrefetchesCallsAtAssemblyAndBoundsFrameRetries() throws IOException {
+        String processor = RepoSourceLookup.readSource("com/micaftic/morpher/client/core/HostAnimationProcessor.java");
+        assertTrue(processor.contains("prefetchKnownCalls();"),
+                "initModel must prefetch host calls after rebuildRuntimeControllers()");
+        assertTrue(processor.contains("knownCallRequests.addAll(AnimationProgramAnalyzer.literalCalls("),
+                "prefetch must fill knownCallRequests through the shared AST scan, not a new regex pass");
+        assertTrue(processor.contains("MAX_FRAME_CALL_ATTEMPTS = 8"),
+                "the per-frame call-discovery budget must be 8 full re-evaluations, not 128");
+        assertFalse(processor.contains("attempt < 128"),
+                "a 128-attempt frame loop turned one 莉奈娅 frame into 93 whole-frame evaluations");
+        assertTrue(processor.contains("reportUnresolvedCalls(unresolved)"),
+                "exhausting the retry budget must WARN with the unresolved call names");
+        assertTrue(processor.contains("callCache.bindPhysics(this.hostPhysics)")
+                        && processor.contains("this.hostPhysics.update(seekTime)"),
+                "the physics domain must be advanced once per frame and handed to the call cache");
+    }
+
+    @Test
+    void clipCompileReportsChannelsOnMissingBones() throws IOException {
+        String assets = RepoSourceLookup.readSource("com/micaftic/morpher/client/core/HostAnimationAssets.java");
+        assertTrue(assets.contains("reportMissingBoneChannels(identity, clipsByKey, skeleton);"),
+                "compileLibrary must diff authored channels against the compiled skeleton");
+        assertTrue(assets.contains("animation channels target bones missing from the skeleton"),
+                "the report must name the symptom in one line per model (visibility, not compensation)");
+    }
+
+    @Test
+    void controllerMappingSkipsBlankClipNames() throws IOException {
+        String mapper = RepoSourceLookup.readSource("com/micaftic/morpher/resource/bundle/AnimationMapper.java");
+        assertTrue(mapper.contains("e.getKey() == null || e.getKey().isBlank()"),
+                "a controller state entry with a blank clip name can only resolve to the empty pose");
+        assertTrue(mapper.contains("blankEntries.add("),
+                "skipped blank entries must be counted once per model");
+    }
+}

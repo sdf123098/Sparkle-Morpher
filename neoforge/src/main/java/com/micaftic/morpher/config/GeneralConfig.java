@@ -64,6 +64,10 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue ANIMATION_DEBUG_LOG;
 
+    public static ModConfigSpec.BooleanValue NEUTRALIZE_INERT_ANIMATION_CLIPS;
+
+    public static ModConfigSpec.BooleanValue ENGINE_BASIC_ACTION_FALLBACK;
+
     public static ModConfigSpec.BooleanValue FIRST_PERSON_RENDER_DIAGNOSTICS;
 
     public static ModConfigSpec.BooleanValue DEVELOPER_STATE_WRITEBACK;
@@ -117,6 +121,13 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
 
     public static ModConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
+
+    /**
+     * Cap the 60 Hz animation steps one render frame may execute and drop the remainder, instead of
+     * catching up the whole wall-clock delta inside a single frame. Default false = full catch-up,
+     * exactly the behaviour before this switch existed.
+     */
+    public static ModConfigSpec.BooleanValue ANIMATION_STEP_BUDGET;
 
     public static ModConfigSpec.EnumValue<ActionEngineMode> ACTION_ENGINE_MODE;
 
@@ -253,6 +264,10 @@ public class GeneralConfig {
         ANIMATION_FRAME_PROFILER = builder.define("AnimationFrameProfiler", false);
         builder.comment("Print one [SM-ANIM] line for each animation evaluation when AnimationFrameProfiler is enabled.");
         ANIMATION_DEBUG_LOG = builder.define("AnimationDebugLog", false);
+        builder.comment("Skip the body of clips that only drive bones the skeleton does not define and whose Molang variables nothing else reads. Such clips cannot move anything, but a pack may still pay for them every step (Linnea re-runs 1.2 MB of ribbon physics per tick for a hair chain its geometry dropped). Timing and loop stay untouched. Client-side only.");
+        NEUTRALIZE_INERT_ANIMATION_CLIPS = builder.define("NeutralizeInertAnimationClips", true);
+        builder.comment("Fill a standard action the pack left empty (idle/walk/run/jump/sneak/sit/swim/fly/climb) with an engine-generated clip driven by this pack's own skeleton and gated on the entity state, instead of borrowing the default model's clip. Amplitude follows query.ground_speed / query.vertical_speed, so a pack that plays one of these names as its rest state still stands still. Client-side only.");
+        ENGINE_BASIC_ACTION_FALLBACK = builder.define("EngineBasicActionFallback", true);
         builder.comment("Print [FP-COMPAT] first-person arm render decisions (FP-COMPAT-PUNCHY-001). Logs on state change plus a 5s heartbeat. Client-side only.");
         FIRST_PERSON_RENDER_DIAGNOSTICS = builder.define("FirstPersonRenderDiagnostics", false);
         builder.comment("Allow panel-state writeback in the developer group. Default off; enabling it lets a model author reproduce a captured panel state. Client-side only.");
@@ -269,6 +284,8 @@ public class GeneralConfig {
         WARN_REPEATED_ANIMATION_EVALUATION = builder.define("WarnRepeatedAnimationEvaluation", true);
         builder.comment("Reduce animation update rates for distant entities. Disabled by default for smoother animation.");
         ANIMATION_DISTANCE_LOD = builder.define("AnimationDistanceLod", false);
+        builder.comment("Cap the 60Hz animation steps one render frame may execute (2 steps = a 30 Hz floor) and drop the rest of that frame's catch-up instead of carrying it to the next frame. Disabled by default: the default behaviour is the unchanged full catch-up.");
+        ANIMATION_STEP_BUDGET = builder.define("AnimationStepBudget", false);
         builder.comment("Action engine selection mode: NEW (2.4.0 semantic ActionStateMachine, default), SHADOW (dual-run diff recording), or LEGACY (escape hatch to legacy predicate stack).");
         ACTION_ENGINE_MODE = builder.defineEnum("ActionEngineMode", ActionEngineMode.NEW);
         builder.comment("Use the incubating Java Vector API for part of the Java fallback renderer. Experimental and default off; if the module is unavailable, Sparkle Morpher automatically falls back to scalar Java math.");

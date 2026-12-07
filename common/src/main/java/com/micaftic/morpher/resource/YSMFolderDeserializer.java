@@ -543,10 +543,13 @@ public class YSMFolderDeserializer implements AutoCloseable {
                         if (btElem.isJsonPrimitive() && btElem.getAsJsonPrimitive().isNumber()) {
                             state.blendTransitionValue = btElem.getAsFloat();
                         } else if (btElem.isJsonObject()) {
-                            for (Map.Entry<String, JsonElement> btEntry : btElem.getAsJsonObject().entrySet()) {
-                                state.blendTransitions.put(Float.parseFloat(btEntry.getKey()), btEntry.getValue().getAsFloat());
-                            }
+                            readBlendCurve(btElem.getAsJsonObject(), state.blendTransitions);
                         }
+                    }
+                    // YSM's own v3 dumper writes a segmented curve under its own key; without this the
+                    // whole authored ramp of a folder/zip model was dropped and the state blended nothing.
+                    if (sObj.has("blend_transitions") && sObj.get("blend_transitions").isJsonObject()) {
+                        readBlendCurve(sObj.getAsJsonObject("blend_transitions"), state.blendTransitions);
                     }
                     state.blendViaShortestPath = YsmJsonSupport.getBool(sObj, "blend_via_shortest_path", false);
 
@@ -872,5 +875,19 @@ public class YSMFolderDeserializer implements AutoCloseable {
     @Deprecated
     public static String getAnimKeyFromType(int type) {
         return YsmAnimationParsing.getAnimKeyFromType(type);
+    }
+
+    /** Reads a {@code {seconds: outgoing_weight}} curve, skipping entries that are not finite numbers. */
+    private static void readBlendCurve(com.google.gson.JsonObject curve, Map<Float, Float> into) {
+        for (Map.Entry<String, JsonElement> entry : curve.entrySet()) {
+            try {
+                if (entry.getValue() == null || !entry.getValue().isJsonPrimitive()) continue;
+                float time = Float.parseFloat(entry.getKey().trim());
+                float weight = entry.getValue().getAsFloat();
+                if (Float.isFinite(time) && Float.isFinite(weight)) into.put(time, weight);
+            } catch (NumberFormatException ignored) {
+                // A non-numeric key cannot be placed on the curve; the rest of the state still loads.
+            }
+        }
     }
 }

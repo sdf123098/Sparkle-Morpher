@@ -12,6 +12,7 @@ import com.micaftic.morpher.client.core.HostMolangScript;
 import com.micaftic.morpher.client.input.InputStateKey;
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.client.render.BuiltModel;
+import com.micaftic.morpher.client.render.RenderContext;
 import com.micaftic.morpher.client.renderer.AnimationDebugOverlay;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
 import com.micaftic.morpher.util.*;
@@ -245,7 +246,11 @@ public abstract class SpmEntity<T extends Entity> extends HostAnimatable<T> {
 
     @Override
     public boolean shouldSkipAnimation(HostActionEvent<?> event) {
-        return event.isFirstPerson() || OculusCompat.isPBRActive();
+        // First-person suppression belongs to the world / first-person arm pass: the body animation is
+        // carried by another pass there. Inside the classic HUD or any preview the doll is the only
+        // consumer of the pose, so suppressing it freezes the doll while the camera stays first person.
+        return (event.isFirstPerson() && !RenderContext.isOldHud() && !RenderContext.isAnyPreview())
+                || OculusCompat.isPBRActive();
     }
 
     @Nullable
