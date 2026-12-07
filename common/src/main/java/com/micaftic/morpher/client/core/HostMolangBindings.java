@@ -780,11 +780,31 @@ public final class HostMolangBindings {
         var syncMode = client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST;
         return new SceneInputs(
                 queries,
-                new MolangBindings(values, sampledCalls),
+                new MolangBindings(values, sampledCalls, dynamicHostCalls(event)),
                 effectsAllowed,
                 syncMode,
                 hookArguments == null ? Map.of() : hookArguments,
                 commands);
+    }
+
+    /**
+     * Calls the core may resolve through {@link MolangBindings#dynamicCalls} instead of raising
+     * {@code UNKNOWN_FUNCTION} and making the host re-evaluate the whole frame.
+     *
+     * <p>Only the Bedrock-namespaced physics filters qualify. Their argument list carries
+     * {@code ysm.head_yaw}, which changes every frame, and {@link MolangBindings.Call} equality
+     * includes the evaluated arguments — so the retry path missed on every single frame (台架实测：
+     * 300 帧 → 302 次尝试）。 Provider 返回的值与重试路径完全一致，消失的只是那次白跑的全帧求值。</p>
+     *
+     * <p>{@code occurrence} 传 {@code -1}：解析只用名字、参数和 controller scope，而动画时间线的
+     * occurrence 可能超过 {@code Call} 允许的 4096 上界。</p>
+     */
+    private static Map<String, MolangBindings.Provider> dynamicHostCalls(HostActionEvent<?> event) {
+        MolangBindings.Provider physics = (name, arguments, occurrence, controllerScope) ->
+                resolveCall(event, new MolangBindings.Call(name, arguments, -1L, controllerScope));
+        return Map.of(
+                "query.mod.ysm.first_order", physics,
+                "query.mod.ysm.second_order", physics);
     }
 
     /**
