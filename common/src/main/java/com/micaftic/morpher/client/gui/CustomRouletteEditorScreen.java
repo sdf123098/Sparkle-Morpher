@@ -46,6 +46,15 @@ public class CustomRouletteEditorScreen extends Screen {
     private int hoveredRightKind;
     private int hoveredRightExtra = -1;
 
+    /**
+     * 触屏拖动滚动。两栏各自认自己的矩形，拖动期间不触发行点击：
+     * 这两栏的点击走的是渲染期缓存的 {@code hoveredXxxIndex}，所以按下时先把「这一下点了什么」
+     * （按当时的 hover 快照算出来的一小段动作）挂起，越过阈值算拖动、抬手才结算。
+     */
+    private final DragScrollGesture scrollDrag = new DragScrollGesture();
+    private DragTarget dragTarget = DragTarget.NONE;
+    private enum DragTarget { NONE, LEFT_LIST, RIGHT_LIST }
+
     private int panelLeft;
     private int panelTop;
     private int panelRight;
@@ -339,7 +348,11 @@ public class CustomRouletteEditorScreen extends Screen {
         if (hoveredLeftIndex < 0 || hoveredLeftIndex >= availableAnimations.size()) {
             return;
         }
-        CustomRouletteEntry entry = availableAnimations.get(hoveredLeftIndex);
+        addAnimation(availableAnimations.get(hoveredLeftIndex));
+    }
+
+    /** 把左侧某个动画加进当前分组（根分组或选中分组）；已加过的忽略。 */
+    private void addAnimation(CustomRouletteEntry entry) {
         if (addedKeys().contains(keyOf(entry))) {
             return;
         }
@@ -348,6 +361,47 @@ public class CustomRouletteEditorScreen extends Screen {
         } else if (selectedGroupIndex < pendingGroups.size()) {
             pendingGroups.get(selectedGroupIndex).animations.add(entry);
         }
+    }
+
+    // ---- 触屏拖动滚动 ------------------------------------------------------
+    // 行点击依赖渲染期缓存的 hover 判定（而不是 hits），所以按下时把「这一下会做什么」按当时的
+    // hover 快照固化成一段动作挂起来：拖动过就只滚那一栏、抬手丢掉这段动作；没拖动过才执行它。
+
+    private int bodyTop(){return listTop+24;}
+    private int bodyHeight(){return listBottom-listTop-24;}
+
+    /** 按在某一栏的可滚动正文上时接管本次按下。 */
+    private boolean beginScrollDrag(double mx,double my){
+        int y=bodyTop(),h=bodyHeight();
+        if(h<=0)return false;
+        if(RoulettePanelStyle.inside(mx,my,leftX,y,listW,h)&&maxLeftScroll(h)>0)dragTarget=DragTarget.LEFT_LIST;
+        else if(RoulettePanelStyle.inside(mx,my,rightX,y,listW,h)&&maxRightScroll(h)>0)dragTarget=DragTarget.RIGHT_LIST;
+        else return false;
+        scrollDrag.press(0,bodyClickAction());
+        return true;
+    }
+
+    /** 按下那一刻 hover 指向的那一下点击（与 mouseClicked 的判定顺序一致），没有就返回 null。 */
+    private Runnable bodyClickAction(){
+        int left=hoveredLeftIndex,kind=hoveredRightKind,right=hoveredRightIndex,extra=hoveredRightExtra;
+        if(left>=0&&left<availableAnimations.size()){
+            CustomRouletteEntry entry=availableAnimations.get(left);
+            return()->addAnimation(entry);
+        }
+        if(kind==4)return()->selectedGroupIndex=-1;
+        if(kind==2&&right>=0&&right<pendingGroups.size())return()->selectedGroupIndex=right;
+        if(kind==1&&right>=0&&right<pendingRootEntries.size())return()->pendingRootEntries.remove(right);
+        if(kind==3&&extra>=0&&extra<pendingGroups.size()&&right>=0&&right<pendingGroups.get(extra).animations.size())
+            return()->pendingGroups.get(extra).animations.remove(right);
+        return null;
+    }
+
+    private void applyScrollDrag(double dragX,double dragY){
+        int pixels=(int)Math.round(scrollDrag.drag(dragX,dragY));
+        if(pixels==0)return;
+        int h=bodyHeight();
+        if(dragTarget==DragTarget.LEFT_LIST)leftScroll=Mth.clamp(leftScroll-pixels,0,maxLeftScroll(h));
+        else if(dragTarget==DragTarget.RIGHT_LIST)rightScroll=Mth.clamp(rightScroll-pixels,0,maxRightScroll(h));
     }
 
     @Override
@@ -360,6 +414,10 @@ public class CustomRouletteEditorScreen extends Screen {
                 return true;
             }
         }
+
+        // 工具条之外的两栏正文：按下只挂起，抬手没拖动过才执行（拖动期间不触发行点击）。
+        if (com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button()) == 0
+                && beginScrollDrag(mouseX, mouseY)) return true;
 
         if (hoveredLeftIndex >= 0) {
             addSelectedAnimation();
@@ -384,6 +442,26 @@ public class CustomRouletteEditorScreen extends Screen {
         }
 
         return super.mouseClicked(event, flag);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (scrollDrag.active() && com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button()) == 0) {
+            applyScrollDrag(dragX, dragY);
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (scrollDrag.active()) {
+            Runnable deferred = scrollDrag.release();
+            dragTarget = DragTarget.NONE;
+            if (deferred != null) deferred.run();
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     @Override

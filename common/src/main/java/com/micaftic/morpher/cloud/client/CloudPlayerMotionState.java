@@ -14,7 +14,12 @@ public final class CloudPlayerMotionState {
     public void stop(long now) { play("", now); }
     public synchronized void roaming(Map<String, Float> changes) {
         Map<String, Float> merged = new LinkedHashMap<>(snapshot.roaming()); merged.putAll(changes);
-        merged = CloudPlayerMotion.numbers(merged, 32);
+        // 发布点：云端报文最多接受 64 个名字（CloudPlayerMotion.numbers 对 >64 直接抛
+        // IllegalArgumentException，整帧运动会被丢弃）。这里先按发布窗口显式截断并留 WARN，
+        // 而不是把整批快照静默作废；本地变量表本身没有名字上限。
+        merged = CloudPlayerMotion.numbers(
+                com.micaftic.morpher.client.animation.molang.struct.RoamingPublishWindow
+                        .trim("cloud.player.motion.roaming", merged), 32);
         if (!merged.equals(snapshot.roaming())) replaceSnapshot(new CloudPlayerMotion(snapshot.eventId(), snapshot.animationKey(), snapshot.startedAtUnixMs(), merged, snapshot.expressions(), snapshot.controllers()));
     }
     public synchronized void expression(String text, List<Float> values, long now) {

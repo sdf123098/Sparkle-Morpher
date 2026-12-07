@@ -139,6 +139,11 @@ public class PlayerModelBundle {
                 : null;
         this.conditionManager = conditionManager;
         this.animationEntries = animationEntries;
+        // YSM 原生发丝 / 丝带物理（ribbonphy_*、v.L*）在 SPM 里不计算，相关骨骼停在绑定姿态。
+        // 装配完成后扫一次已解析的表达式文本，按模型去重打一条 [SM-ANIM] 日志，让这个降级可见；
+        // 顺带报出「控制器引用了 hair_physics 这类物理专用 clip 但包里没定义」的情况。
+        com.micaftic.morpher.client.core.YsmNativePhysicsLog.reportAssembly(
+                modelId, controllerAnimations, armAnimations, animationEntries);
         this.modelProcessor = modelProcessor;
         this.textures = textures;
         this.defaultTextureName = defaultTextureName;

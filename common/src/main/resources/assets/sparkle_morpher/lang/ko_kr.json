@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "클라우드 게시 실패: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "클라우드 쿼리 실패: %s",
   "gui.sparkle_morpher.acceleration.auto": "GPU + SIMD 가속 (공격적)",
-  "gui.sparkle_morpher.acceleration.auto.desc": "기존의 공격적 정책을 고정으로 사용합니다. Vulkan 옵션은 아래에 그대로 유지됩니다."
+  "gui.sparkle_morpher.acceleration.auto.desc": "기존의 공격적 정책을 고정으로 사용합니다. Vulkan 옵션은 아래에 그대로 유지됩니다.",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "무효 애니메이션 건너뛰기",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "스켈레톤에 없는 본만 움직이고 쓰는 변수를 아무도 읽지 않는 클립의 평가를 중단합니다. 겉모습은 그대로이고 망가진 팩은 훨씬 빨라집니다.",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "기본 동작 엔진 보완",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "모델이 비워 둔 기본 동작(대기/걷기/달리기/점프/웅크리기/앉기/수영/비행/오르기)을 이 모델의 스켈레톤으로 생성한 엔진 동작으로 채웁니다. 진폭은 실제 속도를 따르므로 정지 상태에서는 움직이지 않습니다."
 }

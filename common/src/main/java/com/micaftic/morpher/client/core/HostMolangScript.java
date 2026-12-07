@@ -30,10 +30,33 @@ public final class HostMolangScript {
         return new HostMolangScript(Double.toString(value), null, null, true, value);
     }
 
+    /**
+     * 编译结果缓存：同一个表达式在模型装配、GUI 生成、timeline 求值里会被反复请求。
+     *  auteurs 的丝带物理脚本单条可以有 35 万字符（莉奈娅），一次编译约 41 ms；
+     * 不缓存时同样的源串被逐语句 / 逐帧重复编译，直接把 60 fps 拖到 10 fps。
+     * 只缓存结果（成功与失败都缓存），键是原文，条目上限防止恶意包无限增长。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, HostMolangScript> COMPILE_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int COMPILE_CACHE_LIMIT = 8192;
+
     public static HostMolangScript compile(String source) {
         if (source == null || source.isBlank()) {
             return ZERO;
         }
+        HostMolangScript cached = COMPILE_CACHE.get(source);
+        if (cached != null) {
+            return cached;
+        }
+        HostMolangScript compiled = compileUncached(source);
+        if (COMPILE_CACHE.size() >= COMPILE_CACHE_LIMIT) {
+            COMPILE_CACHE.clear();
+        }
+        HostMolangScript existing = COMPILE_CACHE.putIfAbsent(source, compiled);
+        return existing != null ? existing : compiled;
+    }
+
+    private static HostMolangScript compileUncached(String source) {
         String trimmed = source.trim();
         try {
             double literal = Double.parseDouble(trimmed);
@@ -45,7 +68,17 @@ public final class HostMolangScript {
         try {
             return new HostMolangScript(source, null, MolangProgram.compile(source), false, 0.0);
         } catch (RuntimeException error) {
-            return new HostMolangScript(source, error.getMessage() != null ? error.getMessage() : error.toString(), null, false, 0.0);
+            HostMolangScript failed = new HostMolangScript(
+                    source,
+                    error.getMessage() != null ? error.getMessage() : error.toString(),
+                    null,
+                    false,
+                    0.0);
+            // 运行层降级必须可观测：表达式编译失败此前只在求值时静默返回 0，
+            // 这里把失败旁路接到 HostMolangRegistry.logParseWarning（WARN 级），
+            // 让模型导入/GUI 生成阶段就能看到哪段 Molang 编译不过。
+            HostMolangRegistry.logParseWarning("molang-expression", source, failed);
+            return failed;
         }
     }
 

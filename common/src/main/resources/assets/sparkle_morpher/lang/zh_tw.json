@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "Cloud 發布失敗：%s",
   "gui.sparkle_morpher.cloud_player.query_failed": "Cloud 查詢失敗：%s",
   "gui.sparkle_morpher.acceleration.auto": "GPU＋SIMD 加速（激進策略）",
-  "gui.sparkle_morpher.acceleration.auto.desc": "固定使用原本的激進策略。Vulkan 相關設定保留在下方。"
+  "gui.sparkle_morpher.acceleration.auto.desc": "固定使用原本的激進策略。Vulkan 相關設定保留在下方。",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "跳過無效動畫片段",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "停止評估那些只驅動骨架裡不存在的骨骼、且寫的變數無人讀取的動畫片段。觀感不變，壞包顯著變快。",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "引擎補全基礎動作",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "模型缺少或留空的基本動作（待機/行走/奔跑/跳躍/潛行/坐下/游泳/飛行/攀爬）用本模型骨架生成的引擎動作補位，幅度跟隨實際速度，靜止時不動。"
 }

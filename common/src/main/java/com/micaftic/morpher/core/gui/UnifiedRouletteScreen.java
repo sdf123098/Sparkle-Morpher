@@ -1,5 +1,6 @@
 package com.micaftic.morpher.core.gui;
 
+import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.cloud.client.CloudMotionSources;
 import com.google.common.collect.Lists;
 import com.micaftic.morpher.capability.PlayerCapability;
@@ -541,6 +542,11 @@ public class UnifiedRouletteScreen extends Screen {
                 if (hasConfigGroup(sub)) {
                     openScreenNextTick(() -> new ModelSettingsScreen(renderContext, animatableModel, this, sub, false));
                     return true;
+                }
+                // 运行层降级必须可观测：#值 指向的配置组不存在时，齿轮点了什么都不会发生。
+                // 这里按 #值 去重打一次 WARN（进程内只打一次），点击行为保持不变。
+                if (RouletteConfigGroupWarning.firstTime(sub)) {
+                    YesSteveModel.LOGGER.warn(RouletteConfigGroupWarning.message(sub, lastModelId));
                 }
             }
         }

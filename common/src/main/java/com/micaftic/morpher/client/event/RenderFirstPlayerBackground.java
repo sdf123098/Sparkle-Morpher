@@ -73,12 +73,15 @@ public class RenderFirstPlayerBackground {
                     applyHandTransform(poseStack, partialTick, player);
                 }
                 poseStack.translate(0.0d, -1.5d, 0.0d);
-                boolean previousFirstPersonMode = ModelPreviewRenderer.isFirstPerson();
+                // Save the *pass*, not isFirstPerson(): the compat-inclusive query is true for PBR /
+                // First Person mod even when the pass is WORLD, and restoring it would leave the rest
+                // of the frame stuck in FIRST_PERSON.
+                boolean previousFirstPersonPass = ModelPreviewRenderer.isFirstPersonPass();
                 ModelPreviewRenderer.setFirstPersonMode(true);
                 try {
                     ModelRendererBridge.renderMesh(buffer, poseStack.last(), modelAssembly.getAnimationBundle().getArmModel(), modelAssembly.getAnimationBundle().getArmModel().getBoneTransformData(), null, textureIndex, 3, packedLight, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f, resourceLocationB_);
                 } finally {
-                    ModelPreviewRenderer.setFirstPersonMode(previousFirstPersonMode);
+                    ModelPreviewRenderer.setFirstPersonMode(previousFirstPersonPass);
                     poseStack.popPose();
                 }
             }

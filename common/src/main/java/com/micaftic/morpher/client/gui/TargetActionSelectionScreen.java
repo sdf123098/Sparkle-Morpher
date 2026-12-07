@@ -51,6 +51,9 @@ public final class TargetActionSelectionScreen extends Screen {
     private int page;
     private int refreshTicks;
     private int lastFingerprint = Integer.MIN_VALUE;
+    /** 触屏拖动滚动：行列表是分页的，拖动按像素折算成翻页（与滚轮同一条 page 路径）。 */
+    private final DragScrollGesture scrollDrag = new DragScrollGesture();
+    private static final double DRAG_PX_PER_PAGE = 96.0;
 
     private TargetActionSelectionScreen() {
         super(Component.translatable("gui.sparkle_morpher.target_action.title"));
@@ -186,6 +189,8 @@ public final class TargetActionSelectionScreen extends Screen {
         if (IndependentPanelChrome.inside(event.x(), event.y(), c.contentRight() - 22, c.bodyTop(), 22, 22)) { rebuildTargets(); return true; }
         if (IndependentPanelChrome.inside(event.x(), event.y(), c.contentRight() - 100, c.footerY(), 100, 22)) { openSelected(); return true; }
         List<TargetRow> rows = visibleTargets();
+        if (com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button()) == 0
+                && beginScrollDrag(c, rows, event.x(), event.y())) return true;
         if (IndependentPanelChrome.inside(event.x(), event.y(), c.contentLeft(), rowTop(), c.contentRight() - c.contentLeft(), pageSize() * rowHeight())) {
             int index = page * pageSize() + (int) ((event.y() - rowTop()) / rowHeight());
             if (index < rows.size()) selected = rows.get(index).uuid();
@@ -195,6 +200,41 @@ public final class TargetActionSelectionScreen extends Screen {
             page = Math.max(0, Math.min((rows.size() - 1) / pageSize(), page + (event.x() < c.contentLeft() + 50 ? -1 : 1))); return true;
         }
         return super.mouseClicked(event, flag);
+    }
+
+    // ---- 触屏拖动滚动 ------------------------------------------------------
+    // 行列表在按下时就执行选择，所以按下只把「这一下选了谁」挂起来，越过阈值算拖动、抬手才结算：
+    // 拖动过就只翻页（scrollDrag.release() 返回 null），没拖动过才真的选中。
+
+    /** 按在溢出的行列表上时接管本次按下；返回 true 表示动作已延后到抬手。 */
+    private boolean beginScrollDrag(IndependentPanelChrome c, List<TargetRow> rows, double mx, double my) {
+        int size = pageSize() * rowHeight();
+        if (rows.size() <= pageSize()
+                || !IndependentPanelChrome.inside(mx, my, c.contentLeft(), rowTop(), c.contentRight() - c.contentLeft(), size)) return false;
+        int index = page * pageSize() + (int) ((my - rowTop()) / rowHeight());
+        UUID pick = index < rows.size() ? rows.get(index).uuid() : null;
+        scrollDrag.press(0, pick == null ? null : () -> selected = pick);
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (scrollDrag.active() && com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(event.button()) == 0) {
+            int pages = scrollDrag.steps(dragX, dragY, DRAG_PX_PER_PAGE);
+            if (pages != 0) page = CloudScreenPagination.range(visibleTargets().size(), pageSize(), page - pages).page();
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (scrollDrag.active()) {
+            Runnable deferred = scrollDrag.release();
+            if (deferred != null) deferred.run();
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mx,double my,double sx,double sy){

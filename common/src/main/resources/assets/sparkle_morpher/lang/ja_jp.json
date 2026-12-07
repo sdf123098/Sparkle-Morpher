@@ -1364,5 +1364,9 @@
   "gui.sparkle_morpher.cloud_player.publish_failed": "クラウド公開に失敗しました: %s",
   "gui.sparkle_morpher.cloud_player.query_failed": "クラウド クエリが失敗しました: %s",
   "gui.sparkle_morpher.acceleration.auto": "GPU＋SIMD アクセラレーション（積極的）",
-  "gui.sparkle_morpher.acceleration.auto.desc": "従来の積極的ポリシーを固定で使用します。Vulkan の設定は下部に残されています。"
+  "gui.sparkle_morpher.acceleration.auto.desc": "従来の積極的ポリシーを固定で使用します。Vulkan の設定は下部に残されています。",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips": "無効なアニメーションをスキップ",
+  "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips.tooltip": "存在しないボーンだけを動かし、書き込む変数を誰も読まないクリップの評価を止めます。見た目は変わらず、壊れたパックは大幅に軽くなります。",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback": "基本動作をエンジンで補完",
+  "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback.tooltip": "モデルが空にしている基本動作（待機/歩行/走行/ジャンプ/スニーク/着座/水泳/飛行/登攀）を、このモデル自身のスケルトンから生成したエンジン動作で補います。振幅は実際の速度に追従し、静止時は動きません。"
 }

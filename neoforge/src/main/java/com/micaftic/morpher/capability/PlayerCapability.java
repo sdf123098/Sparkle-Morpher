@@ -1,6 +1,7 @@
 package com.micaftic.morpher.capability;
 
 import com.micaftic.morpher.client.motion.ClientMotionSources;
+import com.micaftic.morpher.client.animation.molang.struct.RoamingPublishWindow;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingStruct;
 import com.micaftic.morpher.client.animation.molang.struct.RoamingSyncBatch;
 import com.micaftic.morpher.capability.client.PlayerCapabilityClientStore;
@@ -305,19 +306,23 @@ public final class PlayerCapability extends CustomPlayerEntity {
             if (roamingStruct != null && roamingStruct.isWritable()) {
                 int rev = roamingStruct.revision();
                 if (rev != this.lastMotionRoamingRevision) {
+                    // 本地变量表不设名字上限（见 RoamingStruct / RoamingPublishWindow）：先收全量，
+                    // 发布时再按报文窗口（64 项）显式截断并留 WARN，不再在这里按名字数静默丢弃。
                     java.util.Map<String, Float> current = new java.util.HashMap<>();
                     roamingStruct.forEachVar(name -> {
                         Object value = roamingStruct.getProperty(BoneIds.id(name));
-                        if (current.size() < RoamingStruct.MAX_VARS && !name.isBlank()
+                        if (!name.isBlank()
                                 && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH && value instanceof Number number
                                 && Float.isFinite(number.floatValue())) current.put(name, number.floatValue());
                     });
-                    this.cachedMotionRoamingMap = current.isEmpty() ? java.util.Map.of() : java.util.Collections.unmodifiableMap(current);
+                    java.util.Map<String, Float> published = RoamingPublishWindow.trim("player.motion.roaming", current);
+                    this.cachedMotionRoamingMap = published.isEmpty() ? java.util.Map.of() : java.util.Collections.unmodifiableMap(published);
                     this.lastMotionRoamingRevision = rev;
                 }
                 ClientMotionSources.roaming(this, this.cachedMotionRoamingMap);
                 if (roamingStruct.hasPendingChanges()) {
                     RoamingSyncBatch syncBatch = roamingStruct.consumePendingBoneData();
+                    // 本地设置文件全量落盘（本机文件、不上报文，没有 64 限制）。
                     LocalModelSettingsStore.save(this.localSettingsModelId, syncBatch.changedVariables());
                     applyMolangDelta(syncBatch.modelHashId(), syncBatch.changedVariables());
                     java.util.Map<String, Float> changes = new java.util.HashMap<>();
@@ -326,7 +331,9 @@ public final class PlayerCapability extends CustomPlayerEntity {
                         if (!name.isBlank() && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH
                                 && Float.isFinite(entry.getFloatValue())) changes.put(name, entry.getFloatValue());
                     }
-                    ClientMotionSources.roaming(this, changes);
+                    // 增量也要在发布点截断：PeerMotion / CloudPlayerMotion 对 >64 个名字会整批拒收
+                    // （IllegalArgumentException -> 整帧运动丢失），截断 + WARN 比整批静默失败安全。
+                    ClientMotionSources.roaming(this, RoamingPublishWindow.trim("player.motion.roaming.delta", changes));
                 }
             }
         }

@@ -49,7 +49,15 @@ public final class PeerMotionSync {
         var policy=policy();if(!isOwner(entity)||policy==null||!policy.actions().contains(key))return;
         action=key;eventSequence++;actionBegan=System.nanoTime();nextPublish=0;
     }
-    public static synchronized void roaming(PlayerCapability entity,Map<String,Float> values){var policy=policy();if(!isOwner(entity)||policy==null)return;var permitted=policy.numbers(values,64);permitted.forEach((key,value)->{if(roaming.containsKey(key)||roaming.size()<64)roaming.put(key,value);});}
+    public static synchronized void roaming(PlayerCapability entity,Map<String,Float> values){
+        var policy=policy();if(!isOwner(entity)||policy==null)return;
+        var permitted=policy.numbers(values,64);
+        // 报文窗口 64：名字累计到 64 个后新名字必须丢弃，但这是「发布侧截断」，
+        // 必须留一条可观测的降级记录（见 RoamingPublishWindow），不能静默。
+        int dropped=0;
+        for(var entry:permitted.entrySet()){if(roaming.containsKey(entry.getKey())||roaming.size()<64)roaming.put(entry.getKey(),entry.getValue());else dropped++;}
+        if(dropped>0)com.micaftic.morpher.client.animation.molang.struct.RoamingPublishWindow.note("peer.motion.roaming",roaming.size()+dropped,roaming.size());
+    }
     public static synchronized void controller(HostAnimatable<?> entity,String name,String state,long localToken,Map<String,Float> values){
         var policy=policy();if(!isOwner(entity)||policy==null||!policy.controller(name,state))return;var old=controllers.get(name);if(old==null&&controllers.size()>=16)return;
         boolean change=old==null||old.localToken!=localToken||!old.state.equals(state);
