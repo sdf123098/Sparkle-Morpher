@@ -5,6 +5,7 @@ import com.micaftic.morpher.client.entity.EntityRenderCache;
 import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.micaftic.morpher.client.renderer.WorldRenderState;
 import com.micaftic.morpher.core.gpu.Blaze3DModelFramePass;
+import com.micaftic.morpher.core.gpu.VulkanBoneArena;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
@@ -27,6 +28,8 @@ public class WorldRendererMixin {
     private void renderLevelPre(GraphicsResourceAllocator allocator, boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, boolean renderBlockOutlineAgain, CallbackInfo ci) {
         // 无条件清理上一帧的延迟绘制（即使本模组不可用，也不该留下陈旧引用）。
         Blaze3DModelFramePass.beginFrame();
+        // Bone storage is frame-scoped: rotate the arena slot before anything can allocate from it.
+        VulkanBoneArena.beginFrame();
         if (YesSteveModel.isAvailable()) {
             WorldRenderState.begin(cameraState.projectionMatrix);
             ModelPreviewRenderer.setWorldRenderMode(true);
@@ -53,6 +56,8 @@ public class WorldRendererMixin {
         WorldRenderState.end();
         // 兜底：若本帧未走到 framegraph pass（异常路径），清空残留。
         Blaze3DModelFramePass.endFrame();
+        // Publish this frame's single bone-storage fence; the slot is reusable once it completes.
+        VulkanBoneArena.endFrame();
         if (YesSteveModel.isAvailable()) {
             ModelPreviewRenderer.setWorldRenderMode(false);
         }

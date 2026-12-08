@@ -19,6 +19,8 @@ import java.util.List;
 public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanModelFeatureRenderer.Draw> {
     public static final FeatureRendererType<Draw> TYPE = FeatureRendererType.create("SparkleMorpherVulkanSkinning");
     private final List<Draw> prepared = new ArrayList<>();
+    /** Frames whose prepared list was dropped because finishExecute never ran; diagnostic only. */
+    private int staleFrames;
 
     public record Draw(RenderType renderType, Blaze3DRenderPath.PreparedDraw prepared) implements BatchableSubmit {
         @Override public Object batchKey() { return renderType; }
@@ -50,6 +52,14 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     }
 
     @Override public void prepareGroup(FeatureFrameContext context, List<Draw> submits, boolean ordered) {
+        // A frame that never reached finishExecute (skip / cancel / exception) must not leak its draws
+        // into the next frame: their arena slices belong to a frame the GPU has already moved past.
+        if (!prepared.isEmpty()) {
+            staleFrames++;
+            GpuDebugLog.warn("Blaze3D feature frame left {} prepared draw(s) uncleared; dropping them "
+                    + "instead of carrying them into the next frame", prepared.size());
+            prepared.clear();
+        }
         prepared.addAll(submits);
         for (Draw draw : submits) draw.prepared.prepareView();
     }
@@ -62,12 +72,8 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     }
 
     @Override public void finishExecute(FeatureFrameContext context) {
-        int count = prepared.size();
-        if (count == 0) return;
-        VulkanBoneBufferPool.SharedFence sharedFence = VulkanBoneBufferPool.createSharedFence(count);
-        for (int i = 0; i < count; i++) {
-            prepared.get(i).prepared.closeWithSharedFence(sharedFence);
-        }
+        // Bone storage is owned by VulkanBoneArena for the whole frame and fenced once at the frame
+        // boundary, so there is nothing per-draw to retire — only the frame's references to drop.
         prepared.clear();
     }
 }

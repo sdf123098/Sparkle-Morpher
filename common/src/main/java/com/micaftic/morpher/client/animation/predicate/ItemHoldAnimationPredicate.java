@@ -59,7 +59,7 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
         debugSwingEntry(event, livingEntity, hasLocalSwingPulse);
         if ((InputStateKey.isAnyHandSwinging(livingEntity) || hasLocalSwingPulse) && !livingEntity.isSleeping()) {
             if (!shouldStartSwingAnimation(event, livingEntity, hasLocalSwingPulse)) {
-                return HostPlayState.Decision.CONTINUE;
+                return releaseSwingSlotIfFinished(event);
             }
             event.getController().stopTransition();
             ConditionManager conditionManager = event.getAnimatable().getModelConfig();
@@ -80,6 +80,20 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
             debugSwingSelection(event, livingEntity, swingingHand, "none", hasLocalSwingPulse ? "local-missing" : "missing");
         } else {
             event.getAnimatable().getPositionTracker().resetVanillaSwingTracking();
+        }
+        return releaseSwingSlotIfFinished(event);
+    }
+
+    /**
+     * CONTINUE keeps whatever clip the slot last requested. For a PLAY_ONCE swing that is exactly wrong
+     * once the clip ends: the slot keeps the finished clip, the model parks on its last frame and never
+     * returns to locomotion — the reported "using a tool does not reset the animation". Release the slot
+     * as soon as the swing clip is no longer playing.
+     */
+    private static HostPlayState.Decision releaseSwingSlotIfFinished(HostActionEvent<LivingAnimatable<?>> event) {
+        var controller = event.getController();
+        if (controller == null || !controller.isPlaying() || controller.isFinished()) {
+            return HostPlayState.Decision.STOP;
         }
         return HostPlayState.Decision.CONTINUE;
     }

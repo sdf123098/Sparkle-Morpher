@@ -71,6 +71,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -157,7 +158,11 @@ public final class HostMolangBindings {
             "head", EquipmentSlot.HEAD,
             "legs", EquipmentSlot.LEGS,
             "mainhand", EquipmentSlot.MAINHAND,
-            "offhand", EquipmentSlot.OFFHAND
+            "offhand", EquipmentSlot.OFFHAND,
+            // YSM packs spell the same slots several ways; without these ctrl.hold/use('main_hand', …)
+            // resolved to no slot and always returned 0, which silently disabled authored conditions.
+            "main_hand", EquipmentSlot.MAINHAND,
+            "off_hand", EquipmentSlot.OFFHAND
     );
 
     private static final Map<String, HostMolangSink.VarSampler> EXTRA_VARS = new ConcurrentHashMap<>();
@@ -805,11 +810,21 @@ public final class HostMolangBindings {
      * occurrence 可能超过 {@code Call} 允许的 4096 上界。</p>
      */
     private static Map<String, MolangBindings.Provider> dynamicHostCalls(HostActionEvent<?> event) {
-        MolangBindings.Provider physics = (name, arguments, occurrence, controllerScope) ->
+        MolangBindings.Provider host = (name, arguments, occurrence, controllerScope) ->
                 resolveCall(event, new MolangBindings.Call(name, arguments, -1L, controllerScope));
-        return Map.of(
-                "query.mod.ysm.first_order", physics,
-                "query.mod.ysm.second_order", physics);
+        // ctrl.* are pure functions of (event, arguments): they never read the controller scope. Registering
+        // them here also fixes the zero-weight diagnostic, which builds its own context without the core's
+        // memberScope(controller name) — resolution used to miss on the key, raise UNKNOWN_FUNCTION, and the
+        // whole weight expression collapsed to 0 (a state whose weights are `!a&&!b`, `a`, `b` reported
+        // "every blend weight evaluated to 0", which is arithmetically impossible when it renders fine).
+        return Map.ofEntries(
+                Map.entry("query.mod.ysm.first_order", host),
+                Map.entry("query.mod.ysm.second_order", host),
+                Map.entry("ctrl.hold", host),
+                Map.entry("ctrl.use", host),
+                Map.entry("ctrl.swing", host),
+                Map.entry("ctrl.armor", host),
+                Map.entry("ctrl.ride", host));
     }
 
     /**
@@ -1510,7 +1525,13 @@ public final class HostMolangBindings {
 
     private static MolangValue resolveHandRender(HostActionEvent<?> event, @Nullable LivingEntity entity, List<MolangValue> args, HandTestMode mode) {
         if (entity == null || args.size() < 2) return MolangValue.number(0);
-        EquipmentSlot slot = SLOT_MAP.get(textArg(args, 0).toLowerCase(Locale.ENGLISH));
+        String slotName = textArg(args, 0).toLowerCase(Locale.ENGLISH);
+        EquipmentSlot slot = SLOT_MAP.get(slotName);
+        if (slot == null && ("right".equals(slotName) || "left".equals(slotName))) {
+            // Anatomical spelling: packs say right/left, the registry slot follows the entity's main arm.
+            boolean rightIsMainHand = entity.getMainArm() == HumanoidArm.RIGHT;
+            slot = ("right".equals(slotName)) == rightIsMainHand ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        }
         if (slot == null || slot.isArmor()) return MolangValue.number(0);
         String id = textArg(args, 1);
         if (StringUtils.isBlank(id)) return MolangValue.number(0);

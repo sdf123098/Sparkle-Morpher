@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,8 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 控制器 + 能力摘要 + 判型路由的行为测试。
  *
  * <p>三件事各自对应一条验收要求：bbmodel {@code animation_controllers} 装回宿主槽
- * （内核声明不生效的字段必须显式记录）、{@code AnimationCapabilities} 成为「有没有 timeline」
- * 的唯一真相来源、{@code PackageClassifier} 决定宿主分支。</p>
+ * （作者的混合/脚本字段必须从源 JSON 恢复、仍拿不到的字段必须显式记录）、
+ * {@code AnimationCapabilities} 成为「有没有 timeline」的唯一真相来源、
+ * {@code PackageClassifier} 决定宿主分支。</p>
  */
 class CoreControllerAndCapabilityTest {
 
@@ -41,7 +42,13 @@ class CoreControllerAndCapabilityTest {
         }
     }
 
-    /** 一条带控制器、带 sound/particle cue、带 timeline 的 bbmodel 工程。 */
+    /**
+     * 一条带控制器、带 sound/particle cue、带 timeline 的 bbmodel 工程。
+     *
+     * <p>三个状态各自覆盖一种作者写法：{@code idle} 只写标量混合与进/出脚本，{@code walk}
+     * 什么都不写（用于断言「未写时为 0」）外加 {@code blend_via_shortest_path}，
+     * {@code blend_curve} 写点曲线 {@code blend_transitions}。</p>
+     */
     private static String controllerFixture() {
         return """
                 {
@@ -68,12 +75,18 @@ class CoreControllerAndCapabilityTest {
                         "idle": {
                           "animations": [ "idle", { "walk": 0.5 } ],
                           "transitions": [ { "walk": "query.moving" } ],
-                          "blend_transition": 0.2,
-                          "on_entry": [ "variable.on = 1;" ]
+                          "blend_transition": 0.1,
+                          "on_entry": [ "variable.on = 1;" ],
+                          "on_exit": [ "variable.on = 0;" ]
                         },
                         "walk": {
                           "animations": [ "walk" ],
-                          "transitions": [ { "idle": "!query.moving" } ]
+                          "transitions": [ { "idle": "!query.moving" } ],
+                          "blend_via_shortest_path": true
+                        },
+                        "blend_curve": {
+                          "animations": [ "idle" ],
+                          "blend_transitions": { "0": 1.0, "0.25": 0.0 }
                         }
                       } }
                   ]
@@ -112,29 +125,104 @@ class CoreControllerAndCapabilityTest {
     }
 
     /**
-     * 内核声明不执行的部分必须**显式**记录，而不是静默：{@code blend_transition} 与
-     * {@code on_entry} 被适配层识别为「作者写过、本轮不生效」，并且宿主 spec 里确实没有它们。
+     * 作者写进 state 的混合与脚本字段必须从源 JSON 恢复，而不是丢掉：
+     * {@code blend_transition} 写 0.1 就读到 0.1、没写就是 0，{@code on_entry}/{@code on_exit}
+     * 脚本进宿主 spec，{@code blend_via_shortest_path} 与 {@code blend_transitions} 曲线同样保留，
+     * 并且最终写回内核 JSON 时字段名与形状不变（内核执行端认的就是这五个字段）。
      */
     @Test
-    void declaredUnsupportedControllerFieldsAreRecordedAndNotSilentlyApplied() throws Exception {
+    void authoredControllerFieldsAreRecoveredFromSourceJson() throws Exception {
         byte[] bytes = controllerFixture().getBytes(StandardCharsets.UTF_8);
         try (CoreModelSource source = CoreModelSource.open(bytes, "fixture.bbmodel")) {
             CoreControllerAdapter.Adapted adapted =
                     CoreControllerAdapter.adapt(source.document(), source.controllerLibrary());
-            Set<String> unsupported = adapted.declaredUnsupported();
-            assertTrue(unsupported.contains("blend_transition"),
-                    "作者的 blend_transition 必须被显式记录为不生效：" + unsupported);
-            assertTrue(unsupported.contains("on_entry"),
-                    "作者的 on_entry 必须被显式记录为不生效：" + unsupported);
-            assertNotNull(adapted.unsupportedSummary(), "必须有可见的降级摘要");
+            assertTrue(adapted.recoveredFields().contains("blend_transition"),
+                    "作者标量混合必须被恢复：" + adapted.recoveredFields());
+            assertTrue(adapted.recoveredFields().contains("on_entry"),
+                    "作者 on_entry 必须被恢复：" + adapted.recoveredFields());
+            assertTrue(adapted.recoveredFields().contains("on_exit"),
+                    "作者 on_exit 必须被恢复：" + adapted.recoveredFields());
+            assertTrue(adapted.recoveredFields().contains("blend_via_shortest_path"),
+                    "作者 blend_via_shortest_path 必须被恢复：" + adapted.recoveredFields());
+            assertTrue(adapted.recoveredFields().contains("blend_transitions"),
+                    "作者 blend_transitions 曲线必须被恢复：" + adapted.recoveredFields());
+            assertNotNull(adapted.recoveredSummary(), "恢复必须有可见的摘要");
+            assertNull(adapted.unsupportedSummary(),
+                    "夹具没写 particle_effects，不应再报降级：" + adapted.declaredUnsupported());
 
-            var spec = com.micaftic.morpher.resource.bundle.AnimationMapper
-                    .buildControllers(adapted.file().controllers, false).get("locomotion");
+            var controllers = com.micaftic.morpher.resource.bundle.AnimationMapper
+                    .buildControllers(adapted.file().controllers, false);
+            var spec = controllers.get("locomotion");
             var idle = spec.states().get("idle");
-            assertTrue(idle.onEntry().isEmpty(), "on_entry 不能悄悄生效");
-            assertTrue(idle.onExit().isEmpty(), "on_exit 不能悄悄生效");
-            assertEquals(0.0f, idle.blendTransitionValue(), 1e-6f, "blend_transition 不能悄悄生效");
-            assertTrue(idle.blendTransitions().isEmpty(), "blend_transitions 不能悄悄生效");
+            assertEquals(0.1f, idle.blendTransitionValue(), 1e-6f,
+                    "作者写 0.1 就必须读到 0.1（不再是「一律丢掉」）");
+            assertEquals(1, idle.onEntry().size(), "on_entry 必须进宿主 spec");
+            assertEquals(1, idle.onExit().size(), "on_exit 必须进宿主 spec");
+            assertTrue(idle.raw().onEntry.get(0).contains("variable.on"),
+                    "脚本文本必须是作者原文：" + idle.raw().onEntry);
+
+            var walk = spec.states().get("walk");
+            assertEquals(0.0f, walk.blendTransitionValue(), 1e-6f,
+                    "没写 blend_transition 的状态仍然是 0，不能被顺手塞一个默认混合");
+            assertTrue(walk.blendTransitions().isEmpty(), "没写曲线就没有曲线");
+            assertTrue(walk.blendViaShortestPath(), "作者的最短路径标记必须保留");
+
+            var curved = spec.states().get("blend_curve");
+            assertEquals(2, curved.blendTransitions().size(), "作者点曲线必须保留两个控制点");
+            assertEquals(1.0f, curved.blendTransitions().get(0.0f), 1e-6f);
+
+            // 端到端：宿主 raw 必须能重新写成内核执行端的 JSON（字段名/形状不被适配层改写）。
+            // 1e-6 容差：raw 用的是 float（与 legacy YSM 的 getAsFloat 同精度），0.1f 放宽成 double
+            // 是 0.10000000149011612，这不是精度丢失而是同一份作者的十进制文本。
+            var json = com.micaftic.morpher.client.core.HostAnimationAssets
+                    .controllerToCoreJson(adapted.file().controllers.get("locomotion"), false, false);
+            var states = (dev.spm.core.api.ModelDocument.JsonObject)
+                    ((dev.spm.core.api.ModelDocument.JsonObject) json.get("animation_controllers"))
+                            .get("locomotion");
+            var idleJson = (dev.spm.core.api.ModelDocument.JsonObject)
+                    ((dev.spm.core.api.ModelDocument.JsonObject) states.get("states")).get("idle");
+            assertEquals(0.1, ((dev.spm.core.api.ModelDocument.JsonNumber) idleJson.get("blend_transition")).value(),
+                    1e-6, "写回内核 JSON 的 blend_transition 必须还是作者写的 0.1（float 精度内）");
+            assertNotNull(idleJson.get("on_entry"), "写回内核 JSON 必须带 on_entry");
+            assertNotNull(idleJson.get("on_exit"), "写回内核 JSON 必须带 on_exit");
+            // 形状即契约：内核 PoseControllerDefinition.decode 对 state 字段做严格白名单 + 严格类型
+            // （on_entry 必须是数组、blend_transition 必须是数字、blend_transitions 必须是对象），
+            // 形状不对会让整份控制器以 UNSUPPORTED/SYNTAX 失败，所以这里连类型一起钉住。
+            assertInstanceOf(dev.spm.core.api.ModelDocument.JsonArray.class, idleJson.get("on_entry"),
+                    "on_entry 必须写回成数组（内核按数组解码，字符串会整份失败）");
+            assertInstanceOf(dev.spm.core.api.ModelDocument.JsonArray.class, idleJson.get("on_exit"),
+                    "on_exit 必须写回成数组");
+            assertInstanceOf(dev.spm.core.api.ModelDocument.JsonNumber.class, idleJson.get("blend_transition"),
+                    "blend_transition 必须写回成数字（秒）");
+            var curveJson = (dev.spm.core.api.ModelDocument.JsonObject)
+                    ((dev.spm.core.api.ModelDocument.JsonObject) states.get("states")).get("blend_curve");
+            assertInstanceOf(dev.spm.core.api.ModelDocument.JsonObject.class, curveJson.get("blend_transitions"),
+                    "blend_transitions 必须写回成 {秒: 权重} 对象");
+        }
+    }
+
+    /**
+     * 内核执行端真拿不到的字段（{@code particle_effects}）必须**显式**记录为降级，
+     * 而不是既搬运失败又一声不响。
+     */
+    @Test
+    void stillUnsupportedControllerFieldsAreRecorded() throws Exception {
+        String fixture = controllerFixture().replace(
+                "\"blend_via_shortest_path\": true",
+                "\"blend_via_shortest_path\": true,\n                          \"particle_effects\": [ \"flame\" ]");
+        byte[] bytes = fixture.getBytes(StandardCharsets.UTF_8);
+        try (CoreModelSource source = CoreModelSource.open(bytes, "fixture.bbmodel")) {
+            CoreControllerAdapter.Adapted adapted =
+                    CoreControllerAdapter.adapt(source.document(), source.controllerLibrary());
+            assertTrue(adapted.declaredUnsupported().contains("particle_effects"),
+                    "particle_effects 必须被显式记录为不生效：" + adapted.declaredUnsupported());
+            assertNotNull(adapted.unsupportedSummary(), "必须有可见的降级摘要");
+            assertTrue(adapted.unsupportedSummary().contains("still not executable"),
+                    "降级摘要必须说明「仍然不支持」而不是「已恢复」：" + adapted.unsupportedSummary());
+            assertFalse(adapted.declaredUnsupported().contains("on_entry"),
+                    "已恢复的字段不能再出现在降级清单里：" + adapted.declaredUnsupported());
+            assertFalse(adapted.declaredUnsupported().contains("blend_transition"),
+                    "已恢复的字段不能再出现在降级清单里：" + adapted.declaredUnsupported());
         }
     }
 

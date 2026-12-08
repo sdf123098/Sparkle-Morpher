@@ -5,6 +5,8 @@ import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.client.render.RenderContext;
 import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
+import com.micaftic.morpher.core.render.SmGraphicsBackend;
+import com.micaftic.morpher.core.render.SmGraphicsBackendDetector;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
 import com.mojang.blaze3d.framegraph.FramePass;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -62,6 +64,11 @@ public final class Blaze3DModelFramePass {
                 autoDisabled = false;
                 reportedAutoDisable.set(false);
             }
+            return false;
+        }
+        // Vulkan-only feature: on the OpenGL backend this channel must have exactly zero effect, so
+        // the switch cannot change rendering there at all (not even via a fallback path).
+        if (SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN) {
             return false;
         }
         return true;

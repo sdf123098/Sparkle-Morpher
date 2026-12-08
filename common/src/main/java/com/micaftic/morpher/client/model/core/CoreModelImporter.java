@@ -117,9 +117,10 @@ public final class CoreModelImporter {
             raw.mainEntity.animationFiles.put(CoreAnimationAdapter.ANIMATION_FILE_KEY, animationFile);
         }
 
-        // 控制器：内核 BbmodelControllerLibrary 保住的作者状态机（含作者权重）。
-        // 内核声明不执行的字段（blend_transition / on_entry / on_exit …）由适配层显式记录并记日志，
-        // 不再静默丢掉（见 CoreControllerAdapter 的类注释）。
+        // 控制器：内核 BbmodelControllerLibrary 保住的作者状态机（含作者权重与作者混合/脚本字段）。
+        // blend_transition / blend_transitions / blend_via_shortest_path / on_entry / on_exit /
+        // sound_effects 由适配层从作者 JSON 搬回宿主 raw（内核执行端支持它们，只是编译期访问器不给），
+        // 仍拿不到的字段（particle_effects）显式记 WARN，不再静默丢掉（见 CoreControllerAdapter 的类注释）。
         CoreControllerAdapter.Adapted controllers =
                 CoreControllerAdapter.adapt(document, source.controllerLibrary());
         if (!controllers.isEmpty()) {
@@ -128,6 +129,10 @@ public final class CoreModelImporter {
         String unsupported = controllers.unsupportedSummary();
         if (unsupported != null) {
             YesSteveModel.LOGGER.warn("[SM-ANIM] {}", unsupported);
+        }
+        String recovered = controllers.recoveredSummary();
+        if (recovered != null) {
+            YesSteveModel.LOGGER.debug("[SM-ANIM] {}: {}", modelId, recovered);
         }
 
         if (source.kind() == dev.spm.core.api.ModelSourceKind.V3D_PACKAGE) {
@@ -412,9 +417,18 @@ public final class CoreModelImporter {
             for (String note : this.diagnostics) {
                 YesSteveModel.LOGGER.warn("[SM-CORE] {}: {}", modelId, note);
             }
-            String ignored = this.controllers == null ? null : this.controllers.unsupportedSummary();
-            if (ignored != null) {
-                YesSteveModel.LOGGER.warn("[SM-CORE] {}: {}", modelId, ignored);
+            if (this.controllers == null) {
+                return;
+            }
+            // 仍然拿不到的控制器字段（particle_effects）是 WARN；已从作者 JSON 恢复的字段是
+            // 正常搬运，走 DEBUG，避免每个带混合的模型都刷一条警告。
+            String unsupported = this.controllers.unsupportedSummary();
+            if (unsupported != null) {
+                YesSteveModel.LOGGER.warn("[SM-CORE] {}: {}", modelId, unsupported);
+            }
+            String recovered = this.controllers.recoveredSummary();
+            if (recovered != null) {
+                YesSteveModel.LOGGER.debug("[SM-CORE] {}: {}", modelId, recovered);
             }
         }
     }

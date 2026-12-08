@@ -126,9 +126,10 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                     poseStack.translate((-bedOrientation.getStepX()) * eyeHeight, 0.0f, (-bedOrientation.getStepZ()) * eyeHeight);
                 }
                 boolean previousFallFlyingPitchState = this.fallFlyingPitchHandledByAnimation;
-                this.fallFlyingPitchHandledByAnimation = animatable.getModelAssembly() != null
+                boolean authoredPitchApplies = animatable.getModelAssembly() != null
                         && animatable.getModelAssembly().getAnimationBundle() != null
                         && animatable.getModelAssembly().getAnimationBundle().isFallFlyingPitchHandledByAnimation();
+                this.fallFlyingPitchHandledByAnimation = authoredPitchApplies;
                 try {
                     setupRotations(entity, poseStack, modelData.lerpedAge, modelData.lerpBodyRot, partialTick);
                 } finally {
@@ -149,6 +150,9 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 poseStack.translate(0.0f, 0.01f, 0.0f);
                 ModelScenePose scenePose = animatable.getCurrentModel();
                 animatable.applyFiguraFrame(partialTick, scenePose);
+                // Bones are evaluated by now, so the clip's own root pitch is known: correct the pose stack
+                // to the vanilla target instead of guessing from a per-model boolean. See applyFallFlyingResidual.
+                applyFallFlyingResidual(entity, poseStack, partialTick, authoredPitchApplies, scenePose);
                 Identifier renderTexture = textureLocation == null ? animatable.getTextureLocation() : textureLocation;
                 int textureIndex = textureLocation == null ? animatable.getTextureIndex() : 0;
                 RenderType renderType = getRenderType(
@@ -316,6 +320,54 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         }
     }
 
+    /**
+     * Corrects the fall-flying pitch to the vanilla target once the bones are evaluated.
+     *
+     * <p>The old design split the work with a per-model boolean: either the pose stack added
+     * {@code -(90 + xRot)} and the clip added nothing, or the reverse. That boolean only looked for a
+     * root-bone rotation in a clip literally named {@code elytra_fly}, so any pack that pitched the body
+     * on {@code AllBody}/{@code UpBody}, or named the clip {@code elytra}/{@code glide}, got the pose stack
+     * pitch <em>and</em> its own pitch — the reported "weird pitch rotation". Here the clip's own root
+     * pitch is measured after evaluation and only the difference to the vanilla target is applied, so the
+     * total is correct no matter where the author put the rotation.</p>
+     */
+    private static void applyFallFlyingResidual(LivingEntity entity, PoseStack poseStack, float partialTicks,
+                                                boolean animationHandlesPitch, ModelScenePose scenePose) {
+        if (!entity.isFallFlying() || RenderContext.isGuiPreview() || entity.isAutoSpinAttack()) {
+            return;
+        }
+        float ticks = (float) entity.getFallFlyingTicks() + partialTicks;
+        float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
+        float target = progress * (-90.0f - Mth.clamp(entity.getXRot(), -90.0f, 90.0f));
+        float appliedByPoseStack = animationHandlesPitch ? 0.0f : target;
+        float residual = target - appliedByPoseStack - rootPitchDegrees(scenePose);
+        // Below a tenth of a degree the correction is invisible; skipping it keeps the existing preset
+        // models bit-identical instead of introducing float noise into every glide frame.
+        if (Math.abs(residual) > 0.1f) {
+            poseStack.rotate(Axis.XP.rotationDegrees(residual));
+        }
+    }
+
+    /** X rotation of the first root bone in degrees (the pose stores radians), or 0 when unknown. */
+    private static float rootPitchDegrees(@Nullable ModelScenePose scenePose) {
+        if (scenePose == null) {
+            return 0.0f;
+        }
+        var geo = scenePose.getGeoModel();
+        if (geo == null || geo.bones == null) {
+            return 0.0f;
+        }
+        for (var bone : geo.bones) {
+            if (bone.parentIdx >= 0) {
+                continue;
+            }
+            var view = scenePose.getBone(bone.getName());
+            if (view != null) {
+                return (float) Math.toDegrees(view.getRotationX());
+            }
+        }
+        return 0.0f;
+    }
     private static void applyFallFlyingRotation(LivingEntity entity, PoseStack poseStack, float partialTicks,
                                                 boolean autoSpinAttack, boolean animationHandlesPitch) {
         float ticks = (float) entity.getFallFlyingTicks() + partialTicks;
@@ -366,3 +418,5 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         this.rtb = bufferSource;
     }
 }
+
+

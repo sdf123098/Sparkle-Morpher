@@ -23,13 +23,16 @@ layout(location = 0) out vec4 fragColor;
 #endif
 
 void main() {
-    bool doCull = facingSign >= 0.0;
-    if (doCull && cullable != 0u && !gl_FrontFacing) {
-        discard;
-    }
+    // No backface culling on this program: vanilla skips the cull test for alphaMode == 2, which is
+    // what makes single-sided eye and elytra-membrane quads visible from behind. Culling here made
+    // those parts vanish and left only the opaque skeleton underneath.
 
     vec4 color = texture(Sampler0, texCoord0);
-    if (color.a < 0.1) {
+    // Blended half of the vanilla two-pass split: opaque texels belong to the cutout program.
+    if (color.a >= 0.99) {
+        discard;
+    }
+    if (color.a < 0.004) {
         discard;
     }
 
