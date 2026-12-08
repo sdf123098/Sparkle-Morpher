@@ -123,15 +123,8 @@ public final class RibbonPhysicsRuntime {
         if (owner == null || library == null) {
             return null;
         }
-        List<RawYsmModel.RawAnimation> clips = new ArrayList<>();
-        for (String name : library.names()) {
-            ClipSpec clip = owner.getAnimation(name);
-            if (clip != null && clip.raw() != null) {
-                clips.add(clip.raw());
-            }
-        }
         String identity = identityOf(owner);
-        RibbonPhysicsSpec spec = RibbonPhysicsParser.parse(identity, clips, skeleton);
+        RibbonPhysicsSpec spec = cachedSpec(owner, library, skeleton, identity);
         if (!spec.enabled()) {
             return null;
         }
@@ -143,6 +136,66 @@ public final class RibbonPhysicsRuntime {
                 spec.springCount(), spec.maxChainLength());
         return new RibbonPhysicsRuntime(owner, spec);
     }
+
+    /**
+     * Parsed channel spec per animation library.
+     *
+     * <p>The parse walks every clip of the library, so it is a property of the <em>model</em>: two
+     * entities wearing the same pack produced byte-identical specs, yet every bind re-ran the whole
+     * walk on the render thread (field log 2026-12-08: 25 of 305 frozen-frame dumps had
+     * {@code RibbonPhysicsParser.collectChannels} innermost). Cached by library identity with the
+     * skeleton size folded in, because a library is built for exactly one skeleton.</p>
+     */
+    private static RibbonPhysicsSpec cachedSpec(HostAnimatable<?> owner, PoseAnimationLibrary library,
+            @Nullable Skeleton skeleton, String identity) {
+        int boneCount = skeleton == null ? -1 : skeleton.boneCount();
+        // Key by pack content, not by the library object: servers that re-send model state (and the lazy
+        // CPU cache evicting a pack) hand us a brand-new assembly + library for a pack already parsed.
+        Integer hashId = contentKey(owner);
+        Object key = hashId != null ? hashId : library;
+        synchronized (SPEC_CACHE) {
+            CachedSpec cached = SPEC_CACHE.get(key);
+            if (cached != null && cached.boneCount() == boneCount) {
+                return cached.spec();
+            }
+        }
+        List<RawYsmModel.RawAnimation> clips = new ArrayList<>();
+        for (String name : library.names()) {
+            ClipSpec clip = owner.getAnimation(name);
+            if (clip != null && clip.raw() != null) {
+                clips.add(clip.raw());
+            }
+        }
+        RibbonPhysicsSpec spec = RibbonPhysicsParser.parse(identity, clips, skeleton);
+        synchronized (SPEC_CACHE) {
+            SPEC_CACHE.put(key, new CachedSpec(boneCount, spec));
+        }
+        return spec;
+    }
+
+    /** Pack content hash when the owner can name its assembly, else {@code null} (falls back to identity). */
+    private static @Nullable Integer contentKey(HostAnimatable<?> owner) {
+        if (owner instanceof com.micaftic.morpher.client.entity.SpmEntity<?> entity) {
+            var assembly = entity.getModelAssembly();
+            var data = assembly == null ? null : assembly.getModelData();
+            int hashId = data == null ? 0 : data.getHashId();
+            if (hashId != 0) {
+                return hashId;
+            }
+        }
+        return null;
+    }
+
+    private record CachedSpec(int boneCount, RibbonPhysicsSpec spec) { }
+
+    private static final java.util.Map<Object, CachedSpec> SPEC_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Object, CachedSpec> eldest) {
+                    return size() > 128;
+                }
+            });
+
 
     private static String identityOf(HostAnimatable<?> owner) {
         if (owner instanceof com.micaftic.morpher.client.entity.SpmEntity<?> identified) {

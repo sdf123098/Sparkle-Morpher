@@ -121,6 +121,16 @@ public abstract class SpmEntity<T extends Entity> extends HostAnimatable<T> {
         }
     }
 
+    /**
+     * Whether this animatable has never run its model refresh yet, i.e. the next {@link #tickModel()}
+     * pays the one-off bind cost (skeleton / ribbon physics / molang prefetch). Those bind costs are
+     * model-sized, so {@code EntityRenderCache} spreads them over several frames instead of paying for
+     * every newly synced player model inside a single frame.
+     */
+    public boolean needsFirstModelRefresh() {
+        return this.updateTicks == 0 && this.entity.tickCount > 0;
+    }
+
     public final ModelAssembly getModelAssembly() {
         return this.modelAssembly;
     }

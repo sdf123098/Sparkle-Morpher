@@ -86,6 +86,84 @@ public class ModelAssembly {
         return this.animationBundle;
     }
 
+    /**
+     * Bone names this pack reads through {@code ysm.bone_pivot_abs('<bone>')}.
+     *
+     * <p>Harvesting walks <b>every keyframe of every clip</b> plus every controller condition, so it is a
+     * property of the <em>model</em>, not of the entity. It used to run inside
+     * {@code HostAnimatable.initAnimationControllers}, i.e. once per animatable bind, on the render
+     * thread: joining a server that hand you several packs meant several of those scans inside a couple
+     * of frames and the client sat at ~1 fps until they finished (field log 2026-12-08: 305 watchdog
+     * dumps, 57 of them with this scan as the innermost frame). Computed once per bundle here and
+     * reused by every entity that binds the same model.</p>
+     */
+    public java.util.Set<String> getTrackedLocatorBones() {
+        PlayerModelBundle bundle = this.animationBundle;
+        if (bundle == null) {
+            return java.util.Set.of();
+        }
+        TrackedLocatorCache cached = this.trackedLocators;
+        if (cached != null && cached.bundle() == bundle) {
+            return cached.names();
+        }
+        synchronized (this) {
+            cached = this.trackedLocators;
+            if (cached != null && cached.bundle() == bundle) {
+                return cached.names();
+            }
+            java.util.Set<String> names = contentCacheGet(locatorCacheKey());
+            if (names == null) {
+                names = com.micaftic.morpher.client.core.TrackedLocatorBones.collect(
+                        bundle.getMainAnimations().values(), bundle.getAnimationEntries().values());
+                names = names.isEmpty() ? java.util.Set.of() : java.util.Set.copyOf(names);
+                contentCachePut(locatorCacheKey(), names);
+            }
+            this.trackedLocators = new TrackedLocatorCache(bundle, names);
+            return names;
+        }
+    }
+
+    /**
+     * Content key for the cross-assembly analysis caches.
+     *
+     * <p>Servers that re-send model state (or the lazy CPU cache evicting a pack) hand the client a
+     * <em>new</em> {@link ModelAssembly} for a pack it has already analysed — the field log of
+     * 2026-12-08 shows {@code model=火花} re-installed five times in four minutes. Keying by the pack
+     * hash makes those re-binds free instead of re-walking every keyframe again.</p>
+     */
+    private Integer locatorCacheKey() {
+        ModelMetadata data = this.modelData;
+        if (data == null) {
+            return null;
+        }
+        int hashId = data.getHashId();
+        return hashId == 0 ? null : hashId;
+    }
+
+    private static final int CONTENT_CACHE_LIMIT = 128;
+    private static final java.util.Map<Integer, java.util.Set<String>> TRACKED_LOCATOR_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Integer, java.util.Set<String>> eldest) {
+                    return size() > CONTENT_CACHE_LIMIT;
+                }
+            });
+
+    private static java.util.Set<String> contentCacheGet(Integer key) {
+        return key == null ? null : TRACKED_LOCATOR_CACHE.get(key);
+    }
+
+    private static void contentCachePut(Integer key, java.util.Set<String> names) {
+        if (key != null) {
+            TRACKED_LOCATOR_CACHE.put(key, names);
+        }
+    }
+
+    /** Cached {@code ysm.bone_pivot_abs} literals together with the bundle they were harvested from. */
+    private record TrackedLocatorCache(PlayerModelBundle bundle, java.util.Set<String> names) { }
+
+    private volatile TrackedLocatorCache trackedLocators;
+
     public List<AbstractTexture> getTextures() {
         return this.textures;
     }
