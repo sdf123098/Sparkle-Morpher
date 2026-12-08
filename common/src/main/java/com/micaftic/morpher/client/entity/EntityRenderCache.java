@@ -11,6 +11,18 @@ public class EntityRenderCache {
 
     private static final ReferenceArrayList<WeakReference<SpmEntity<?>>> weakRefs = new ReferenceArrayList<>(64);
 
+    /**
+     * First-bind time budget per frame ({@link #tick} runs once per rendered frame).
+     *
+     * <p>A first refresh pays the whole model-side analysis (skeleton, ribbon physics install, molang
+     * prefetch). That is model-sized work — hundreds of milliseconds for a big pack — and it runs on the
+     * render thread. Servers that re-send model state made the client pay it again and again: the field
+     * log of 2026-12-08 (`eu.loyisa.cn`) shows 305 "main thread froze" watchdog dumps in a row, each with
+     * this refresh chain as the innermost frames, i.e. a slideshow. The budget turns that freeze into a
+     * few longer frames while the remaining models are bound over the following frames.</p>
+     */
+    private static final long FIRST_REFRESH_BUDGET_NANOS = 4_000_000L;
+
     public static void register(SpmEntity<?> entity) {
         weakRefs.add(new WeakReference<>(entity));
     }
@@ -19,6 +31,7 @@ public class EntityRenderCache {
         if (Minecraft.getInstance().player == null) {
             return;
         }
+        long firstRefreshDeadline = System.nanoTime() + FIRST_REFRESH_BUDGET_NANOS;
         AnimationFrameProfiler.beginRenderFrame(partialTick);
         int size = weakRefs.size();
         int write = 0;
@@ -32,6 +45,11 @@ public class EntityRenderCache {
                 weakRefs.set(write, ref);
             }
             write++;
+            if (geoEntity.needsFirstModelRefresh() && System.nanoTime() - firstRefreshDeadline > 0L) {
+                // Deferred to the next frame: the entity keeps its previous (empty) model for one more
+                // frame, which is exactly what it showed while the pack was still parsing.
+                continue;
+            }
             geoEntity.tickModel();
         }
         if (write < size) {

@@ -309,9 +309,9 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
         if (assembly == null || assembly.getAnimationBundle() == null) {
             return java.util.List.of();
         }
-        PlayerModelBundle bundle = assembly.getAnimationBundle();
-        return com.micaftic.morpher.client.core.TrackedLocatorBones.collect(
-                bundle.getMainAnimations().values(), bundle.getAnimationEntries().values());
+        // Per-model result, computed once per pack content: the scan walks every keyframe of every clip
+        // and used to be redone for every animatable that bound the same pack (see ModelAssembly).
+        return assembly.getTrackedLocatorBones();
     }
 
     public String getCurrentTextureName() {

@@ -34,9 +34,23 @@ public final class HudAnimationGate {
     private HudAnimationGate() {
     }
 
-    /** A due HUD sample owns its evaluation even if world rendering consumed this tick. */
+    /**
+     * A due HUD sample owns its evaluation even if world rendering consumed this tick.
+     *
+     * <p>Every pass whose only consumer is the doll itself must honour a {@link Decision#FULL_EVAL}
+     * decision, not just {@code RenderPass.OLD_HUD}. {@link #decide} already returns {@code FULL_EVAL}
+     * for GUI-preview passes and for every first-person frame; when such a frame then skipped the
+     * evaluation it kept the previous pose verbatim -- and in first person that pose is the in-world
+     * body's, whose head bones carry the camera-occlusion hide flag. The doll then renders without a
+     * head.</p>
+     */
     public static boolean shouldEvaluate(Decision decision, boolean scheduled) {
-        return scheduled || (RenderContext.isOldHud() && decision == Decision.FULL_EVAL);
+        return scheduled || (decision == Decision.FULL_EVAL && isHudRenderPass());
+    }
+
+    /** Any pass whose only model consumer is the HUD doll itself (classic HUD or the GUI-preview pass). */
+    private static boolean isHudRenderPass() {
+        return RenderContext.isOldHud() || RenderContext.isGuiPreview();
     }
 
     public static Decision decide(HostAnimatable<?> animatable, HostActionEvent<?> event) {
