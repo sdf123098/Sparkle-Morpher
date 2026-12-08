@@ -245,10 +245,12 @@ public final class PlayerCapability extends CustomPlayerEntity {
         super.applyHeadTracking(event, wasAnimEvaluated);
         ModelScenePose model2 = getCurrentModel();
         if (model2 != null && isLocalPlayerModel()) {
-            // A full-body first-person mod can render the local player from either animation pass.
-            // Always derive head visibility from the actual camera state so the camera never ends
-            // up inside the model's head.
-            boolean shouldHideHead = CameraUtil.isFirstPerson(this);
+            // A full-body first-person mod can render the local player from either animation pass, so the
+            // camera decides visibility instead of the pass that happens to publish. But the decision must
+            // stay scoped to the in-world body pass: this ModelScenePose is shared with the classic HUD
+            // paper doll / GUI previews, which evaluate after the world in the same frame, and a hide flag
+            // written here leaks into them (the doll renders without a head).
+            boolean shouldHideHead = CameraUtil.shouldOccludeHeadForCamera(this);
             if (model2.allHeadBone() != null) {
                 model2.allHeadBone().setHidden(shouldHideHead);
             }
