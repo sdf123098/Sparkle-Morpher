@@ -26,7 +26,10 @@ void main() {
     }
 
     vec4 color = texture(Sampler0, texCoord0);
-    if (color.a < 0.1) {
+    // Strict cutout half of the vanilla two-pass split (u_alphaMode == 1 on the OpenGL path).
+    // A translucent model runs this program first and the translucent one second; the two alpha
+    // predicates are complementary so no texel is drawn twice and none is skipped.
+    if (color.a < 0.99) {
         discard;
     }
 

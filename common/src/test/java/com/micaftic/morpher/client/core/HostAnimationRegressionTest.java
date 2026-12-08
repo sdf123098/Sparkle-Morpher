@@ -428,4 +428,229 @@ final class HostAnimationRegressionTest {
         assertEquals(-3.104f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, -0.1552, -0.0784, false, 0.0), 1.0e-3f);
         assertEquals(-3.104f, HostEntityFrameState.resolveVerticalSpeed(0.0, 0.02f, -0.1552, 0.0, false, 0.4), 1.0e-3f);
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Locomotion cross-fade: the pose seen by a render frame must stay between the two clip poses.
+    //
+    // The main/parallel slots now cross-fade for 2 ticks on authored sources (PlayerAnimationController
+    // .AUTHORED_LOCOMOTION_TRANSITION_TICKS). Two layers describe that fade: the core's BEGINNING blend
+    // inside CodedPlayback, and the host's render-frame interpolation in
+    // HostAnimationProcessor.interpolatedSubStepPose. This test walks the whole path — commands with a
+    // 2-tick transition -> CodedAnimationCollection -> stepped poses -> host sub-step interpolation —
+    // and asserts the arm never leaves the range spanned by the idle and walk poses at any render frame.
+    // ---------------------------------------------------------------------------------------------
+
+    private static final long STEP_NANOS = 16_666_667L;
+
+    /** Euler triple of one bone out of a pose, in radians. */
+    private static float[] boneRotation(BonePose pose, int boneIndex) {
+        float[] rotations = pose.rotations();
+        int offset = boneIndex * 3;
+        return new float[]{rotations[offset], rotations[offset + 1], rotations[offset + 2]};
+    }
+
+    /** ZYX Euler (radians) -> quaternion {x, y, z, w}; mirrors HostAnimationProcessor.eulerToQuaternion. */
+    private static double[] eulerToQuaternion(float[] euler) {
+        double hx = euler[0] / 2.0;
+        double hy = euler[1] / 2.0;
+        double hz = euler[2] / 2.0;
+        double cx = Math.cos(hx), sx = Math.sin(hx);
+        double cy = Math.cos(hy), sy = Math.sin(hy);
+        double cz = Math.cos(hz), sz = Math.sin(hz);
+        return new double[]{
+                cz * cy * sx - sz * sy * cx,
+                cz * sy * cx + sz * cy * sx,
+                sz * cy * cx - cz * sy * sx,
+                cz * cy * cx + sz * sy * sx
+        };
+    }
+
+    /** Quaternion -> ZYX Euler (radians); mirrors the extraction in HostAnimationProcessor.nlerpEuler. */
+    private static float[] quaternionToEuler(double[] q) {
+        double x = q[0], y = q[1], z = q[2], w = q[3];
+        return new float[]{
+                (float) Math.atan2(2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)),
+                (float) Math.asin(Math.max(-1.0, Math.min(1.0, 2.0 * (w * y - x * z)))),
+                (float) Math.atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (y * y + z * z))
+        };
+    }
+
+    /** Normalised quaternion lerp of two Euler triples; mirrors HostAnimationProcessor.nlerpEuler. */
+    private static float[] hostSubStepLerp(float[] start, float[] end, float alpha) {
+        double[] a = eulerToQuaternion(start);
+        double[] b = eulerToQuaternion(end);
+        double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+        double sign = dot < 0.0 ? -1.0 : 1.0;
+        double x = a[0] * (1.0 - alpha) + b[0] * alpha * sign;
+        double y = a[1] * (1.0 - alpha) + b[1] * alpha * sign;
+        double z = a[2] * (1.0 - alpha) + b[2] * alpha * sign;
+        double w = a[3] * (1.0 - alpha) + b[3] * alpha * sign;
+        double norm = Math.sqrt(x * x + y * y + z * z + w * w);
+        return quaternionToEuler(new double[]{x / norm, y / norm, z / norm, w / norm});
+    }
+
+    /** The pre-fix host path: straight line through the three Euler components. */
+    private static float[] straightEulerLerp(float[] start, float[] end, float alpha) {
+        return new float[]{
+                start[0] + (end[0] - start[0]) * alpha,
+                start[1] + (end[1] - start[1]) * alpha,
+                start[2] + (end[2] - start[2]) * alpha
+        };
+    }
+
+    /** Angle between two rotations given as Euler triples, in radians. */
+    private static double rotationAngleBetween(float[] a, float[] b) {
+        double[] qa = eulerToQuaternion(a);
+        double[] qb = eulerToQuaternion(b);
+        double dot = Math.abs(qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3]);
+        return 2.0 * Math.acos(Math.min(1.0, dot));
+    }
+
+    @Test
+    void locomotionCrossFadeStaysInsideTheEndpointRangeAtEveryRenderFrame() {
+        BuiltModel.BakedBone root = new BuiltModel.BakedBone();
+        root.name = "root";
+        root.parentIdx = -1;
+        BuiltModel.BakedBone rightArm = new BuiltModel.BakedBone();
+        rightArm.name = "RightArm";
+        rightArm.parentIdx = 0;
+        ModelBone rootBone = new ModelBone("root", false, false, false, 0, 0, 0, 0, 0, 0);
+        rootBone.parentIdx = -1;
+        ModelBone rightArmBone = new ModelBone("RightArm", false, false, false, 0, 0, 0, 0, 0, 0);
+        rightArmBone.parentIdx = 0;
+        BuiltModel model = new BuiltModel(
+                new ModelBone[]{rootBone, rightArmBone},
+                new String[37][0],
+                new boolean[3],
+                new GeometryDescription("geometry.locomotion", 64, 64, 1, 1, new double[]{0, 0, 0}),
+                new boolean[1]);
+        model.bakedBones = List.of(root, rightArm);
+        model.bakedBoneOrder = new int[]{0, 1};
+
+        // Idle and walk carry the measured steady-state arm pitches (0.7 / 0.6 rad) plus a coupled roll
+        // and yaw, because a pure single-axis pair cannot show the difference between an Euler straight
+        // line and a quaternion arc at all.
+        String animJson = """
+                {
+                  "format_version": "1.8.0",
+                  "animations": {
+                    "idle": { "loop": true, "animation_length": 1.0,
+                              "bones": { "RightArm": { "rotation": [40, 25, 10] } } },
+                    "walk": { "loop": true, "animation_length": 1.0,
+                              "bones": { "RightArm": { "rotation": [34, -20, -8] } } }
+                  }
+                }
+                """;
+        var parsed = com.micaftic.morpher.resource.YsmAnimationParsing.parseAnimationFile(
+                animJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Map<String, HostAnimationAssets.ClipSpec> clips = new LinkedHashMap<>();
+        parsed.animations.forEach((name, raw) -> clips.put(name,
+                new HostAnimationAssets.ClipSpec(name, raw, List.of(), "main", true, false)));
+        Skeleton skeleton = HostAnimationAssets.buildSkeleton(model);
+        BonePose bind = HostAnimationAssets.buildBindPose(model);
+        PoseAnimationLibrary lib = HostAnimationAssets.compileLibrary("test:locomotion", clips.values(), skeleton, bind);
+        assertTrue(lib.hasClip("idle") && lib.hasClip("walk"), "fixture clips must compile");
+
+        int armBone = skeleton.names().indexOf("RightArm");
+        assertTrue(armBone >= 0, "RightArm must be in the compiled skeleton");
+
+        double transitionTicks = com.micaftic.morpher.client.animation.controller.PlayerAnimationController
+                .AUTHORED_LOCOMOTION_TRANSITION_TICKS;
+        List<CodedControllerDefinition> defs = List.of(
+                CodedControllerDefinition.hostDriven("player.main", transitionTicks, false));
+        CodedAnimationCollection col = new CodedAnimationCollection(
+                lib, bind, defs, 12, 42L, Map.of(), MolangHooks.empty());
+
+        ScriptBudget budget = new ScriptBudget(1_000_000, 64, new CancellationToken());
+
+        // 1) Settle on idle with the historical hard cut.
+        BonePose idlePose = null;
+        long frame = 0;
+        for (int i = 0; i < 6; i++) {
+            Map<String, CodedControllerCommand> cmds = Map.of("player.main", new CodedControllerCommand(
+                    CodedPlayDecision.CONTINUE, "idle", CodedLoopMode.LOOP, 0.0, 1.0, false, false));
+            SceneInputs inputs = new SceneInputs(Map.of(), new MolangBindings(Map.of(), Map.of()), true,
+                    SceneInputs.SyncMode.HOST, Map.of(), cmds);
+            var evaluated = col.evaluate(++frame, i * STEP_NANOS, inputs, budget);
+            if (i == 5) {
+                idlePose = evaluated.pose();
+            }
+        }
+        assertNotNull(idlePose);
+        float[] idle = boneRotation(idlePose, armBone);
+
+        // 2) Switch to walk with the shipped 2-tick transition and collect every stepped pose.
+        List<BonePose> stepped = new ArrayList<>();
+        long baseFrame = frame;
+        for (int i = 6; i < 6 + 14; i++) {
+            Map<String, CodedControllerCommand> cmds = Map.of("player.main", new CodedControllerCommand(
+                    CodedPlayDecision.CONTINUE, "walk", CodedLoopMode.LOOP, transitionTicks, 1.0, false, false));
+            SceneInputs inputs = new SceneInputs(Map.of(), new MolangBindings(Map.of(), Map.of()), true,
+                    SceneInputs.SyncMode.HOST, Map.of(), cmds);
+            var evaluated = col.evaluate(baseFrame + (i - 5), i * STEP_NANOS, inputs, budget);
+            if (i >= 6) {
+                stepped.add(evaluated.pose());
+            }
+        }
+        assertFalse(stepped.isEmpty());
+        float[] walk = boneRotation(stepped.get(stepped.size() - 1), armBone);
+
+        float[] low = new float[3];
+        float[] high = new float[3];
+        for (int axis = 0; axis < 3; axis++) {
+            low[axis] = Math.min(idle[axis], walk[axis]);
+            high[axis] = Math.max(idle[axis], walk[axis]);
+        }
+        float tolerance = 1.0e-3f;
+
+        // 3) Every stepped pose, and every render frame the host can synthesize between two stepped
+        //    poses, must stay inside that range.
+        float[] worst = new float[3];
+        BonePose previous = null;
+        double maxStraightLineDeviation = 0.0;
+        double endpointPairDeviation = 0.0;
+        for (BonePose pose : stepped) {
+            float[] steppedRotation = boneRotation(pose, armBone);
+            for (int axis = 0; axis < 3; axis++) {
+                float overshoot = steppedRotation[axis] - high[axis];
+                float undershoot = low[axis] - steppedRotation[axis];
+                worst[axis] = Math.max(worst[axis], Math.max(overshoot, undershoot));
+            }
+            if (previous != null) {
+                float[] from = boneRotation(previous, armBone);
+                float[] to = steppedRotation;
+                for (int step = 1; step < 10; step++) {
+                    float alpha = step / 10.0f;
+                    float[] subStep = hostSubStepLerp(from, to, alpha);
+                    float[] straight = straightEulerLerp(from, to, alpha);
+                    maxStraightLineDeviation = Math.max(maxStraightLineDeviation,
+                            rotationAngleBetween(straight, subStep));
+                    for (int axis = 0; axis < 3; axis++) {
+                        worst[axis] = Math.max(worst[axis],
+                                Math.max(subStep[axis] - high[axis], low[axis] - subStep[axis]));
+                    }
+                }
+            }
+            previous = pose;
+        }
+        // How far the pre-fix per-axis Euler path would sit off the quaternion arc across the whole
+        // idle -> walk switch (the single-step case a hard cut produced every time).
+        for (int step = 1; step < 10; step++) {
+            float alpha = step / 10.0f;
+            endpointPairDeviation = Math.max(endpointPairDeviation,
+                    rotationAngleBetween(straightEulerLerp(idle, walk, alpha), hostSubStepLerp(idle, walk, alpha)));
+        }
+        System.out.printf(
+                "[SM-ANIM] locomotion cross-fade (%.1f ticks): idle=%s walk=%s worst overshoot=%s "
+                        + "per-step straight-vs-arc=%.4f rad endpoint-pair straight-vs-arc=%.4f rad%n",
+                transitionTicks, java.util.Arrays.toString(idle), java.util.Arrays.toString(walk),
+                java.util.Arrays.toString(worst), maxStraightLineDeviation, endpointPairDeviation);
+
+        for (int axis = 0; axis < 3; axis++) {
+            assertTrue(worst[axis] <= tolerance,
+                    "arm axis " + axis + " left the idle/walk range by " + worst[axis] + " rad; idle="
+                            + java.util.Arrays.toString(idle) + " walk=" + java.util.Arrays.toString(walk)
+                            + " range=[" + low[axis] + ", " + high[axis] + "]");
+        }
+    }
 }

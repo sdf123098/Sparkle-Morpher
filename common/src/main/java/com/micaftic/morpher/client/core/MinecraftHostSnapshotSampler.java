@@ -87,6 +87,9 @@ public final class MinecraftHostSnapshotSampler {
         query.put("is_in_water_or_rain", (entity.isInWater() || entity.level().isRainingAt(entity.blockPosition())) ? 1.0 : 0.0);
         query.put("is_on_fire", entity.isOnFire() ? 1.0 : 0.0);
         query.put("is_spectator", entity.isSpectator() ? 1.0 : 0.0);
+        // Referenced by elytra packs as a pose gate; previously unbound on this path, so those packs
+        // silently fell through to their else branch.
+        query.put("is_gliding", entity.isFallFlying() ? 1.0 : 0.0);
         query.put("body_x_rotation", (double) Mth.lerp(partial, entity.xRotO, entity.getXRot()));
         query.put("body_y_rotation", CoreQuerySampling.bodyYaw(entity.yBodyRotO, entity.yBodyRot, partial));
         query.put("hurt_time", (double) entity.hurtTime);
@@ -121,7 +124,10 @@ public final class MinecraftHostSnapshotSampler {
             query.put("has_cape", !player.isInvisible() && player.isModelPartShown(PlayerModelPart.CAPE)
                     && player.getSkin().cape() != null ? 1.0 : 0.0);
         }
-        values.put("ysm.head_pitch", MolangValue.number(entity.getXRot()));
+        // YSM semantics: +pitch looks up. The Java host binding (HostMolangBindings) negates the
+        // entity pitch the same way; without the negation the spm-core native controller path ran the
+        // whole Head/AllBody chain mirrored against the authored clips.
+        values.put("ysm.head_pitch", MolangValue.number(-Mth.lerp(partial, entity.xRotO, entity.getXRot())));
         values.put("ysm.head_yaw", MolangValue.number(entity.getYHeadRot() - entity.yBodyRot));
         values.put("ysm.dimension_name", MolangValue.text(entity.level().dimension().identifier().toString()));
         values.put("ysm.fps", MolangValue.number(client.getFps()));

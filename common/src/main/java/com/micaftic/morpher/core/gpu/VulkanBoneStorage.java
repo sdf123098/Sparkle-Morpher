@@ -21,8 +21,57 @@ import java.util.List;
  */
 public final class VulkanBoneStorage {
     public static final String NAME = "SpmBoneStorage";
-    // Reserved by this extension; vanilla's current usage bits end at 1 << 9.
-    public static final int STORAGE_USAGE = 1 << 20;
+    /**
+     * The one-big-arena allocator ({@link VulkanBoneArena}) is the shipping strategy; the former
+     * per-model buffer pool stays behind this switch for one release so a regression can be bisected
+     * with {@code -Dsm.vulkan.boneArena=false} instead of a rebuild.
+     */
+    private static final boolean ARENA_ENABLED =
+            !"false".equalsIgnoreCase(System.getProperty("sm.vulkan.boneArena", "true"));
+
+    public static boolean arenaEnabled() {
+        return ARENA_ENABLED;
+    }
+
+    // Borrowed from the kernel's usage-bit namespace; resolved at class-load time instead of hard-coded
+    // so a future kernel that claims 1 << 20 cannot silently alias our STORAGE flag.
+    public static final int STORAGE_USAGE = resolveStorageUsageBit();
+
+    /**
+     * Picks the first free usage bit at or above 1 &lt;&lt; 10, preferring the 1 &lt;&lt; 20 this extension
+     * has always used so behaviour is unchanged while it stays free.
+     */
+    private static int resolveStorageUsageBit() {
+        int preferred = 1 << 20;
+        try {
+            int occupied = 0;
+            for (var field : GpuBuffer.class.getFields()) {
+                if (field.getType() == int.class && field.getName().startsWith("USAGE_")) {
+                    occupied |= field.getInt(null);
+                }
+            }
+            if ((occupied & preferred) == 0) {
+                return preferred;
+            }
+            for (int bit = 10; bit < 31; bit++) {
+                int candidate = 1 << bit;
+                if ((occupied & candidate) == 0) {
+                    com.micaftic.morpher.YesSteveModel.LOGGER.warn(
+                            "[SM-VULKAN-SSBO] kernel already uses usage bit 1<<20; taking 1<<{} for the "
+                                    + "bone storage buffer instead", bit);
+                    return candidate;
+                }
+            }
+            com.micaftic.morpher.YesSteveModel.LOGGER.error(
+                    "[SM-VULKAN-SSBO] no free GpuBuffer usage bit for the bone storage buffer; "
+                            + "GPU skinning will run with an aliased flag.");
+        } catch (Throwable t) {
+            com.micaftic.morpher.YesSteveModel.LOGGER.warn(
+                    "[SM-VULKAN-SSBO] usage-bit probe failed ({}); keeping 1<<20", t.toString());
+        }
+        return preferred;
+    }
+
     private static final java.util.concurrent.atomic.AtomicLong usageMappings = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong storageLayouts = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong storageWrites = new java.util.concurrent.atomic.AtomicLong();
@@ -79,7 +128,7 @@ public final class VulkanBoneStorage {
         drawPhases.computeIfAbsent(phase, key -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
     }
     public static String diagnostics() {
-        return "native_buffer_mappings=" + usageMappings.get() + " storage_layouts=" + storageLayouts.get()
+        return "storage_usage_bit=0x" + Integer.toHexString(STORAGE_USAGE) + " native_buffer_mappings=" + usageMappings.get() + " storage_layouts=" + storageLayouts.get()
                 + " storage_descriptor_writes=" + storageWrites.get()
                 + " ssbo_gpu_draws=" + ssboDraws.get()
                 + " fence_completed_ssbo_snapshots=" + completedSsboDraws.get()
@@ -131,3 +180,4 @@ public final class VulkanBoneStorage {
         }
     }
 }
+

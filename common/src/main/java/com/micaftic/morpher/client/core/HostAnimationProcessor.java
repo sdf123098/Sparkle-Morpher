@@ -1456,19 +1456,77 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         float[] rotations = new float[components];
         float[] translations = new float[components];
         float[] scales = new float[components];
+        for (int offset = 0; offset + 2 < components; offset += 3) {
+            // Quaternion nlerp, not per-axis Euler lerp: Euler components are not a vector space, so a
+            // straight line between two Euler triples leaves the actual rotation between its endpoints
+            // (and walks the long way whenever pitch/roll are coupled). That detour is the +0.5 rad arm
+            // "bump" seen whenever a transition was enabled. The core blends the same way in
+            // PoseRotation.blend, so this also keeps the two layers consistent.
+            nlerpEuler(fromRotations, targetRotations, offset, alpha, rotations);
+        }
         for (int i = 0; i < components; i++) {
-            float rotDiff = targetRotations[i] - fromRotations[i];
-            if (rotDiff > (float) Math.PI) {
-                rotDiff -= (float) (Math.PI * 2.0);
-            } else if (rotDiff < (float) -Math.PI) {
-                rotDiff += (float) (Math.PI * 2.0);
-            }
-            rotations[i] = fromRotations[i] + rotDiff * alpha;
             translations[i] = fromTranslations[i] + (targetTranslations[i] - fromTranslations[i]) * alpha;
             scales[i] = fromScales[i] + (targetScales[i] - fromScales[i]) * alpha;
         }
         return new BonePose(rotations, translations, scales,
                 target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
+    }
+
+    /**
+     * Normalised quaternion lerp of one Euler triple (ZYX order), written back as Euler.
+     * Mirrors {@code dev.spm.core.scene.PoseRotation.blend} so host-side sub-step interpolation and the
+     * core's BEGINNING transition describe the same arc.
+     */
+    private static void nlerpEuler(float[] start, float[] end, int offset, float alpha, float[] result) {
+        if (alpha <= 0.0f) {
+            result[offset] = start[offset];
+            result[offset + 1] = start[offset + 1];
+            result[offset + 2] = start[offset + 2];
+            return;
+        }
+        if (alpha >= 1.0f) {
+            result[offset] = end[offset];
+            result[offset + 1] = end[offset + 1];
+            result[offset + 2] = end[offset + 2];
+            return;
+        }
+        double[] a = eulerToQuaternion(start, offset);
+        double[] b = eulerToQuaternion(end, offset);
+        double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+        double sign = dot < 0.0 ? -1.0 : 1.0;
+        double x = a[0] * (1.0 - alpha) + b[0] * alpha * sign;
+        double y = a[1] * (1.0 - alpha) + b[1] * alpha * sign;
+        double z = a[2] * (1.0 - alpha) + b[2] * alpha * sign;
+        double w = a[3] * (1.0 - alpha) + b[3] * alpha * sign;
+        double norm = Math.sqrt(x * x + y * y + z * z + w * w);
+        if (norm < 1.0e-12) {
+            result[offset] = start[offset];
+            result[offset + 1] = start[offset + 1];
+            result[offset + 2] = start[offset + 2];
+            return;
+        }
+        x /= norm;
+        y /= norm;
+        z /= norm;
+        w /= norm;
+        result[offset] = (float) Math.atan2(2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y));
+        result[offset + 1] = (float) Math.asin(Math.max(-1.0, Math.min(1.0, 2.0 * (w * y - x * z))));
+        result[offset + 2] = (float) Math.atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (y * y + z * z));
+    }
+
+    private static double[] eulerToQuaternion(float[] euler, int offset) {
+        double hx = euler[offset] / 2.0;
+        double hy = euler[offset + 1] / 2.0;
+        double hz = euler[offset + 2] / 2.0;
+        double cx = Math.cos(hx), sx = Math.sin(hx);
+        double cy = Math.cos(hy), sy = Math.sin(hy);
+        double cz = Math.cos(hz), sz = Math.sin(hz);
+        return new double[]{
+                cz * cy * sx - sz * sy * cx,
+                cz * sy * cx + sz * cy * sx,
+                sz * cy * cx - cz * sy * sx,
+                cz * cy * cx + sz * sy * sx
+        };
     }
 
     private void advanceMirrorClock(long nowNanos) {

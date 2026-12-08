@@ -20,13 +20,14 @@ flat in float boneGlow;
 out vec4 fragColor;
 
 void main() {
-    bool doCull = facingSign >= 0.0;
-    if (doCull && cullable != 0u && !gl_FrontFacing) {
+    // No backface culling on this program: vanilla skips the cull test for alphaMode == 2, which is
+    // what makes single-sided eye and elytra-membrane quads visible from behind.
+    vec4 color = texture(Sampler0, texCoord0);
+    // Blended half of the vanilla two-pass split: opaque texels belong to the cutout program.
+    if (color.a >= 0.99) {
         discard;
     }
-
-    vec4 color = texture(Sampler0, texCoord0);
-    if (color.a < 0.1) {
+    if (color.a < 0.004) {
         discard;
     }
 
