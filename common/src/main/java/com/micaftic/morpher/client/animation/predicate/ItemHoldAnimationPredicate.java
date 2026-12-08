@@ -63,7 +63,7 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
         debugSwingEntry(event, livingEntity, hasLocalSwingPulse);
         if ((InputStateKey.isAnyHandSwinging(livingEntity) || hasLocalSwingPulse) && !livingEntity.isSleeping()) {
             if (!shouldStartSwingAnimation(event, livingEntity, hasLocalSwingPulse)) {
-                return HostPlayState.Decision.CONTINUE;
+                return releaseSwingSlotIfFinished(event);
             }
             event.getController().stopTransition();
             ConditionManager conditionManager = event.getAnimatable().getModelConfig();
@@ -84,6 +84,18 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
             debugSwingSelection(event, livingEntity, swingingHand, "none", hasLocalSwingPulse ? "local-missing" : "missing");
         } else {
             event.getAnimatable().getPositionTracker().resetVanillaSwingTracking();
+        }
+        return releaseSwingSlotIfFinished(event);
+    }
+
+    /**
+     * CONTINUE keeps whatever clip the slot last requested; for a finished PLAY_ONCE swing that parks the
+     * model on its last frame and never returns to locomotion. Release the slot once the clip ends.
+     */
+    private static HostPlayState.Decision releaseSwingSlotIfFinished(HostActionEvent<LivingAnimatable<?>> event) {
+        var controller = event.getController();
+        if (controller == null || !controller.isPlaying() || controller.isFinished()) {
+            return HostPlayState.Decision.STOP;
         }
         return HostPlayState.Decision.CONTINUE;
     }

@@ -124,9 +124,10 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 poseStack.translate((-bedOrientation.getStepX()) * eyeHeight, 0.0f, (-bedOrientation.getStepZ()) * eyeHeight);
             }
             boolean previousFallFlyingPitchState = this.fallFlyingPitchHandledByAnimation;
-            this.fallFlyingPitchHandledByAnimation = t.getModelAssembly() != null
+            boolean authoredPitchApplies = t.getModelAssembly() != null
                     && t.getModelAssembly().getAnimationBundle() != null
                     && t.getModelAssembly().getAnimationBundle().isFallFlyingPitchHandledByAnimation();
+            this.fallFlyingPitchHandledByAnimation = authoredPitchApplies;
             try {
                 setupRotations(entity, poseStack, modelData.lerpedAge, modelData.lerpBodyRot, partialTick);
             } finally {
@@ -143,6 +144,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             preRenderCallback(entity, poseStack, partialTick);
             poseStack.translate(0.0f, 0.01f, 0.0f);
             ModelScenePose animatedGeoModel = t.getCurrentModel();
+            applyFallFlyingResidual(entity, poseStack, partialTick, authoredPitchApplies, animatedGeoModel);
             if (t instanceof com.micaftic.morpher.client.entity.LivingAnimatable<?> living) {
                 living.applyFiguraFrame(partialTick, animatedGeoModel);
             }
@@ -305,6 +307,48 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         }
     }
 
+
+    /**
+     * Corrects the fall-flying pitch to the vanilla target once the bones are evaluated: the clip's own
+     * root pitch is measured after evaluation and only the difference is applied, so a pack that pitches
+     * the body from AllBody/UpBody (not Root) no longer gets the pose-stack pitch on top of its own.
+     */
+    private static void applyFallFlyingResidual(LivingEntity entity, PoseStack poseStack, float partialTicks,
+                                                boolean animationHandlesPitch, ModelScenePose scenePose) {
+        if (!entity.isFallFlying() || com.micaftic.morpher.client.render.RenderContext.isGuiPreview() || entity.isAutoSpinAttack()) {
+            return;
+        }
+        float ticks = (float) entity.getFallFlyingTicks() + partialTicks;
+        float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
+        float target = progress * (-90.0f - Mth.clamp(entity.getXRot(), -90.0f, 90.0f));
+        float appliedByPoseStack = animationHandlesPitch ? 0.0f : target;
+        float residual = target - appliedByPoseStack - rootPitchDegrees(scenePose);
+        if (Math.abs(residual) > 0.1f) {
+            poseStack.mulPose(Axis.XP.rotationDegrees(residual));
+        }
+    }
+
+    /** X rotation of the first root bone in degrees (the pose stores radians), or 0 when unknown. */
+    private static float rootPitchDegrees(ModelScenePose scenePose) {
+        if (scenePose == null) {
+            return 0.0f;
+        }
+        var geo = scenePose.getGeoModel();
+        if (geo == null || geo.bones == null) {
+            return 0.0f;
+        }
+        for (var bone : geo.bones) {
+            if (bone.parentIdx >= 0) {
+                continue;
+            }
+            var view = scenePose.getBone(bone.getName());
+            if (view != null) {
+                return (float) Math.toDegrees(view.getRotationX());
+            }
+        }
+        return 0.0f;
+    }
+
     private static void applyFallFlyingYawRotation(LivingEntity entity, PoseStack poseStack, float partialTicks) {
         Vec3 view = entity.getViewVector(partialTicks);
         Vec3 movement = entity.getDeltaMovement();
@@ -337,3 +381,4 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         this.rtb = bufferSource;
     }
 }
+

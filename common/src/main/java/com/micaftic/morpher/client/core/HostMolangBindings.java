@@ -74,6 +74,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -158,7 +159,9 @@ public final class HostMolangBindings {
             "head", EquipmentSlot.HEAD,
             "legs", EquipmentSlot.LEGS,
             "mainhand", EquipmentSlot.MAINHAND,
-            "offhand", EquipmentSlot.OFFHAND
+            "offhand", EquipmentSlot.OFFHAND,
+            "main_hand", EquipmentSlot.MAINHAND,
+            "off_hand", EquipmentSlot.OFFHAND
     );
 
     private static final Map<String, HostMolangSink.VarSampler> EXTRA_VARS = new ConcurrentHashMap<>();
@@ -1493,7 +1496,12 @@ public final class HostMolangBindings {
 
     private static MolangValue resolveHandRender(HostActionEvent<?> event, @Nullable LivingEntity entity, List<MolangValue> args, HandTestMode mode) {
         if (entity == null || args.size() < 2) return MolangValue.number(0);
-        EquipmentSlot slot = SLOT_MAP.get(textArg(args, 0).toLowerCase(Locale.ENGLISH));
+        String slotName = textArg(args, 0).toLowerCase(Locale.ENGLISH);
+        EquipmentSlot slot = SLOT_MAP.get(slotName);
+        if (slot == null && ("right".equals(slotName) || "left".equals(slotName))) {
+            boolean rightIsMainHand = entity.getMainArm() == HumanoidArm.RIGHT;
+            slot = ("right".equals(slotName)) == rightIsMainHand ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        }
         if (slot == null || slot.isArmor()) return MolangValue.number(0);
         String id = textArg(args, 1);
         if (StringUtils.isBlank(id)) return MolangValue.number(0);
@@ -1663,3 +1671,4 @@ public final class HostMolangBindings {
         return Mth.sin((float) Math.toRadians(yaw));
     }
 }
+

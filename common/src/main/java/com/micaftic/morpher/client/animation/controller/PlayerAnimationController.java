@@ -16,13 +16,16 @@ import com.micaftic.morpher.client.animation.predicate.OffhandAttackAnimationPre
 import com.micaftic.morpher.client.animation.predicate.PlayerBaseAnimationPredicate;
 import com.micaftic.morpher.client.animation.predicate.PlayerCustomAnimationPredicate;
 import com.micaftic.morpher.client.animation.predicate.PlayerIdleAnimationPredicate;
+import com.micaftic.morpher.client.core.HostActionPredicate;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
 import com.micaftic.morpher.client.core.HostControllerSlot;
 import com.micaftic.morpher.client.entity.CustomPlayerEntity;
 import com.micaftic.morpher.client.entity.IPreviewAnimatable;
 import com.micaftic.morpher.client.model.AnimationDataProvider;
+import com.micaftic.morpher.client.model.ModelActionProfile;
 import com.micaftic.morpher.client.model.ModelResourceBundle;
+import com.micaftic.morpher.client.model.ModelSourceFormat;
 import com.micaftic.morpher.client.model.PlayerModelBundle;
 import com.micaftic.morpher.client.model.processor.ArmorSlotProcessor;
 import com.micaftic.morpher.client.model.processor.ControllerSlotBinder;
@@ -36,9 +39,11 @@ import com.micaftic.morpher.core.compat.parcool.ParcoolCompat;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.world.entity.EquipmentSlot;
 import org.apache.commons.lang3.function.TriFunction;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class PlayerAnimationController {
 
@@ -56,12 +61,18 @@ public class PlayerAnimationController {
         });
         registerController("vehicle", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new LivingMovementAnimationPredicate()));
         registerSlotController("pre_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
-        // No cross-fade on the main locomotion slot. Measured steady-state arm poses for idle (0.7 rad)
-        // and walk (0.6 rad) are nearly identical, so a linear blend between them cannot produce the
-        // +0.5 rad bump that was visible at the start of every walk; that bump comes from the blend
-        // itself (the transition captures a stale pose snapshot and the layers over-shoot). Cutting
-        // straight to the new clip removes the artifact and is invisible because the poses match.
-        registerController("main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new ActionMainChannelPredicate()));
+        // The main locomotion slot cross-fades for models that ship authored animation (0.1 s, see
+        // AUTHORED_LOCOMOTION_TRANSITION_TICKS) and keeps the historical hard cut for everything else.
+        // It used to stay at 0 for every source because a transition made a +0.5 rad arm "bump" visible
+        // at the start of every walk. That bump was the straight Euler path of the host sub-step
+        // interpolation, not the cross-fade itself: Euler triples are not a vector space, so a linear
+        // blend between two stepped poses leaves the actual rotation between its endpoints.
+        // HostAnimationProcessor.interpolatedSubStepPose now blends with quaternion nlerp (same arc as
+        // the core's PoseRotation.blend), which is what makes the authored fade safe to default on.
+        //
+        // Any pack or user can still override the value with
+        // -Dsm.anim.locomotionTransitionTicks=<ticks>; 0 restores the hard cut exactly.
+        registerAuthoredLocomotionController("main", ActionMainChannelPredicate::new);
         registerSlotController("post_main", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerSlotController("pre_hold", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new StopAnimationPredicate<>()));
         registerController("hold_offhand", (animationEntryKey, entity) -> new HostControllerSlot(entity, animationEntryKey, 2.0f, new OffHandHoldPredicate()));
@@ -81,8 +92,104 @@ public class PlayerAnimationController {
         registerController("cap", (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new PlayerBaseAnimationPredicate()));
         registerController("gui_hover", true, (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new PlayerCustomAnimationPredicate()));
         registerController("gui_focus", true, (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new PlayerIdleAnimationPredicate()));
-        registerParallelController("parallel", (animationEntryKey, entity, linkedAnimationName) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, linkedAnimationName != null ? new NamedAnimationPredicate<>(linkedAnimationName) : new StopAnimationPredicate<>(), true));
+        registerAuthoredParallelController("parallel");
         registerArmorController("armor", (animationEntryKey, entity, equipmentSlot) -> new HostControllerSlot(entity, animationEntryKey, 0.0f, new ArmorPredicate(equipmentSlot)));
+    }
+
+    /** System property that overrides the locomotion cross-fade length, in ticks, for every source. */
+    public static final String LOCOMOTION_TRANSITION_PROPERTY = "sm.anim.locomotionTransitionTicks";
+
+    /** 0.1 s at 20 ticks/s: the shortest fade that still hides the idle <-> walk pose step. */
+    public static final float AUTHORED_LOCOMOTION_TRANSITION_TICKS = 2.0f;
+
+    /**
+     * Whether a model's locomotion slots cross-fade by default.
+     *
+     * <p>Only sources that carry authored animation (YSM native packs, Blockbench models, Figura
+     * models) have two authored poses worth fading between. {@code VANILLA_HUMANOID} poses come from
+     * the host vanilla pose stack, so a cross-fade there would blend two poses that were never authored
+     * as a state pair — it stays on the hard cut. {@code BUILTIN_SAMPLE} / {@code UNKNOWN} stay on the
+     * hard cut as well: they are host-generated or unidentified, and the property can still force a
+     * value for them.</p>
+     */
+    static boolean defaultsToAuthoredLocomotionTransition(ModelSourceFormat sourceFormat, ModelActionProfile actionProfile) {
+        if (actionProfile == ModelActionProfile.VANILLA_HUMANOID) {
+            return false;
+        }
+        if (sourceFormat == null) {
+            return false;
+        }
+        return switch (sourceFormat) {
+            case YSM_NATIVE, BBMODEL, FIGURA_BBMODEL -> true;
+            case BUILTIN_SAMPLE, UNKNOWN -> false;
+        };
+    }
+
+    /**
+     * Cross-fade length for the main/parallel locomotion slots, in ticks. 0 keeps the historical hard
+     * cut. {@code override} is the raw {@link #LOCOMOTION_TRANSITION_PROPERTY} value: a finite,
+     * non-negative number wins over the per-source default (so {@code 0} forces the hard cut), and an
+     * absent / blank / unparsable value falls back to the per-source default.
+     */
+    static float resolveLocomotionTransitionTicks(
+            ModelSourceFormat sourceFormat,
+            ModelActionProfile actionProfile,
+            @Nullable String override) {
+        float fallback = defaultsToAuthoredLocomotionTransition(sourceFormat, actionProfile)
+                ? AUTHORED_LOCOMOTION_TRANSITION_TICKS
+                : 0.0f;
+        if (override == null || override.isBlank()) {
+            return fallback;
+        }
+        try {
+            float value = Float.parseFloat(override.trim());
+            return Float.isFinite(value) && value >= 0.0f ? value : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static float locomotionTransitionTicks(@Nullable PlayerModelBundle model) {
+        return resolveLocomotionTransitionTicks(
+                model == null ? null : model.getSourceFormat(),
+                model == null ? null : model.getActionProfile(),
+                System.getProperty(LOCOMOTION_TRANSITION_PROPERTY));
+    }
+
+    /**
+     * Registers a locomotion slot whose cross-fade length depends on the assembled model's source
+     * format. The value is resolved once per model (the pipeline builds the factory per model), not
+     * per entity or per frame.
+     */
+    private static void registerAuthoredLocomotionController(
+            String controllerName,
+            Supplier<HostActionPredicate<CustomPlayerEntity>> predicateFactory) {
+        String controllerKey = String.format("%s.%s", PLAYER_PREFIX, controllerName);
+        REGISTRY.register((modelData, resourceBundle) -> {
+            float transitionTicks = locomotionTransitionTicks(modelData);
+            return (entity, consumer) -> consumer.accept(
+                    new HostControllerSlot<>(entity, controllerKey, transitionTicks, predicateFactory.get()));
+        });
+    }
+
+    /**
+     * Same per-source cross-fade rule for the additive parallel slots. {@link ParallelProcessor} keys
+     * the slots from the animation entries, so the default has to be baked into the tri-function it
+     * receives, which is why this wraps it instead of using {@link #registerParallelController}.
+     */
+    private static void registerAuthoredParallelController(String slotName) {
+        REGISTRY.register((modelData, resourceBundle) -> {
+            float transitionTicks = locomotionTransitionTicks(modelData);
+            ParallelProcessor<CustomPlayerEntity, PlayerModelBundle> processor = new ParallelProcessor<>(
+                    PLAYER_PREFIX, slotName, true, PlayerAnimationDataProvider.INSTANCE,
+                    (controllerKey, entity, linkedAnimationName) -> new HostControllerSlot<>(
+                            entity, controllerKey, transitionTicks,
+                            linkedAnimationName != null
+                                    ? new NamedAnimationPredicate<>(linkedAnimationName)
+                                    : new StopAnimationPredicate<>(),
+                            true));
+            return processor.process(modelData, resourceBundle);
+        });
     }
 
     public static java.util.List<ActionChannel> deriveChannelOrder(ActionCatalog catalog) {

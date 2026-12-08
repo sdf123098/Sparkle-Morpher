@@ -86,6 +86,7 @@ public final class MinecraftHostSnapshotSampler {
         query.put("is_in_water_or_rain", entity.isInWaterRainOrBubble() ? 1.0 : 0.0);
         query.put("is_on_fire", entity.isOnFire() ? 1.0 : 0.0);
         query.put("is_spectator", entity.isSpectator() ? 1.0 : 0.0);
+        query.put("is_gliding", entity.isFallFlying() ? 1.0 : 0.0);
         query.put("body_x_rotation", (double) Mth.lerp(partial, entity.xRotO, entity.getXRot()));
         query.put("body_y_rotation", CoreQuerySampling.bodyYaw(entity.yBodyRotO, entity.yBodyRot, partial));
         query.put("hurt_time", (double) entity.hurtTime);
@@ -121,7 +122,8 @@ public final class MinecraftHostSnapshotSampler {
             query.put("has_cape", !player.isInvisible() && player.isModelPartShown(PlayerModelPart.CAPE)
                     && player.getSkin().capeTexture() != null ? 1.0 : 0.0);
         }
-        values.put("ysm.head_pitch", MolangValue.number(entity.getXRot()));
+        // YSM semantics: +pitch looks up; the Java host binding negates the same way.
+        values.put("ysm.head_pitch", MolangValue.number(-Mth.lerp(partial, entity.xRotO, entity.getXRot())));
         values.put("ysm.head_yaw", MolangValue.number(entity.getYHeadRot() - entity.yBodyRot));
         values.put("ysm.dimension_name", MolangValue.text(entity.level().dimension().location().toString()));
         values.put("ysm.fps", MolangValue.number(client.getFps()));
