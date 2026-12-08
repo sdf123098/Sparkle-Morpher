@@ -2178,9 +2178,8 @@ public class ModernPlayerModelScreen extends Screen {
         if(page.kind()==SettingsPageRegistry.Kind.CLOUD){
             // Cloud keeps its own body renderers, but the frame is now the shared one: the page list
             // lives in the navigation column, the sub-page name sits under the detail title and the body
-            // scrolls inside the detail column. The old full-width header (with its back button) is
-            // replaced by that title row, which keeps the back entry as a small button on its right.
-            renderCloudBackEntry(g,mx,my,columns);
+            // scrolls inside the detail column. No back entry is drawn here: navigation is the column on
+            // the left and the panel is left with the screen's own close affordance.
             renderCloudHeadline(g);
             renderCloudAccountPanel(g,mx,my,columns.detailX(),columns.top(),columns.detailWidth(),columns.height(),partialTick);
             return;
@@ -2338,11 +2337,7 @@ public class ModernPlayerModelScreen extends Screen {
     /** Leaving the Cloud pages: an open scope form closes first, otherwise the pre-existing route back. */
     private void cloudBack(){if(scopeCreateForm){scopeCreateForm=false;init();}else backFromCloud();}
 
-    /** The back entry that used to live in the Cloud page header, now a small button in the title row. */
-    private void renderCloudBackEntry(GuiGraphicsExtractor g,int mx,int my,SettingsPanelLayout.Columns columns){
-        int size=uiButtonHeight();
-        toolbarButton(g,mx,my,columns.detailX()+columns.detailWidth()-size,layout.top+4,IconGlyph.BACK,Component.translatable("gui.back"),false,this::cloudBack);
-    }
+
 
     /** Sub-page name shown under the detail title, standing in for the retired page header title. */
     private void renderCloudHeadline(GuiGraphicsExtractor g){
@@ -3500,7 +3495,13 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_external_fp_anim", GeneralConfig.DISABLE_EXTERNAL_FP_ANIM));
         rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.shader_glow_compatibility", GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK));
         rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_face_culling", GeneralConfig.DISABLE_MODEL_FACE_CULLING));
-        rows.add(javaVectorRendererRow(ModelPanelState.SettingGroup.DEVELOPER));
+        // Glow geometry drawn additively instead of the flat cutout emissive pass; the toggle is the
+        // A/B switch for "soft glow edges" (docs/2026-12-04/GLOW_PLAN_A_ADDITIVE.md).
+        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.glow_additive_blend", GeneralConfig.GLOW_ADDITIVE_BLEND));
+        // Elytra rendering for packs that ship no locator bone, or for the default/misc models. Both are
+        // opt-in experiments: they change which layer wins on models that were authored without one.
+        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.experimental_fallback_elytra", GeneralConfig.EXPERIMENTAL_FALLBACK_ELYTRA_WITHOUT_LOCATOR));
+        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.experimental_elytra_default_misc", GeneralConfig.EXPERIMENTAL_ENABLE_ELYTRA_FOR_DEFAULT_AND_MISC_MODELS));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.blaze3d_vulkan_gpu_renderer", GeneralConfig.ENABLE_BLAZE3D_VULKAN_GPU_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.blaze3d_in_pipeline_draw", GeneralConfig.ENABLE_BLAZE3D_IN_PIPELINE_DRAW));
         // Clips that drive only bones the skeleton does not define cannot move anything; they still
@@ -3511,6 +3512,8 @@ public class ModernPlayerModelScreen extends Screen {
         // skeleton instead of the default model's clip. Amplitude follows the entity state, so it
         // cannot invent motion at rest.
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback", GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK));
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.config.animation_distance_lod", GeneralConfig.ANIMATION_DISTANCE_LOD));
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.animation_step_budget", GeneralConfig.ANIMATION_STEP_BUDGET));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_cdn_cache", GeneralConfig.CLOUD_CDN_CACHE));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_disk_cache", GeneralConfig.CLOUD_DISK_CACHE));
@@ -3538,6 +3541,9 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.animation_roulette_debug_log", GeneralConfig.ANIMATION_ROULETTE_DEBUG_LOG));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.input_debug_log", GeneralConfig.INPUT_STATE_DEBUG_LOG));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.config.network_online_debug_log", GeneralConfig.NETWORK_ONLINE_DEBUG_LOG));
+        // First-person render path diagnostics (which branch the hand / background / body pass took, and
+        // why it was skipped). The only way to tell "no model" from "model drawn behind the camera".
+        rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.first_person_render_diagnostics", GeneralConfig.FIRST_PERSON_RENDER_DIAGNOSTICS));
         // ---- Developer options: profiling ----
         rows.add(section(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.developer.section.profiling"));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.model_memory_profiler", GeneralConfig.MODEL_MEMORY_PROFILER));
@@ -3545,9 +3551,9 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.animation_frame_profiler", GeneralConfig.ANIMATION_FRAME_PROFILER));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.config.warn_repeated_animation_evaluation", GeneralConfig.WARN_REPEATED_ANIMATION_EVALUATION));
         // ---- Developer options: renderer diagnostics ----
+        // The native SIMD switches (compatibility log / validation mode / policy) are deliberately NOT
+        // listed here: they stay config-file-only knobs. Only the GPU-side diagnostics are surfaced.
         rows.add(section(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.developer.section.rendering"));
-        rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.native_simd_compatibility_log", GeneralConfig.NATIVE_SIMD_COMPATIBILITY_LOG));
-        rows.add(nativeSimdValidationRow(ModelPanelState.SettingGroup.DEVELOPER));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.gpu_debug_log", GeneralConfig.GPU_DEBUG_LOG));
         rows.add(bool(ModelPanelState.SettingGroup.DEVELOPER, "gui.sparkle_morpher.model_panel.setting.gpu_debug_verbose_log", GeneralConfig.GPU_DEBUG_VERBOSE_LOG));
         return rows.stream().filter(row -> row.group() == settingsPanel().selectedGroup()).toList();

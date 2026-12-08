@@ -38,7 +38,14 @@ public final class Blaze3DRenderPath {
     private static final AtomicBoolean warnedRuntimeFailure = new AtomicBoolean(false);
     private static final Map<BuiltModel, Blaze3DModelMesh> meshCache = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
-    private static final Vector3f overlayScratch = new Vector3f();
+    /**
+     * {@code DynamicTransforms.ModelOffset}: a view-space translation the vertex stage adds to every
+     * position. The bone-skin shader ignores it, and the historic code wrote the packed overlay there --
+     * which is an overlay UV, not an offset. Any pipeline built from a snippet that does read
+     * {@code ModelOffset} would displace the model by {@code packedOverlay} blocks, so keep it zero.
+     */
+    private static final Vector3f NO_MODEL_OFFSET = new Vector3f();
+    private static final AtomicBoolean warnedStaleDynamicTransform = new AtomicBoolean(false);
     private static final AtomicBoolean reportedStorageDraw = new AtomicBoolean();
 
     private Blaze3DRenderPath() {
@@ -104,9 +111,8 @@ public final class Blaze3DRenderPath {
     public static final class PreparedDraw implements AutoCloseable {
         private final Blaze3DModelMesh mesh;
         private final VulkanBoneBufferPool.Lease bones;
-        private com.mojang.blaze3d.buffers.GpuBufferSlice dynamic;
+        private final Matrix4f preparePhaseModelView = new Matrix4f();
         private final Vector4f color;
-        private final int packedOverlay;
         private final GpuTextureView texture, overlay, lightmap;
         private final GpuSampler sampler;
         private final int partMask;
@@ -117,15 +123,22 @@ public final class Blaze3DRenderPath {
                 Vector4f color, int packedOverlay, GpuTextureView texture, GpuSampler sampler,
                 GpuTextureView overlay, GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
                 com.mojang.blaze3d.systems.ScissorState scissor) {
-            this.mesh = mesh; this.bones = bones; this.color = color; this.packedOverlay = packedOverlay; this.texture = texture;
+            this.mesh = mesh; this.bones = bones; this.color = color; this.texture = texture;
             this.sampler = sampler; this.overlay = overlay; this.lightmap = lightmap;
             this.partMask = partMask; this.pipeline = pipeline; this.scissor = scissor;
         }
 
+        /**
+         * Records the model-view matrix of the prepare phase for the staleness diagnostic only.
+         *
+         * <p>The matrix is deliberately not used for the draw any more: the model-view stack is per-pass
+         * state, so a capture taken while MC prepares feature groups can belong to a different pass than
+         * the one that ends up executing the geometry. Drawing with it rotated/translated the model by the
+         * wrong camera -- visible as a model that sinks into the ground or lies flat whenever the camera
+         * looks down.</p>
+         */
         public void prepareView() {
-            overlayScratch.set((float) packedOverlay, 0, 0);
-            dynamic = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-                    color, overlayScratch, IDENTITY_MATRIX);
+            preparePhaseModelView.set(RenderSystem.getModelViewMatrixCopy());
         }
 
         public void draw(RenderTarget target) {
@@ -144,7 +157,17 @@ public final class Blaze3DRenderPath {
             if (scissor.enabled()) pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
             else pass.disableScissor();
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", dynamic);
+            // Capture at execute time: this is the matrix the pass is actually running with, i.e. the same
+            // one RenderSystem.bindDefaultUniforms just bound. Never a prepare-phase leftover.
+            Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
+            if (warnedStaleDynamicTransform.compareAndSet(false, true)
+                    && !preparePhaseModelView.equals(modelView)) {
+                GpuDebugLog.warn("Blaze3D dynamic transform captured at prepare time differed from the "
+                        + "executing pass; drawing with the execute-time matrix (prepare={}, execute={})",
+                        preparePhaseModelView, modelView);
+            }
+            pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
+                    modelView, color, NO_MODEL_OFFSET, IDENTITY_MATRIX));
             pass.setUniform(VulkanBoneStorage.NAME, bones.buffer.slice());
             var clamp = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             pass.bindTexture("Sampler0", texture, sampler);
@@ -249,13 +272,7 @@ public final class Blaze3DRenderPath {
                 return false;
             }
 
-            overlayScratch.set((float) packedOverlay, 0.0f, 0.0f);
-            var dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(
-                    RenderSystem.getModelViewMatrixCopy(),
-                    new Vector4f(r, g, b, a),
-                    overlayScratch,
-                    IDENTITY_MATRIX
-            );
+
 
             // Translucent models use the entity-translucent blend pipeline; the mesh and
             // bone-buffer path are identical, only the blend state/shader differ.
@@ -274,7 +291,13 @@ public final class Blaze3DRenderPath {
             )) {
                 pass.setPipeline(pipeline);
                 RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", dynamicTransforms);
+                // Written inside the pass, with the matrix the pass executes with (see PreparedDraw).
+                pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
+                        RenderSystem.getModelViewMatrixCopy(),
+                        new Vector4f(r, g, b, a),
+                        NO_MODEL_OFFSET,
+                        IDENTITY_MATRIX
+                ));
                 pass.setUniform(VulkanBoneStorage.NAME, mesh.boneMatrixSlice());
                 pass.bindTexture("Sampler0", modelTexture.getTextureView(), modelTexture.getSampler());
                 pass.bindTexture("Sampler1", overlayTextureView, clampSampler);
