@@ -64,6 +64,9 @@ public class PlayerModelBundle {
 
     private final HandLocatorProfile handLocatorProfile;
 
+    /** Clip names the rest of the pipeline already accepts as the elytra-fly pose (GltfAnimationController). */
+    private static final String[] ELYTRA_FLY_CLIP_ALIASES = {"elytra", "glide", "gliding", "fall_flying"};
+
     private final boolean fallFlyingPitchHandledByAnimation;
 
     private final RidingAnimationPlan ridingAnimationPlan;
@@ -358,7 +361,19 @@ public class PlayerModelBundle {
         if (model == null || animations == null) {
             return false;
         }
+        // Same alias set the glTF pipeline accepts (GltfAnimationController.ELYTRA_FLY). Looking for the
+        // literal "elytra_fly" only meant any pack that names the clip elytra / glide / gliding /
+        // fall_flying was treated as "the animation does not pitch the body", so the pose stack added
+        // its own -(90 + xRot) on top of the authored one: the model appeared to flip or over-rotate.
         ClipSpec animation = animations.get("elytra_fly");
+        if (animation == null) {
+            for (String alias : ELYTRA_FLY_CLIP_ALIASES) {
+                animation = animations.get(alias);
+                if (animation != null) {
+                    break;
+                }
+            }
+        }
         if (animation == null || !animation.hasKeyframes() || animation.raw().boneAnimations == null) {
             return false;
         }
