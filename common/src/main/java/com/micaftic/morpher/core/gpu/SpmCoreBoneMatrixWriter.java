@@ -381,18 +381,23 @@ public final class SpmCoreBoneMatrixWriter {
         // fallback. When a split pass (NON_GLOW / GLOW) runs on the shared perFrameBoneBuffer,
         // pass the native pass filter and disable persistentOutput so static bones never inherit
         // hidden flags left in `out` by the sibling pass.
-        int nativePass = (effectivePass == BoneRenderPass.ALL || dynamicGlow)
-                ? dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL
-                : (effectivePass == BoneRenderPass.GLOW
-                        ? dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_GLOW
-                        : dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_NON_GLOW);
+        // The native pass filter keys on the model's static glow array, while the Java path below
+        // keys on the live state buffer (which carries ysm.bone_glow overrides). Choosing between
+        // them per frame made the hidden flag flip for every bone the two disagree about: with the
+        // animation toggling `dynamicGlow`, those bones appeared and disappeared a few frames
+        // apart - reported as the glow parts flickering at frame rate. The native side now only
+        // computes matrices; the pass split is decided in exactly one place, below.
+        int nativePass = dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL;
         boolean persistentOutput = effectivePass == BoneRenderPass.ALL;
         if (writeEvaluatedNative(cache, boneCount, rootPose, rootNormal, boneParams, stateBuffer,
                 packedLight, out, floatTail, nativePass, persistentOutput)) {
             if (model.hasGlowBones() || dynamicGlow) {
                 patchGlowTails(model.bakedBones, stateBuffer, packedLight, out, floatTail);
             }
-            if (effectivePass != BoneRenderPass.ALL && dynamicGlow) {
+            if (effectivePass != BoneRenderPass.ALL) {
+                // Only ever raises the flag, never clears it: the native writer already hid bones
+                // that are not visible at all, and this must not undo that.
+
                 boolean wantGlow = effectivePass == BoneRenderPass.GLOW;
                 for (int i = 0; i < boneCount; i++) {
                     if (isBoneGlowing(model.bakedBones.get(i), i, stateBuffer) != wantGlow) {
