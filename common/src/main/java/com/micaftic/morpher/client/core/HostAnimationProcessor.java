@@ -174,6 +174,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private long mirrorClockLastNanos;
     private long mirrorClockPhase;
     private boolean hasAfterFrameHooks;
+    private boolean hasPlayerInitScripts;
     private boolean hasSoundOverrideScripts;
     /** {@link #prefetchKnownCalls()} already walked this assembly. */
     private boolean callsPrefetched;
@@ -362,6 +363,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
         MolangHooks hooks = buildHooks(this.eventScripts, this.registeredHookVarNames);
         this.hasAfterFrameHooks = !hooks.afterFrame().isEmpty();
+        this.hasPlayerInitScripts = this.eventScripts != null && !toProgramList(this.eventScripts.get("player_init")).isEmpty();
         this.hasSoundOverrideScripts = detectSoundOverrideScripts(this.eventScripts);
         this.mirrorClockStarted = false;
         this.mirrorClockLastNanos = 0L;
@@ -555,7 +557,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
 
         long phaseCommandsDone = System.nanoTime();
-        Map<MolangHooks.Phase, List<MolangValue>> hookArgs = buildHookArguments();
+        boolean isFirstCodedEval = this.lastEvaluatedCodedStep < 0L;
+        boolean deferRoamingSyncForInit = isFirstCodedEval
+                && this.hasPlayerInitScripts
+                && this.pendingRoamingSync
+                && this.roamingStruct != null;
+        Map<String, Float> initRoamingOverlay = deferRoamingSyncForInit
+                ? snapshotAllRoaming(this.roamingStruct)
+                : Map.of();
+        Map<MolangHooks.Phase, List<MolangValue>> hookArgs = buildHookArguments(isFirstCodedEval, deferRoamingSyncForInit);
         SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, commands, hookArgs);
         int baseInputsCallCount = sampledCalls.size();
         long phaseInputsDone = System.nanoTime();
@@ -630,6 +640,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     // Propagate roaming variable writes back into RoamingStruct for server sync
                     if (advancedStep) {
                         syncRoamingFromCore();
+                        if (!initRoamingOverlay.isEmpty() && this.roamingStruct != null) {
+                            initRoamingOverlay.forEach(this.roamingStruct::putFloat);
+                            this.adhocVariables.put("roaming", this.roamingStruct.toMolangStruct());
+                            this.lastRoamingRevision = this.roamingStruct.revision();
+                            this.pendingRoamingSync = true;
+                        }
                         long stepDelta = previousStep >= 0L ? (frame.step() - previousStep) : 0L;
                         this.previousPose = (stepDelta == 1L && this.lastPose != null) ? this.lastPose : pose;
                         // 只读探针（-Dsm.hair.debug=true）：Trissy 这类模型把弹簧积分器手写进 v.*，
@@ -1524,6 +1540,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.mirrorClockLastNanos = 0L;
         this.mirrorClockPhase = 0L;
         this.hasAfterFrameHooks = false;
+        this.hasPlayerInitScripts = false;
         this.hasSoundOverrideScripts = false;
         this.cachedDrivenRotationBones.clear();
         this.lastSeekSeconds = -1.0;
@@ -1683,6 +1700,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         return false;
     }
 
+    public boolean hasPendingExpressions() {
+        return !this.pendingExpressions.isEmpty();
+    }
+
     public boolean isDisabled() {
         return !this.initialized || this.codedCollection == null;
     }
@@ -1742,12 +1763,30 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
     }
 
-    private Map<MolangHooks.Phase, List<MolangValue>> buildHookArguments() {
+    private static Map<String, Float> snapshotAllRoaming(@Nullable RoamingStruct struct) {
+        if (struct == null) {
+            return Map.of();
+        }
+        Map<String, Float> out = new LinkedHashMap<>();
+        struct.forEachVar(name -> {
+            if (!name.isBlank() && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH) {
+                float value = struct.getFloat(name);
+                if (Float.isFinite(value)) {
+                    out.put(name, value);
+                }
+            }
+        });
+        return out.isEmpty() ? Map.of() : out;
+    }
+
+    private Map<MolangHooks.Phase, List<MolangValue>> buildHookArguments(
+            boolean isFirstCodedEval,
+            boolean deferRoamingSyncForInit) {
         if (!this.pendingRoamingSync && !this.pendingScalarSync) {
             return Map.of();
         }
         MolangValue roamingVal = this.adhocVariables.get("roaming");
-        boolean syncRoaming = this.pendingRoamingSync && roamingVal != null;
+        boolean syncRoaming = !deferRoamingSyncForInit && this.pendingRoamingSync && roamingVal != null;
         boolean syncScalar = this.pendingScalarSync && !this.pendingScalarVars.isEmpty();
         if (!syncRoaming && !syncScalar) {
             return Map.of();
@@ -1763,9 +1802,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 syncRoaming ? roamingVal : MolangValue.missing(),
                 MolangValue.number(syncScalar && scalarStruct != MolangValue.missing() ? 1.0 : 0.0),
                 scalarStruct);
-        return Map.of(
-                MolangHooks.Phase.INITIALIZE, args,
-                MolangHooks.Phase.BEFORE_STEP, args);
+        if (isFirstCodedEval && !this.hasPlayerInitScripts) {
+            // No player_init scripts: seed v.roaming and scalar overrides once during INITIALIZE
+            // without running syncProgram a second time in BEFORE_STEP on step 0.
+            return Map.of(MolangHooks.Phase.INITIALIZE, args);
+        }
+        // When player_init exists on step 0, INITIALIZE runs player_init first so defaults are
+        // established, and BEFORE_STEP overlays scalar overrides (null-coalescing) while restored
+        // v.roaming.* entries are merged via initRoamingOverlay without wiping untouched defaults.
+        return Map.of(MolangHooks.Phase.BEFORE_STEP, args);
     }
 
     private static Map<String, MolangProgram> toCorePrograms(Map<String, HostMolangScript> scripts) {

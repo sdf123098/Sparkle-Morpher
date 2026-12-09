@@ -79,7 +79,8 @@ public final class MolangOption {
         ClientMotionSources.beginEdit(animatable);
         com.micaftic.morpher.cloud.client.CloudEntityMotionSync.rememberSetting(animatable, control, expr);
         animatable.executeExpression(script, true, false, null);
-        if (!HostMolangRegistry.isRoamingVariableAssignment(expr)) {
+        boolean roamingOnly = HostMolangRegistry.isRoamingVariableAssignment(expr);
+        if (!roamingOnly) {
             ClientMotionSources.expression(animatable, expr, java.util.List.of());
         }
         // 旧内核（2.3.x geckolib）是「写变量立即生效」；2.4 的 HostAnimationProcessor.execute 只把
@@ -87,6 +88,25 @@ public final class MolangOption {
         // （单机）或该模型本帧不再求值，于是部件开关点了没反应、"模型设置里看不到部件变化"。
         // 这里在写入后同步跑一次该 animatable 的求值，把队列里的赋值立刻落进变量表。
         applyPendingNow(animatable);
+        persistLocalSetting(animatable, control, expr, roamingOnly);
+    }
+
+    public static void flushPending(HostAnimatable<?> animatable) {
+        applyPendingNow(animatable);
+    }
+
+    private static void persistLocalSetting(HostAnimatable<?> animatable, String control, String expr, boolean roamingOnly) {
+        if (!(animatable instanceof com.micaftic.morpher.capability.PlayerCapability cap) || !cap.isLocalPlayerModel()) {
+            return;
+        }
+        String modelId = cap.getLocalSettingsModelId();
+        if (modelId == null || modelId.isBlank()) {
+            return;
+        }
+        if (!roamingOnly) {
+            com.micaftic.morpher.util.LocalModelSettingsStore.saveControl(modelId, control, expr);
+        }
+        cap.flushLocalSettingsChanges();
     }
 
     /**
