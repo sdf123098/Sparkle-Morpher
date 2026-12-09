@@ -495,6 +495,51 @@ class YsmPackRuntimeHarnessTest {
                     + " onEntry=" + initial.onEntry().size() + " onExit=" + initial.onExit().size());
         }
 
+        // ---- A/B: 生成器只能驱动它 pick() 得到的骨；先看骨架里到底有哪些腿/臂骨。
+        // EngineBasicActionClips.pick() 试 LeftLeg/LeftThigh/LeftUpperLeg，火花 645 骨的实际命名必须对得上，
+        // 否则 build() 只驱动部分骨（甚至返回 null），台架必须把这件事变成数字。
+        List<String> limbBones = new ArrayList<>();
+        for (String boneName : skeleton.names()) {
+            String lower = boneName.toLowerCase(Locale.ROOT);
+            if (lower.contains("leg") || lower.contains("thigh") || lower.contains("arm")) {
+                limbBones.add(boneName);
+            }
+        }
+        System.out.println(PREFIX + "skeleton limb bones (leg/thigh/arm)=" + limbBones.size()
+                + " " + limbBones.subList(0, Math.min(24, limbBones.size())));
+        for (String candidate : new String[]{"LeftLeg", "RightLeg", "LeftArm", "RightArm", "Head",
+                "AllBody", "Body", "Root", "UpBody"}) {
+            System.out.println(PREFIX + "  limb candidate " + candidate + " present="
+                    + new LinkedHashSet<>(skeleton.names()).contains(candidate));
+        }
+
+        // ---- A: 哪个控制器状态真的在播 walk —— 权重链决定「生成的 clip 有没有被播」。
+        // 火花的 walk 状态权重是 !ctrl.tac_hold_gun && !ctrl.hold(…) && ctrl.parcool_state == ''，
+        // 实际生效的可能是 slashblade:walk / tac:walk（权重链不同）。这里把每条引用 walk 的混合项
+        // 连同它的权重表达式原文打出来，不猜。
+        int walkBlends = 0;
+        for (Map.Entry<String, ControllerSpec> entry : controllerSpecs.entrySet()) {
+            for (Map.Entry<String, HostAnimationAssets.ControllerStateSpec> state
+                    : entry.getValue().states().entrySet()) {
+                for (HostAnimationAssets.BlendEntry anim : state.getValue().animations()) {
+                    String clipName = anim.animationName();
+                    if (clipName == null) {
+                        continue;
+                    }
+                    String lower = clipName.toLowerCase(Locale.ROOT);
+                    if (!(lower.equals("walk") || lower.endsWith(":walk"))) {
+                        continue;
+                    }
+                    walkBlends++;
+                    System.out.println(PREFIX + "  walkBlend " + entry.getKey() + "/" + state.getKey()
+                            + " clip=" + clipName
+                            + " inLibrary=" + library.hasClip(clipName)
+                            + " weight=" + (anim.weight() == null ? "-" : anim.weight().source()));
+                }
+            }
+        }
+        System.out.println(PREFIX + "walkBlend entries=" + walkBlends);
+
         // ---- longest clips (a pathological clip shows up here)
         List<String> longest = new ArrayList<>();
         for (Map.Entry<String, ClipSpec> clip : mergedClips.entrySet()) {
@@ -877,6 +922,9 @@ class YsmPackRuntimeHarnessTest {
                 }
             }
         }
+        // 注意：下面这一段用 HostAnimationAssets.sampleClipAt，查询表里只有 anim_time / life_time /
+        // delta_time，没有 ground_speed —— 兜底生成的 walk/run/jump 通道在这里必然读 0（它们的振幅就是
+        // ground_speed 的系数）。带宿主查询的判据是下面的 "library walk speed=" 与 WALK-CHECK 两段。
         for (String clipName : probeClips) {
             if (!library.hasClip(clipName)) {
                 System.out.println(PREFIX + "  sample " + clipName + " -> NOT IN LIBRARY");
@@ -916,6 +964,132 @@ class YsmPackRuntimeHarnessTest {
                     + " " + clipChannelSummary.getOrDefault(clipName, ""));
         }
 
+        // ---- 走路：把宿主状态快照设成 ctrl=walk（ground_speed>0.3），让**真控制器图**自己选 clip，
+        // 逐帧量姿态相对 bind 的最大旋转。这是「引擎兜底生成的 walk 有没有让模型走起来」的判据：
+        // 合成命令只能证明 clip 本身能算，真控制器图才能证明玩家走路时它真的被播出来。
+        boolean walkNeedsFallback = false;
+        {
+            ClipSpec authoredWalk = mergedClips.get("walk");
+            Set<String> boneNames = new LinkedHashSet<>(skeleton.names());
+            walkNeedsFallback = authoredWalk == null
+                    || HostAnimationAssets.isDeadPoseClip(authoredWalk, boneNames)
+                    || HostAnimationAssets.isDegenerateLocomotionClip(authoredWalk, "walk", boneNames);
+        }
+        // ---- C in situ: 库里的 walk 到底是作者那 2 条常量通道，还是兜底生成的那张 6 骨 Molang 图？
+        // 直接在**真实包编译出的库**上带 ground_speed 采样，看腿的数值随 anim_time 变不变。
+        if (library.hasClip("walk")) {
+            System.out.println(PREFIX + "library walk summary=" + library.clipSummary("walk"));
+            int leftLeg = skeleton.names().indexOf("LeftLeg");
+            int rightLeg = skeleton.names().indexOf("RightLeg");
+            for (double speed : new double[]{0.0, 0.6}) {
+                StringBuilder row = new StringBuilder(PREFIX + "  library walk speed=" + fmt(speed) + ":");
+                for (double t : new double[]{0.0, 0.05, 0.1, 0.15, 0.2}) {
+                    dev.spm.core.scene.MolangContext context = new dev.spm.core.scene.MolangContext(
+                            Map.of("ground_speed", speed, "anim_time", t, "life_time", t, "delta_time", 1 / 60.0),
+                            Map.of(), Map.of(),
+                            new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken()));
+                    try {
+                        BonePose pose = library.sample("walk", t, context, bindPose);
+                        float[] rot = pose.rotations();
+                        row.append(" t=").append(fmt(t))
+                                .append(" L=").append(fmt(rot[leftLeg * 3]))
+                                .append(" R=").append(fmt(rot[rightLeg * 3]));
+                    } catch (Throwable th) {
+                        row.append(" t=").append(fmt(t)).append(" threw ").append(th.getMessage());
+                    }
+                }
+                System.out.println(row);
+            }
+        } else {
+            System.out.println(PREFIX + "library walk MISSING");
+        }
+
+        {
+            // 播放层隔离：不经过包的控制器图，直接让一个宿主槽播 walk。若这里腿不动，问题在播放器/
+            // 姿态写入；若这里腿动而真控制器图不动，问题在权重链（哪个 clip 真的被选）。
+            List<CodedControllerDefinition> only = List.of(
+                    CodedControllerDefinition.hostDriven("player.main", 0.0, false));
+            Map<String, CodedControllerCommand> play = new LinkedHashMap<>();
+            play.put("player.main", new CodedControllerCommand(
+                    CodedPlayDecision.CONTINUE, "walk", CodedLoopMode.LOOP, 0.0, 1.0, false, false));
+            WalkMotion forced = measureWalk(library, bindPose, skeleton, only, queries,
+                    "walk", 6800L, 0.6, 40, budgetSteps, budgetDepth, play);
+            System.out.println(PREFIX + "forced-slot walk clip (no pack controllers): frames=" + forced.frames
+                    + " maxRotDelta=" + fmt(forced.maxDelta) + "rad on=" + forced.bestBone
+                    + " limbSwing=" + forced.limbSwing());
+        }
+
+        {
+            // 消融：一次只装一个控制器，看谁把腿的摆动带进最终姿态、谁又把 walk 的摆动盖掉。
+            for (int idx = 0; idx < defs.size(); idx++) {
+                WalkMotion single = measureWalk(library, bindPose, skeleton, List.of(defs.get(idx)), queries,
+                        "walk", 7000L + idx * 200L, 0.6, 40, budgetSteps, budgetDepth);
+                System.out.println(PREFIX + "  walkAblation only=" + defs.get(idx).name()
+                        + " limbSwing=" + single.limbSwing());
+            }
+        }
+
+        // ---- A(raw): 控制器状态里的权重字符串原文。BlendEntry.weight()==null 的意思只能是
+        // 「作者没写权重」，不能是「权重表达式被丢了」——两者对走路的影响完全不同，必须看原文。
+        for (RawYsmModel.RawAnimationControllerFile controllerFile : raw.mainEntity.animationControllerFiles) {
+            for (RawYsmModel.RawAnimationController controller : controllerFile.controllers.values()) {
+                for (RawYsmModel.RawControllerState state : controller.states) {
+                    boolean mentions = false;
+                    for (Map.Entry<String, String> anim : state.animations) {
+                        String lower = anim.getKey() == null ? "" : anim.getKey().toLowerCase(Locale.ROOT);
+                        if (lower.equals("walk") || lower.equals("fly") || lower.endsWith(":walk")) {
+                            mentions = true;
+                        }
+                    }
+                    if (!mentions) {
+                        continue;
+                    }
+                    System.out.println(PREFIX + "rawController " + controller.animationName
+                            + " state=" + state.name + " initial=" + controller.initialState);
+                    for (Map.Entry<String, String> anim : state.animations) {
+                        System.out.println(PREFIX + "    rawBlend " + anim.getKey() + " weight=["
+                                + anim.getValue() + "]");
+                    }
+                    for (Map.Entry<String, String> transition : state.transitions) {
+                        System.out.println(PREFIX + "    rawTransition " + transition.getKey() + " if ["
+                                + transition.getValue() + "]");
+                    }
+                }
+            }
+        }
+
+        WalkMotion walking = measureWalk(library, bindPose, skeleton, defs, queries,
+                "walk", 6000L, 0.6, 40, budgetSteps, budgetDepth);
+        WalkMotion standing = measureWalk(library, bindPose, skeleton, defs, queries,
+                "idle", 6500L, 0.0, 20, budgetSteps, budgetDepth);
+        System.out.println(PREFIX + "walk(ctrl=walk, ground_speed=0.6): frames=" + walking.frames
+                + " framesMoved>0.1rad=" + walking.movedFrames
+                + " maxRotDelta=" + fmt(walking.maxDelta) + "rad on=" + walking.bestBone
+                + " limbSwing=" + walking.limbSwing()
+                + " selectedClips=" + limit(walking.selected, 8));
+        System.out.println(PREFIX + "stand(ctrl=idle, ground_speed=0): frames=" + standing.frames
+                + " maxRotDelta=" + fmt(standing.maxDelta) + "rad on=" + standing.bestBone
+                + " limbSwing=" + standing.limbSwing());
+        System.out.println(PREFIX + "WALK-CHECK needsFallback=" + walkNeedsFallback
+                + " walkLegSwing=" + fmt(walking.swing("LeftLeg")) + "/" + fmt(walking.swing("RightLeg"))
+                + "/" + fmt(walking.swing("LeftArm")) + "/" + fmt(walking.swing("RightArm")) + "rad"
+                + " standLegSwing=" + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg"))
+                + "/" + fmt(standing.swing("LeftArm")) + "/" + fmt(standing.swing("RightArm")) + "rad");
+        if (walkNeedsFallback) {
+            // 兜底生成器存在的唯一理由就是这一条：作者把 walk 存成了常量姿势，走路必须还有可见摆动；
+            // 站立时必须保持静止（振幅按 ground_speed 收为 0）。
+            org.junit.jupiter.api.Assertions.assertTrue(walking.maxDelta > 0.1,
+                    "engine-generated walk must swing the limbs while walking; measured max rotation delta vs bind = "
+                            + fmt(walking.maxDelta) + "rad on " + walking.bestBone);
+            org.junit.jupiter.api.Assertions.assertTrue(walking.swing("LeftLeg") > 0.1
+                            || walking.swing("RightLeg") > 0.1,
+                    "the leg must swing while ctrl=walk and ground_speed>0.3; measured swing left/right = "
+                            + fmt(walking.swing("LeftLeg")) + "/" + fmt(walking.swing("RightLeg")) + "rad");
+            org.junit.jupiter.api.Assertions.assertTrue(standing.swing("LeftLeg") < 0.1
+                            && standing.swing("RightLeg") < 0.1,
+                    "a standing host (ground_speed=0) must keep the author pose; measured leg swing = "
+                            + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg")) + "rad");
+        }
         // ---- 300 frames at 60Hz, production retry semantics
         Map<MolangBindings.Call, MolangValue> calls = new LinkedHashMap<>();
         // PRODUCTION MIRROR: HostAnimationProcessor.prefetchKnownCalls() fills knownCallRequests from
@@ -1323,6 +1497,148 @@ class YsmPackRuntimeHarnessTest {
             }
         }
 
+    }
+
+    // ---------------------------------------------------------------- walk motion
+
+    /** Bones a generated locomotion clip is supposed to drive, sampled by name when present. */
+    private static final List<String> LIMB_PROBES = List.of(
+            "LeftLeg", "RightLeg", "LeftArm", "RightArm", "Head", "AllBody");
+
+    /**
+     * One "would the player see it move" measurement: run the pack's <b>own</b> controller graph with a
+     * fixed host state snapshot ({@code ctrl=<action>}, {@code ground_speed=<speed>}) and keep, per limb
+     * bone, the range each rotation component takes over the run.
+     *
+     * <p>Range, not "delta vs bind", is the honest signal: other clips in a 645-bone pack legitimately
+     * pin a bone away from its bind pose (火花's sword-hand chain sits at 1.7 rad), so a delta-vs-bind
+     * number cannot tell "this bone is held in a pose" from "this bone swings". A bone that only holds a
+     * pose has range 0; a walk cycle has range ≈ its amplitude.</p>
+     */
+    private record WalkMotion(int frames, int movedFrames, double maxDelta, String bestBone,
+                              Set<String> selected, Map<String, double[]> ranges) {
+        double swing(String bone) {
+            double[] range = ranges.get(bone);
+            return range == null ? 0.0 : Math.max(0.0, range[1] - range[0]);
+        }
+
+        String limbSwing() {
+            StringBuilder text = new StringBuilder();
+            for (String bone : LIMB_PROBES) {
+                if (ranges.get(bone) == null) {
+                    continue;
+                }
+                if (text.length() > 0) {
+                    text.append(' ');
+                }
+                text.append(bone).append('=').append(fmt(swing(bone)));
+            }
+            return text.toString();
+        }
+    }
+
+    private static WalkMotion measureWalk(
+            PoseAnimationLibrary library, BonePose bindPose, Skeleton skeleton,
+            List<CodedControllerDefinition> defs, Map<String, Double> baseQueries,
+            String action, long firstFrameId, double groundSpeed, int frames,
+            int budgetSteps, int budgetDepth) {
+        return measureWalk(library, bindPose, skeleton, defs, baseQueries, action, firstFrameId,
+                groundSpeed, frames, budgetSteps, budgetDepth, Map.of());
+    }
+
+    private static WalkMotion measureWalk(
+            PoseAnimationLibrary library, BonePose bindPose, Skeleton skeleton,
+            List<CodedControllerDefinition> defs, Map<String, Double> baseQueries,
+            String action, long firstFrameId, double groundSpeed, int frames,
+            int budgetSteps, int budgetDepth, Map<String, CodedControllerCommand> commands) {
+        Map<String, Double> queries = new LinkedHashMap<>(baseQueries);
+        for (Map.Entry<String, MolangValue> entry : com.micaftic.morpher.client.core.CoreVanillaController
+                .snapshot(Set.of(action), false, false, false).entrySet()) {
+            queries.put(entry.getKey(), entry.getValue().number());
+        }
+        queries.put("ground_speed", groundSpeed);
+        queries.put("vertical_speed", 0.0);
+        queries.put("walk_distance", groundSpeed);
+        queries.put("modified_distance_moved", groundSpeed);
+        queries.put("is_on_ground", 1.0);
+        Map<MolangBindings.Call, MolangValue> calls = new LinkedHashMap<>();
+        CodedAnimationCollection collection = new CodedAnimationCollection(
+                library, bindPose, defs, 12, 0x5EEDL, Map.of(), MolangHooks.empty(),
+                new MolangVariableScope());
+        Map<String, double[]> ranges = new LinkedHashMap<>();
+        Set<String> selected = new LinkedHashSet<>();
+        float[] bindRot = bindPose.rotations();
+        double maxDelta = 0.0;
+        String bestBone = "-";
+        int movedFrames = 0;
+        int ran = 0;
+        for (int i = 0; i < frames; i++) {
+            long frameId = firstFrameId + i;
+            double seconds = frameId / 60.0;
+            queries.put("life_time", seconds);
+            queries.put("anim_time", seconds);
+            CodedPoseFrame frame = null;
+            for (int attempt = 1; attempt <= 128; attempt++) {
+                ScriptBudget budget = new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken());
+                SceneInputs inputs = new SceneInputs(queries, new MolangBindings(Map.of(), calls), true,
+                        SceneInputs.SyncMode.HOST, Map.of(), commands);
+                try {
+                    frame = collection.evaluate(frameId, frameId * FRAME_NANOS, inputs, budget);
+                    break;
+                } catch (MolangException missing) {
+                    var request = missing.bindingRequest().orElse(null);
+                    if (request == null || calls.containsKey(request)) {
+                        System.out.println(PREFIX + "  " + action + " frame threw: " + missing.getMessage());
+                        break;
+                    }
+                    calls.put(request, MolangValue.number(0.0));
+                } catch (Throwable th) {
+                    System.out.println(PREFIX + "  " + action + " frame threw "
+                            + th.getClass().getSimpleName() + ": " + th.getMessage());
+                    break;
+                }
+            }
+            if (frame == null) {
+                break;
+            }
+            ran++;
+            for (CodedControllerSnapshot snap : frame.controllers()) {
+                if (snap.contributing() && snap.selectedClip() != null && !snap.selectedClip().isBlank()) {
+                    selected.add(snap.name() + "=" + snap.selectedClip());
+                }
+            }
+            float[] rot = frame.pose().rotations();
+            double frameMax = 0.0;
+            int bones = Math.min(rot.length, bindRot.length) / 3;
+            for (int bone = 0; bone < bones; bone++) {
+                String name = skeleton.names().get(bone);
+                double[] range = ranges.get(name);
+                if (range != null || LIMB_PROBES.contains(name)) {
+                    if (range == null) {
+                        range = new double[]{Double.MAX_VALUE, -Double.MAX_VALUE};
+                        ranges.put(name, range);
+                    }
+                    for (int c = 0; c < 3; c++) {
+                        range[0] = Math.min(range[0], rot[bone * 3 + c]);
+                        range[1] = Math.max(range[1], rot[bone * 3 + c]);
+                    }
+                }
+                double delta = Math.max(Math.abs(rot[bone * 3] - bindRot[bone * 3]),
+                        Math.max(Math.abs(rot[bone * 3 + 1] - bindRot[bone * 3 + 1]),
+                                Math.abs(rot[bone * 3 + 2] - bindRot[bone * 3 + 2])));
+                if (delta > frameMax) {
+                    frameMax = delta;
+                    if (delta > maxDelta) {
+                        maxDelta = delta;
+                        bestBone = name;
+                    }
+                }
+            }
+            if (frameMax > 0.1) {
+                movedFrames++;
+            }
+        }
+        return new WalkMotion(ran, movedFrames, maxDelta, bestBone, selected, ranges);
     }
 
     private static void print(Report r, String tag) {

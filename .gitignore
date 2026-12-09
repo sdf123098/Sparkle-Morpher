@@ -141,3 +141,4 @@ __pycache__/
 .xdg/
 token/
 $HOME/.gradle/
+/logs/
