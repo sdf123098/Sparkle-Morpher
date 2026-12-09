@@ -420,6 +420,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // clock is clamped to maxSteps and the rest of the frame's steps are DROPPED — the base moves to
         // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
         int maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        if ((frameId & 63L) == 0L) {
+            // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
+            // few times a second so a settings change applies without a restart. The bridge resolves
+            // the reflective handle once and skips an unchanged value, so this is not a per-frame cost.
+            TimelineBudgetBridge.apply(HostAnimatable.configuredTimelineInstructionBudget());
+        }
         if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
                     nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId);

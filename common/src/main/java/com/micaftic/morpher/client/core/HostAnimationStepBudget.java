@@ -69,6 +69,28 @@ public final class HostAnimationStepBudget {
     private int dropEvents;
 
     /**
+     * Consecutive over-budget frames before the ceiling drops to one step.
+     *
+     * <p>Why adapt at all: at 30 FPS a ceiling of 2 still lets every frame catch up (the clock asks for
+     * 2 steps), so the animation cost stays at two full evaluations per frame and the frame time never
+     * recovers — the client sits at 30 FPS with the whole budget spent on animation. Dropping to one
+     * step halves that cost and lets the frame rate climb back; the streak guard keeps a single slow
+     * frame (a chunk rebuild, a dimension change) from flipping the ceiling.</p>
+     */
+    public static final int ADAPT_DOWN_AFTER_FRAMES = 8;
+
+    /** Consecutive in-budget frames before the ceiling returns to the configured value (about 1.5 s at 60 FPS). */
+    public static final int ADAPT_UP_AFTER_FRAMES = 90;
+
+    private boolean adaptedDown;
+    private int configuredCeiling;
+    private int overStreak;
+    private int insideStreak;
+    private long lastDroppedPerFrame;
+    private int lastTargetSteps;
+    private int lastExecutedSteps;
+
+    /**
      * Outcome of one clamp.
      *
      * @param nanos       clock value to hand to the core (equal to the input when inside budget)
@@ -100,24 +122,75 @@ public final class HostAnimationStepBudget {
             // Switch off, or a clock that went backwards (entity respawn / dimension change): pass the
             // live clock through untouched. Never clamp here — the core rejects a regressing clock.
             this.lastClampedNanos = nowNanos;
+            this.adaptedDown = false;
+            this.configuredCeiling = 0;
+            this.overStreak = 0;
+            this.insideStreak = 0;
             return new Clamp(nowNanos, 0L, 0L, false, false);
         }
+        this.configuredCeiling = maxSteps;
+        int allowed = allowedSteps(maxSteps);
         long targetSteps = stepsBetween(clockNanos, nowNanos, clockPhase);
-        if (targetSteps <= maxSteps) {
+        this.lastTargetSteps = (int) Math.min(Integer.MAX_VALUE, targetSteps);
+        if (targetSteps <= allowed) {
             this.lastClampedNanos = nowNanos;
+            this.lastDroppedPerFrame = 0L;
+            this.lastExecutedSteps = (int) targetSteps;
+            this.overStreak = 0;
+            if (this.insideStreak < Integer.MAX_VALUE) {
+                this.insideStreak++;
+            }
+            if (this.insideStreak >= ADAPT_UP_AFTER_FRAMES) {
+                this.adaptedDown = false;
+            }
             return new Clamp(nowNanos, targetSteps, 0L, false, false);
         }
-        long dropped = targetSteps - maxSteps;
+        long dropped = targetSteps - allowed;
         this.droppedSteps += dropped;
         this.dropEvents += 1;
+        this.lastDroppedPerFrame = dropped;
+        this.lastExecutedSteps = allowed;
+        this.insideStreak = 0;
+        if (this.overStreak < Integer.MAX_VALUE) {
+            this.overStreak++;
+        }
+        if (this.overStreak >= ADAPT_DOWN_AFTER_FRAMES) {
+            // Sustained overload: stop paying two evaluations per frame and let the frame rate recover.
+            this.adaptedDown = true;
+        }
         // ceil((maxSteps * 1s - phase) / 60): the exact clock value that makes FixedStepClock execute
         // maxSteps steps, because ceil keeps (delta * 60 + phase) >= maxSteps * 1s while staying below
         // (maxSteps + 1) * 1s.
-        long numerator = maxSteps * NANOS_PER_SECOND - clockPhase;
+        long numerator = (long) allowed * NANOS_PER_SECOND - clockPhase;
         long clampedDelta = (numerator + STEPS_PER_SECOND - 1L) / STEPS_PER_SECOND;
         long clampedNanos = clockNanos + clampedDelta;
         this.lastClampedNanos = clampedNanos;
         return new Clamp(clampedNanos, targetSteps, dropped, true, this.dropEvents % REPORT_EVERY_DROPS == 0);
+    }
+
+    /** Steps this frame is allowed to execute: the configured ceiling, or one while the floor is engaged. */
+    private int allowedSteps(int configured) {
+        return this.adaptedDown ? 1 : configured;
+    }
+
+    /** Steps the configured ceiling currently allows ({@code 1} while the adaptive floor is engaged). */
+    public int effectiveCeiling() {
+        return this.adaptedDown ? 1 : this.configuredCeiling;
+    }
+
+    /** Steps dropped by the most recent frame. */
+    public long lastDroppedSteps() {
+        return this.lastDroppedPerFrame;
+    }
+
+    /** Steps the live clock asked for on the most recent frame. */
+    public int lastTargetSteps() {
+        return this.lastTargetSteps;
+    }
+
+    /** Steps the most recent frame actually executed. */
+    public int lastExecutedSteps() {
+        return this.lastExecutedSteps;
     }
 
     /** Steps the live clock would execute between two clock positions, exactly as FixedStepClock counts them. */
@@ -145,5 +218,12 @@ public final class HostAnimationStepBudget {
         this.lastClampedNanos = -1L;
         this.droppedSteps = 0L;
         this.dropEvents = 0;
+        this.adaptedDown = false;
+        this.configuredCeiling = 0;
+        this.overStreak = 0;
+        this.insideStreak = 0;
+        this.lastDroppedPerFrame = 0L;
+        this.lastTargetSteps = 0;
+        this.lastExecutedSteps = 0;
     }
 }

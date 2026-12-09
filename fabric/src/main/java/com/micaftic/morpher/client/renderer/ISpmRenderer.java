@@ -24,6 +24,8 @@ import java.util.Arrays;
 public interface ISpmRenderer<T extends HostAnimatable<?>> {
     /** Glow diagnostics, opt-in via -Dsm.glow.debug=true; no behavior change. */
     boolean GLOW_DEBUG = Boolean.getBoolean("sm.glow.debug");
+    /** 「柔边材质已并入共享实例」的一次性提示，避免每帧刷日志。 */
+    java.util.concurrent.atomic.AtomicBoolean GLOW_SOFT_MERGED_NOTICE = new java.util.concurrent.atomic.AtomicBoolean();
     int GLOW_DEBUG_EVERY = 120;
     java.util.concurrent.atomic.AtomicLong GLOW_DEBUG_TICKS = new java.util.concurrent.atomic.AtomicLong();
 
@@ -179,10 +181,12 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
     /**
      * Material for the glow-only pass.
      *
-     * <p>With {@code GlowAdditiveBlend} on (default) glow bones go through
-     * {@link GlowAdditiveRenderTypes}: additive blending, so a soft-alpha glow texture accumulates
-     * light instead of being flattened into a hard cutout silhouette. With it off the historical
-     * material ({@code entityTranslucentEmissive}) is kept, which is a plain full-bright cutout.</p>
+     * <p><b>只用一个共享实例。</b>{@code RenderType} 的身份决定半透明批次：曾经为了「柔边光环」另建
+     * {@code sparkle_morpher_glow_soft}（管线其实与 {@code entityTranslucentEmissive} 完全相同，
+     * 见 {@link GlowAdditiveRenderTypes#create}），结果发光骨被拆进独立批次、排到眼皮/脸之后；
+     * 半透明不写深度，0.15 单位厚的瞳孔薄片就被盖掉，观感是「两只眼同色」
+     * （2026-12-09 实机 A/B 定案：关掉 GlowAdditiveBlend 瞳孔恢复）。
+     * 柔边来自 alpha 混合本身，共享实例照样保留，因此这里不再区分开关。</p>
      */
     private static RenderType glowMaterial(Identifier textureLocation) {
         if (textureLocation == null) {
@@ -190,12 +194,12 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
             // be built without one, so fail loudly instead of silently drawing nothing.
             throw new IllegalStateException("glow pass requires a texture location");
         }
-        if (!ConfigPolicies.render().glowAdditiveBlend()) {
-            return RenderTypes.entityTranslucentEmissive(textureLocation);
+        if (ConfigPolicies.render().glowAdditiveBlend() && GLOW_SOFT_MERGED_NOTICE.compareAndSet(false, true)) {
+            org.slf4j.LoggerFactory.getLogger("sparkle_morpher")
+                    .info("[SM-GLOW] GlowAdditiveBlend 已并入共享发光材质：柔边保留，发光骨不再单独成批"
+                            + "（旧行为会把瞳孔薄片盖掉；该配置现已无视觉效果）");
         }
-        RenderType additive = GlowAdditiveRenderTypes.of(textureLocation);
-        // null means the additive pipeline could not be built; keep rendering rather than crash.
-        return additive != null ? additive : RenderTypes.entityTranslucentEmissive(textureLocation);
+        return RenderTypes.entityTranslucentEmissive(textureLocation);
     }
 
     private static void renderSubmittedGeometry(SubmitNodeCollector collector, VertexConsumer buffer, PoseStack.Pose pose,
