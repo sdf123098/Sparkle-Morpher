@@ -85,6 +85,55 @@ class LocalModelSettingsStoreTest {
     }
 
     @Test
+    void builtinDefaultModelSettingsArePersistedAndRestored() {
+        // 内置模型的 id 就是 "default"；早先 isValidModelId 拒绝它，内置模型的轮盘设置永远不落盘。
+        Path file = directory.resolve("settings.json");
+        int dress = BoneIds.id("dress");
+        Int2FloatOpenHashMap changes = new Int2FloatOpenHashMap();
+        changes.put(dress, 1f);
+        LocalModelSettingsStore.save(file, "default", changes);
+        LocalModelSettingsStore.saveControl(file, "default", "v.pants_change", "v.pants_change=1;v.t=1");
+
+        RoamingStruct restored = new RoamingStruct(42, null);
+        LocalModelSettingsStore.restore(file, "default", restored);
+        assertEquals(1f, restored.getProperty(dress));
+        assertEquals(java.util.Map.of("v.pants_change", "v.pants_change=1;v.t=1"),
+                LocalModelSettingsStore.readControls(file, "default"));
+    }
+
+    @Test
+    void nonRoamingControlsReplayInLastClickOrder() {
+        // v.* (非 roaming) 不进 RoamingStruct，只能按表达式回放；同一控件取最后一次，顺序按最后点击。
+        Path file = directory.resolve("settings.json");
+        LocalModelSettingsStore.saveControl(file, "model/a", "v.a", "v.a=1");
+        LocalModelSettingsStore.saveControl(file, "model/a", "v.b", "v.b=2");
+        LocalModelSettingsStore.saveControl(file, "model/a", "v.a", "v.a=3");
+        LocalModelSettingsStore.saveControl(file, "model/b", "v.a", "v.a=9");
+
+        var controls = LocalModelSettingsStore.readControls(file, "model/a");
+        assertEquals(java.util.List.of("v.b", "v.a"), new ArrayList<>(controls.keySet()));
+        assertEquals("v.a=3", controls.get("v.a"));
+        assertEquals("v.a=9", LocalModelSettingsStore.readControls(file, "model/b").get("v.a"));
+    }
+
+    @Test
+    void controlsAndRoamingValuesLiveSideBySide() {
+        Path file = directory.resolve("settings.json");
+        int dress = BoneIds.id("dress");
+        Int2FloatOpenHashMap changes = new Int2FloatOpenHashMap();
+        changes.put(dress, 2f);
+        LocalModelSettingsStore.saveControl(file, "model/a", "v.a", "v.a=1");
+        LocalModelSettingsStore.save(file, "model/a", changes);
+        LocalModelSettingsStore.saveTexture(file, "model/a", "red");
+
+        assertEquals("v.a=1", LocalModelSettingsStore.readControls(file, "model/a").get("v.a"));
+        RoamingStruct restored = new RoamingStruct(42, null);
+        LocalModelSettingsStore.restore(file, "model/a", restored);
+        assertEquals(2f, restored.getProperty(dress));
+        assertEquals("red", LocalModelSettingsStore.texture(file, "model/a"));
+    }
+
+    @Test
     void queuedRestorationCapturesValuesBeforeLaterModelChanges() {
         Path file = directory.resolve("settings.json");
         int dress = BoneIds.id("dress");
