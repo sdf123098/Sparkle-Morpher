@@ -36,8 +36,8 @@ import com.mojang.blaze3d.buffers.GpuFence;
  * degradation: nothing is drawn from a wrapper-around buffer.
  */
 public final class VulkanBoneArena {
-    /** Per-slot capacity. Two slots are live at once, so the resident cost is twice this. */
-    private static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 32L << 20);
+    /** Per-slot capacity. Three slots are live at once (2 in-flight GPU submits + 1 CPU recording slot). */
+    private static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 16L << 20);
     /**
      * 256 bytes covers {@code minStorageBufferOffsetAlignment} and
      * {@code minUniformBufferOffsetAlignment} on every desktop driver we target (AMD 16/4, NVIDIA
@@ -47,65 +47,148 @@ public final class VulkanBoneArena {
     /** Do not hand out a slice for a 1-bone model that still costs a cache line of bookkeeping. */
     private static final long MIN_SLICE = 1024L;
 
-    private static final int SLOTS = 2;
+    /** Triple-buffered arena: 2 submits in flight + 1 CPU recording slot keeps 1 slot free every frame. */
+    static final int SLOTS = 3;
+
+    /** Minimal fence view so slot lifecycle and cursor reset can be unit-tested without a Vulkan device. */
+    interface FenceHandle {
+        boolean isComplete();
+        void close();
+    }
+
+    /** Pure slot/fence/cursor state machine shared by the live Vulkan arena and unit tests. */
+    static final class RingState {
+        final int slotCount;
+        final long slotBytes;
+        final FenceHandle[] fences;
+        final long[] cursors;
+        int slot;
+        boolean open;
+        boolean slotAcquired;
+        boolean overflowed;
+        long allocatedThisFrame;
+        long framesServed;
+        long overflowFrames;
+        long reuseWaits;
+
+        RingState(int slotCount, long slotBytes) {
+            this.slotCount = slotCount;
+            this.slotBytes = slotBytes;
+            this.fences = new FenceHandle[slotCount];
+            this.cursors = new long[slotCount];
+            this.slot = slotCount - 1;
+        }
+
+        boolean beginFrame() {
+            open = true;
+            overflowed = false;
+            slotAcquired = false;
+            allocatedThisFrame = 0L;
+            framesServed++;
+
+            for (int attempt = 1; attempt <= slotCount; attempt++) {
+                int candidate = (slot + attempt) % slotCount;
+                FenceHandle pending = fences[candidate];
+                if (pending != null) {
+                    if (!pending.isComplete()) {
+                        // Keep the in-flight fence intact so we never overwrite a slot the GPU is still reading.
+                        continue;
+                    }
+                    pending.close();
+                    fences[candidate] = null;
+                }
+                slot = candidate;
+                // Reset the bump cursor every time a completed/free slot is acquired for a new frame.
+                cursors[slot] = 0L;
+                slotAcquired = true;
+                return true;
+            }
+
+            reuseWaits++;
+            overflowed = true;
+            return false;
+        }
+
+        long allocate(long bytes) {
+            if (!open || !slotAcquired || overflowed) {
+                return -1L;
+            }
+            long need = Math.max(MIN_SLICE, roundUp(bytes, ALIGNMENT));
+            long offset = cursors[slot];
+            if (offset + need > slotBytes) {
+                overflowed = true;
+                overflowFrames++;
+                return -1L;
+            }
+            cursors[slot] = offset + need;
+            allocatedThisFrame += need;
+            return offset;
+        }
+
+        void endFrame(java.util.function.Supplier<FenceHandle> fenceSupplier) {
+            if (!open) {
+                return;
+            }
+            open = false;
+            if (!slotAcquired) {
+                // Every slot was in flight; never clear another slot's pending fence.
+                return;
+            }
+            if (allocatedThisFrame > 0L) {
+                fences[slot] = fenceSupplier.get();
+            } else {
+                fences[slot] = null;
+            }
+        }
+
+        void closeAll() {
+            for (int i = 0; i < slotCount; i++) {
+                if (fences[i] != null) {
+                    fences[i].close();
+                    fences[i] = null;
+                }
+                cursors[i] = 0L;
+            }
+            open = false;
+            slotAcquired = false;
+            overflowed = false;
+            allocatedThisFrame = 0L;
+        }
+    }
 
     private static final GpuBuffer[] buffers = new GpuBuffer[SLOTS];
-    private static final GpuFence[] fences = new GpuFence[SLOTS];
-    private static final long[] cursors = new long[SLOTS];
-    private static int slot = SLOTS - 1;
-    private static boolean open;
-    private static boolean overflowed;
-    private static long allocatedThisFrame;
-    private static long framesServed;
-    private static long overflowFrames;
-    private static long reuseWaits;
+    private static final RingState ring = new RingState(SLOTS, SLOT_BYTES);
 
     private VulkanBoneArena() {
     }
 
     /**
-     * Rotates to the other slot. The slot being re-entered must have finished on the GPU, otherwise its
-     * slices are still being sampled by a draw from two frames ago.
+     * Rotates to a completed slot and resets its bump cursor for the new frame.
+     * Any slot whose GPU fence has not signaled yet keeps its fence intact and is skipped.
      */
     public static void beginFrame() {
         if (!isAvailable()) {
             return;
         }
-        slot = (slot + 1) % SLOTS;
-        open = true;
-        overflowed = false;
-        allocatedThisFrame = 0;
-        framesServed++;
-
-        GpuFence pending = fences[slot];
-        if (pending != null) {
-            // Never block the render thread on a slot: if the GPU has not finished with it, skip GPU
-            // skinning for this frame (the caller falls back to CPU skinning, the picture stays right)
-            // and let the next frame retry.
-            if (!pending.awaitCompletion(0L)) {
-                reuseWaits++;
-                overflowed = true;
-                GpuDebugLog.warn("Vulkan bone arena slot {} still in flight; skipping GPU skinning for "
-                        + "this frame (occurrence {})", slot, reuseWaits);
-            }
-            pending.close();
-            fences[slot] = null;
+        if (!ring.beginFrame()) {
+            GpuDebugLog.warn("All {} Vulkan bone arena slots still in flight; skipping GPU skinning for "
+                    + "this frame (occurrence {})", SLOTS, ring.reuseWaits);
         }
     }
 
     /** Closes the frame by publishing one fence that covers every slice handed out this frame. */
     public static void endFrame() {
-        if (!isAvailable() || !open) {
+        if (!isAvailable() || !ring.open) {
             return;
         }
-        open = false;
-        if (allocatedThisFrame > 0) {
-            fences[slot] = RenderSystem.getDevice().createCommandEncoder().createFence();
-        } else {
-            // Nothing was drawn from this slot; its buffer can be reused without waiting.
-            fences[slot] = null;
-        }
-        if (framesServed % 600L == 0L) {
+        ring.endFrame(() -> {
+            GpuFence raw = RenderSystem.getDevice().createCommandEncoder().createFence();
+            return new FenceHandle() {
+                @Override public boolean isComplete() { return raw.awaitCompletion(0L); }
+                @Override public void close() { raw.close(); }
+            };
+        });
+        if (ring.framesServed % 600L == 0L) {
             GpuDebugLog.verbose("[SM-VULKAN-ARENA] {}", diagnostics());
         }
     }
@@ -115,44 +198,41 @@ public final class VulkanBoneArena {
      * overflowed (or the arena is not usable). Every returned offset is 256-byte aligned.
      */
     public static long allocate(long bytes) {
-        if (!isAvailable() || !open || overflowed) {
+        if (!isAvailable() || !ring.open || !ring.slotAcquired || ring.overflowed) {
             return -1L;
         }
-        long need = Math.max(MIN_SLICE, roundUp(bytes, ALIGNMENT));
-        GpuBuffer buffer = buffers[slot];
+        int activeSlot = ring.slot;
+        GpuBuffer buffer = buffers[activeSlot];
         if (buffer == null) {
             try {
                 buffer = RenderSystem.getDevice().createBuffer(
-                        () -> "sparkle_morpher_bone_arena_" + slot,
+                        () -> "sparkle_morpher_bone_arena_" + activeSlot,
                         VulkanBoneStorage.bufferUsage(), SLOT_BYTES);
             } catch (Throwable t) {
-                overflowed = true;
-                GpuDebugLog.warn("Vulkan bone arena could not allocate slot {}: {}", slot, t.toString());
+                ring.overflowed = true;
+                GpuDebugLog.warn("Vulkan bone arena could not allocate slot {}: {}", activeSlot, t.toString());
                 return -1L;
             }
-            buffers[slot] = buffer;
-            cursors[slot] = 0L;
+            buffers[activeSlot] = buffer;
         }
-        long offset = cursors[slot];
-        if (offset + need > SLOT_BYTES) {
-            overflowed = true;
-            overflowFrames++;
+        long beforeOffset = ring.cursors[activeSlot];
+        long offset = ring.allocate(bytes);
+        if (offset < 0L) {
+            long need = Math.max(MIN_SLICE, roundUp(bytes, ALIGNMENT));
             GpuDebugLog.warn("Vulkan bone arena slot {} overflowed (need {} more bytes, {} of {} used); "
                     + "falling back to CPU skinning for the rest of this frame",
-                    slot, need, offset, SLOT_BYTES);
+                    activeSlot, need, beforeOffset, SLOT_BYTES);
             return -1L;
         }
-        cursors[slot] = offset + need;
-        allocatedThisFrame += need;
         return offset;
     }
 
     /** Uploads {@code data} into the slice returned by {@link #allocate(long)}. */
     public static void upload(long offset, java.nio.ByteBuffer data) {
-        if (offset < 0L || !isAvailable()) {
+        if (offset < 0L || !ring.slotAcquired || !isAvailable()) {
             return;
         }
-        GpuBuffer buffer = buffers[slot];
+        GpuBuffer buffer = buffers[ring.slot];
         if (buffer == null) {
             return;
         }
@@ -164,7 +244,7 @@ public final class VulkanBoneArena {
 
     /** The bound slice for a draw; {@code null} means the caller must not draw. */
     public static GpuBufferSlice slice(long offset, long length) {
-        GpuBuffer buffer = offset < 0L ? null : buffers[slot];
+        GpuBuffer buffer = (offset < 0L || !ring.slotAcquired) ? null : buffers[ring.slot];
         return buffer == null ? null : buffer.slice(offset, length);
     }
 
@@ -173,26 +253,25 @@ public final class VulkanBoneArena {
     }
 
     public static void close() {
+        ring.closeAll();
         for (int i = 0; i < SLOTS; i++) {
-            if (fences[i] != null) {
-                fences[i].close();
-                fences[i] = null;
-            }
             if (buffers[i] != null) {
                 buffers[i].close();
                 buffers[i] = null;
             }
-            cursors[i] = 0L;
         }
-        open = false;
-        overflowed = false;
     }
 
     public static String diagnostics() {
-        return "frames=" + framesServed + " overflow_frames=" + overflowFrames
-                + " reuse_waits=" + reuseWaits
-                + " slot0_bytes=" + cursors[0] + " slot1_bytes=" + cursors[1]
-                + " slots_live=" + (buffers[0] != null ? 1 : 0) + (buffers[1] != null ? 1 : 0);
+        int live = 0;
+        for (int i = 0; i < SLOTS; i++) {
+            if (buffers[i] != null) live++;
+        }
+        return "frames=" + ring.framesServed + " overflow_frames=" + ring.overflowFrames
+                + " reuse_waits=" + ring.reuseWaits
+                + " slot0_bytes=" + ring.cursors[0] + " slot1_bytes=" + ring.cursors[1]
+                + " slot2_bytes=" + ring.cursors[2]
+                + " slots_live=" + live;
     }
 
     private static long roundUp(long value, long alignment) {
