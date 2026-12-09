@@ -1,6 +1,7 @@
 package com.micaftic.morpher.core.gpu;
 
 import com.micaftic.morpher.client.render.BuiltModel;
+import com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass;
 import dev.spm.core.api.BoneMatrices;
 import dev.spm.core.api.BonePose;
 import org.joml.Matrix3f;
@@ -338,6 +339,28 @@ public final class SpmCoreBoneMatrixWriter {
             ByteBuffer out,
             boolean floatTail
     ) {
+        return writeEvaluated(model, rootPose, rootNormal, boneParams, stateBuffer, packedLight, out, floatTail, BoneRenderPass.ALL);
+    }
+
+    /**
+     * Evaluates local bone matrices in place and writes 144B/bone GPU records directly into {@code out}
+     * for the requested {@link BoneRenderPass} without mutating persistent native-cached output in place.
+     *
+     * @param floatTail {@code true} for Blaze3D SSBO float layout; {@code false} for OpenGL int tail layout.
+     * @param bonePass pass filter ({@link BoneRenderPass#ALL}, {@link BoneRenderPass#NON_GLOW}, or {@link BoneRenderPass#GLOW}).
+     */
+    public static boolean writeEvaluated(
+            BuiltModel model,
+            Matrix4f rootPose,
+            Matrix3f rootNormal,
+            float[] boneParams,
+            float[] stateBuffer,
+            int packedLight,
+            ByteBuffer out,
+            boolean floatTail,
+            BoneRenderPass bonePass
+    ) {
+        BoneRenderPass effectivePass = bonePass == null ? BoneRenderPass.ALL : bonePass;
         int boneCount = model == null || model.bakedBones == null ? 0 : model.bakedBones.size();
         if (boneCount <= 0
                 || rootPose == null
@@ -352,15 +375,35 @@ public final class SpmCoreBoneMatrixWriter {
         if (cache == null) {
             return false;
         }
+        boolean dynamicGlow = hasDynamicGlowOverride(stateBuffer, boneCount);
         // The native packed path writes the same 144-byte records straight into `out`, so it is
         // tried first and the Java writer below stays as the reference implementation and the
-        // fallback. It returns false when the native library is absent, when the platform has no
-        // native build, or when the frame is rejected — in every case the Java path then runs and
-        // produces identical bytes.
+        // fallback. When a split pass (NON_GLOW / GLOW) runs on the shared perFrameBoneBuffer,
+        // pass the native pass filter and disable persistentOutput so static bones never inherit
+        // hidden flags left in `out` by the sibling pass.
+        int nativePass = (effectivePass == BoneRenderPass.ALL || dynamicGlow)
+                ? dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL
+                : (effectivePass == BoneRenderPass.GLOW
+                        ? dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_GLOW
+                        : dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_NON_GLOW);
+        boolean persistentOutput = effectivePass == BoneRenderPass.ALL;
         if (writeEvaluatedNative(cache, boneCount, rootPose, rootNormal, boneParams, stateBuffer,
-                packedLight, out, floatTail)) {
-            if (model.hasGlowBones() || hasDynamicGlowOverride(stateBuffer, boneCount)) {
+                packedLight, out, floatTail, nativePass, persistentOutput)) {
+            if (model.hasGlowBones() || dynamicGlow) {
                 patchGlowTails(model.bakedBones, stateBuffer, packedLight, out, floatTail);
+            }
+            if (effectivePass != BoneRenderPass.ALL && dynamicGlow) {
+                boolean wantGlow = effectivePass == BoneRenderPass.GLOW;
+                for (int i = 0; i < boneCount; i++) {
+                    if (isBoneGlowing(model.bakedBones.get(i), i, stateBuffer) != wantGlow) {
+                        int hiddenPos = i * BONE_RECORD_BYTES + 132;
+                        if (floatTail) {
+                            out.putFloat(hiddenPos, 1.0f);
+                        } else {
+                            out.putInt(hiddenPos, 1);
+                        }
+                    }
+                }
             }
             return true;
         }
@@ -389,7 +432,9 @@ public final class SpmCoreBoneMatrixWriter {
         byte[] hiddenRecord = floatTail ? HIDDEN_RECORD_FLOAT_TAIL_LE : HIDDEN_RECORD_INT_TAIL_LE;
 
         for (int i = 0; i < boneCount; i++) {
-            if (!visible[i]) {
+            BuiltModel.BakedBone bone = bakedBones.get(i);
+            boolean glowing = isBoneGlowing(bone, i, stateBuffer);
+            if (!visible[i] || (effectivePass != BoneRenderPass.ALL && glowing != (effectivePass == BoneRenderPass.GLOW))) {
                 if (littleEndian) {
                     out.put(hiddenRecord);
                 } else {
@@ -471,8 +516,6 @@ public final class SpmCoreBoneMatrixWriter {
             out.putFloat(0.0f);
             out.putFloat(1.0f);
 
-            BuiltModel.BakedBone bone = bakedBones.get(i);
-            boolean glowing = isBoneGlowing(bone, i, stateBuffer);
             int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
             writeTail(out, light, false, glowing, glowing, floatTail);
         }
@@ -505,7 +548,9 @@ public final class SpmCoreBoneMatrixWriter {
             float[] stateBuffer,
             int packedLight,
             ByteBuffer out,
-            boolean floatTail
+            boolean floatTail,
+            int nativePass,
+            boolean persistentOutput
     ) {
         dev.spm.core.nativejni.NativePackedBoneEvaluator evaluator = cache.packedEvaluator();
         if (evaluator == null || evaluator.boneCount() != boneCount) {
@@ -549,10 +594,10 @@ public final class SpmCoreBoneMatrixWriter {
         int flags = (floatTail
                 ? dev.spm.core.nativejni.NativePackedBoneEvaluator.FLOAT_TAIL
                 : dev.spm.core.nativejni.NativePackedBoneEvaluator.INT_TAIL)
-                | (dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL << 1);
+                | (nativePass << 1);
         try {
             evaluator.evaluate(root, boneParams, out, state, flags,
-                    dev.spm.core.acceleration.Isa.AUTO, true, packedLight);
+                    dev.spm.core.acceleration.Isa.AUTO, persistentOutput, packedLight);
         } catch (RuntimeException rejected) {
             // A rejected frame leaves `out` untouched, so the Java path can still fill it.
             return false;

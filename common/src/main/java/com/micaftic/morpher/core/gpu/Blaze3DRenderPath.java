@@ -93,15 +93,7 @@ public final class Blaze3DRenderPath {
             Blaze3DModelMesh mesh = getOrBuildMesh(model);
             if (mesh == null) return null;
             ByteBuffer bones = mesh.perFrameBoneBuffer;
-            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer, packedLight, bones)) return null;
-            if (bonePass != com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass.ALL) {
-                for (int i = 0; i < model.bakedBones.size(); i++) {
-                    boolean glow = SpmCoreBoneMatrixWriter.isBoneGlowing(model.bakedBones.get(i), i, stateBuffer);
-                    if (glow != (bonePass == com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass.GLOW)) {
-                        bones.putFloat(i * 144 + 132, 1.0f);
-                    }
-                }
-            }
+            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer, packedLight, bones, bonePass)) return null;
             Minecraft mc = Minecraft.getInstance();
             AbstractTexture modelTexture = mc.getTextureManager().getTexture(texture);
             var overlayTexture = mc.gameRenderer.overlayTexture();
