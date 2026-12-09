@@ -114,11 +114,10 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         if (textureLocation == null) {
             throw new IllegalStateException("glow pass requires a texture location");
         }
-        if (!ConfigPolicies.render().glowAdditiveBlend()) {
-            return RenderTypes.entityTranslucentEmissive(textureLocation);
-        }
-        RenderType additive = GlowAdditiveRenderTypes.of(textureLocation);
-        return additive != null ? additive : RenderTypes.entityTranslucentEmissive(textureLocation);
+        // 只用一个共享实例：自定义 RenderType 会把发光骨拆成独立半透明批次，排序后把 0.15 单位厚的
+        // 瞳孔薄片盖掉（2026-12-09 实机 A/B：关掉 GlowAdditiveBlend 瞳孔恢复）。柔边来自 alpha 混合，
+        // 共享实例照样保留，因此这里不再区分开关。
+        return RenderTypes.entityTranslucentEmissive(textureLocation);
     }
 
     private static void renderSubmittedGeometry(SubmitNodeCollector collector, VertexConsumer buffer, PoseStack.Pose pose,

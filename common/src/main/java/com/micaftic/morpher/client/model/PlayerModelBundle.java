@@ -374,6 +374,33 @@ public class PlayerModelBundle {
                 }
             }
         }
+        if (animation != null && pitchesOnBody(model, animation)) {
+            return true;
+        }
+        // 别名片段存在但**自己没有躯干旋转**时不能就此收工：火花 v1.0 的 `elytra_fly` 是个空片段
+        // （0 骨），真正的飞行姿势写在 `elytra_fly1` / `elytra_fly2` 里，由 pre_parallel_2 的状态驱动。
+        // 所以再扫一遍「名字像飞行的片段」，任意一个在躯干链上写了旋转，就认为作者自己管角度。
+        for (var entry : animations.entrySet()) {
+            String name = entry.getKey();
+            if (name == null || !looksLikeFlightClip(name)) {
+                continue;
+            }
+            ClipSpec candidate = entry.getValue();
+            if (candidate != null && pitchesOnBody(model, candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 名字像飞行姿态的片段（elytra / glide / fly / elyfly …）。 */
+    private static boolean looksLikeFlightClip(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("ely") || lower.contains("glide") || lower.contains("fly");
+    }
+
+    /** 该片段是否在躯干链（根骨 / AllBody / UpBody / Body / Head）上写了旋转。 */
+    private static boolean pitchesOnBody(BuiltModel model, ClipSpec animation) {
         if (animation == null || !animation.hasKeyframes() || animation.raw().boneAnimations == null) {
             return false;
         }
@@ -382,13 +409,37 @@ public class PlayerModelBundle {
                 continue;
             }
             for (ModelBone bone : model.bones) {
-                if (bone.getName().equals(boneAnimation.boneName)
-                        && (bone.parentIdx < 0 || bone.parentName == null || bone.parentName.isEmpty())) {
+                if (!bone.getName().equals(boneAnimation.boneName)) {
+                    continue;
+                }
+                // 只看「根骨」会漏掉把俯仰写在 AllBody/UpBody 上的包（火花 v1.0 的 elytra_fly 就是
+                // AllBody: [4,0,-7]），漏判之后原版俯仰会被叠到作者角度上。躯干链上的骨同样算
+                // 「动画接管了俯仰」——YSM 原版对这类模型根本不加原版俯仰。
+                if (bone.parentIdx < 0 || bone.parentName == null || bone.parentName.isEmpty()
+                        || isBodyPitchChainBone(bone.getName())) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** 躯干链上的骨名（俯仰落在这些骨上，同样视为作者自己控制飞行角度）。 */
+    private static boolean isBodyPitchChainBone(String name) {
+        if (name == null) {
+            return false;
+        }
+        switch (name.toLowerCase(java.util.Locale.ROOT)) {
+            case "allbody":
+            case "upbody":
+            case "body":
+            case "bodys":
+            case "torso":
+            case "head":
+                return true;
+            default:
+                return false;
+        }
     }
 
     public Consumer<CustomPlayerEntity> getPlayerControllerInstaller() {

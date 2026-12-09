@@ -90,6 +90,21 @@ public final class ConfigPolicies {
         return bool(GeneralConfig.ANIMATION_STEP_BUDGET, false);
     }
 
+    /**
+     * Timeline-script instruction ceiling per 60 Hz step, forwarded to spm-core's
+     * {@code TimelineBudget}. Heavy YSM ribbon/cloth scripts are spread over several steps instead of
+     * running whole in every step; {@code 0} disables the ceiling.
+     */
+    public static int animationTimelineBudget() {
+        try {
+            return GeneralConfig.ANIMATION_TIMELINE_BUDGET == null
+                    ? com.micaftic.morpher.client.core.TimelineBudgetBridge.DEFAULT_INSTRUCTIONS_PER_STEP
+                    : GeneralConfig.ANIMATION_TIMELINE_BUDGET.get();
+        } catch (RuntimeException unloaded) {
+            return com.micaftic.morpher.client.core.TimelineBudgetBridge.DEFAULT_INSTRUCTIONS_PER_STEP;
+        }
+    }
+
     public static boolean isExperimentalJavaVectorRenderer() {
         return bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
     }
