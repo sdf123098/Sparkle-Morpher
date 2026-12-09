@@ -39,12 +39,47 @@ final class EngineBasicActionClips {
     static final Set<String> ACTIONS = Set.of("idle", "walk", "run", "jump", "sneak", "sneaking",
             "sit", "sleep", "swim", "fly", "climb", "climbing");
 
+    /**
+     * The actions whose generated channels are a function of a <b>rest-zero physics query</b>
+     * ({@code query.ground_speed} / {@code query.vertical_speed}) and nothing else.
+     *
+     * <p>Only these may replace a clip that <em>exists</em> but cannot move. The reason is a posing
+     * fact, not a taste: SPM composites JSON controller layers <b>per bone</b> — a later layer
+     * overwrites the channel of an earlier one — so a substituted pose is not "extra motion", it
+     * <em>replaces</em> whatever the winning slot wrote. 火花 v1.0 plays its {@code fly} clip from
+     * {@code player.pre_parallel_2}'s always-on {@code default} state as a one-channel placeholder
+     * (the state machine only leaves it on {@code ctrl.fly} / {@code ctrl.elytra_fly}); substituting a
+     * plausible-looking fly pose there silently overwrote the walk cycle that
+     * {@code player.pre_parallel_1} was playing and pinned the legs at a constant angle — the model
+     * "walked" without moving. A physics-gated channel cannot do that: at {@code ground_speed = 0}
+     * (standing, or a state the host did not select) it evaluates to exactly 0.</p>
+     */
+    static final Set<String> PHYSICS_GATED_ACTIONS = Set.of("walk", "run", "jump");
+
     private EngineBasicActionClips() { }
 
-    /** True when {@code name} is a standard action and the pack's own clip for it moves nothing. */
+    /**
+     * True when {@code name} is a standard action and the pack's own clip for it cannot show the
+     * motion that action exists for.
+     *
+     * <p>Two different questions, on purpose:</p>
+     * <ul>
+     *   <li>a <b>missing</b> clip is always filled (upstream YSM repairs missing standard animations
+     *       too, and nothing plays what does not exist);</li>
+     *   <li>an <b>existing</b> clip is only replaced for {@link #PHYSICS_GATED_ACTIONS} — a pose-only
+     *       action that exists is left exactly as authored, because substituting a pose for it
+     *       replaces the pose of whichever slot plays it (see {@link #PHYSICS_GATED_ACTIONS}).</li>
+     * </ul>
+     */
     static boolean shouldFill(@Nullable ClipSpec clip, String name, Set<String> bones) {
-        return name != null && ACTIONS.contains(name) && !bones.isEmpty()
-                && HostAnimationAssets.isDeadPoseClip(clip, bones);
+        if (name == null || !ACTIONS.contains(name) || bones.isEmpty() || clip == null) {
+            return false;
+        }
+        if (!PHYSICS_GATED_ACTIONS.contains(name)) {
+            return false;
+        }
+        return HostAnimationAssets.isDeadPoseClip(clip, bones)
+                || HostAnimationAssets.isDegenerateLocomotionClip(clip, name, bones);
     }
 
     /** The generated clip, or {@code null} when the skeleton has no usable limb to drive. */
@@ -97,9 +132,12 @@ final class EngineBasicActionClips {
         String phase = "math.sin(query.anim_time*360*" + trimNumber(hz) + ")";
         String opposite = "math.sin(query.anim_time*360*" + trimNumber(hz) + "+180)";
         String armGate = "(" + trimNumber(degrees * 0.6 * amp) + "*" + speed + ")";
+        // 骨骼旋转是通道值的取反（内核 sample: rotation = -YSM x/y），所以左右要「相反」只需两个
+        // 通道同号配相反的相位。写成 "(-gate*opposite)" 会把已经反过来的相位再取反，两条腿回到同
+        // 相位——那不是走路，是原地一起前后蹬。左右腿反相、每条手臂与同侧腿反相即正常的对侧摆动。
         rotate(out, leftLeg, axis(0, "(" + gate + "*" + phase + ")", null));
-        rotate(out, rightLeg, axis(0, "(-" + gate + "*" + opposite + ")", null));
-        rotate(out, leftArm, axis(0, "(-" + armGate + "*" + opposite + ")", null));
+        rotate(out, rightLeg, axis(0, "(" + gate + "*" + opposite + ")", null));
+        rotate(out, leftArm, axis(0, "(" + armGate + "*" + opposite + ")", null));
         rotate(out, rightArm, axis(0, "(" + armGate + "*" + phase + ")", null));
         rotate(out, head, axis(1, "(3*" + speed + ")", null));
         rotate(out, body, axis(1, "(-2*" + speed + ")", null));

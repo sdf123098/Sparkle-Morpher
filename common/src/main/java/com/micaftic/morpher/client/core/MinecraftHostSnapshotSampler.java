@@ -193,10 +193,41 @@ public final class MinecraftHostSnapshotSampler {
         if (entity.onGround() && entity.isSprinting()) conditions.add("run");
         if (entity.onGround() && moving) conditions.add("walk");
         var vehicle = entity.getVehicle();
-        values.putAll(CoreVanillaController.snapshot(conditions, preview, vehicle != null && vehicle.isAlive(),
-                compatibility.present(CoreCompatibilityDefaults.Integration.PARCOOL)));
+        var vanilla = CoreVanillaController.snapshot(conditions, preview, vehicle != null && vehicle.isAlive(),
+                compatibility.present(CoreCompatibilityDefaults.Integration.PARCOOL));
+        values.putAll(vanilla);
+        logActionDecision(entity, preview, moving, vanilla, compatibility.values());
         return new SceneInputs(query, new MolangBindings(values, Map.of()), !preview,
                 client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST);
+    }
+
+    /**
+     * One line per second, under {@code AnimationDebugLog} only: which vanilla action the host selected and
+     * the facts it decided from.
+     */
+    private static void logActionDecision(LivingEntity entity, boolean preview, boolean moving,
+                                          Map<String, MolangValue> vanilla, Map<String, MolangValue> compatibility) {
+        if (preview || !com.micaftic.morpher.core.config.ConfigPolicies.diagnostics().animationDebugLog()) {
+            return;
+        }
+        long tick = entity.tickCount;
+        if (tick % 20L != 0L) {
+            return;
+        }
+        String selected = "-";
+        for (Map.Entry<String, MolangValue> entry : vanilla.entrySet()) {
+            if (entry.getValue().number() != 0.0) {
+                selected = entry.getKey().substring("ctrl.".length());
+                break;
+            }
+        }
+        com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                "[SM-ACTION] entity={} selected={} moving={} onGround={} sprint={} pose={} parcool={} "
+                        + "horizontal={} walkAnimSpeed={}",
+                entity.getId(), selected, moving, entity.onGround(), entity.isSprinting(), entity.getPose(),
+                compatibility.getOrDefault("ctrl.parcool_state", MolangValue.missing()),
+                CoreQuerySampling.groundSpeed(entity.getDeltaMovement().x, entity.getDeltaMovement().z),
+                entity.walkAnimation.speed(0.0f));
     }
 
     private static MolangValue vector(Vec3 vector) {

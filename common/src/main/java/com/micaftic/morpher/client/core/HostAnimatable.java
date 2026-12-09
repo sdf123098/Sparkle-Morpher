@@ -272,12 +272,15 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     /**
-     * Maximum 60 Hz steps one render frame may execute; {@code 0} means uncapped, i.e. exactly the
-     * pre-2.4.0 full catch-up.
+     * Maximum 60 Hz steps one render frame may execute; {@code 0} means "derive it from the cost the
+     * previous frames measured" ({@link AnimationFrameCostPolicy}), **not** "no ceiling".
      *
-     * <p>Gated by {@code ANIMATION_STEP_BUDGET} (default {@code false}) so a release build keeps the
-     * old behaviour bit for bit; when enabled, {@link HostAnimationStepBudget} clamps the clock handed
-     * to spm-core and the leftover steps of that frame are dropped, not deferred.</p>
+     * <p>Gated by {@code ANIMATION_STEP_BUDGET}: a positive setting pins the ceiling to
+     * {@link HostAnimationStepBudget#DEFAULT_MAX_STEPS_PER_FRAME} exactly as before. Leaving it off now
+     * hands the frame to the measured policy, which returns spm-core's own catch-up limit (12) for a
+     * cheap model — i.e. the old uncapped behaviour — and throttles a model whose single 60 Hz step
+     * does not fit the frame (火花v1.0 measured 5.7 ms/step, so 12 steps were 68 ms and could exceed
+     * the whole 4 000 000-step frame budget, which discarded the pose every frame).</p>
      */
     public static int configuredAnimationStepBudget() {
         return ConfigPolicies.isAnimationStepBudget() ? HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME : 0;

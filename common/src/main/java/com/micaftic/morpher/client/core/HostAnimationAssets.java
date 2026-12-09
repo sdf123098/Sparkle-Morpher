@@ -889,7 +889,112 @@ public final class HostAnimationAssets {
      * channels, 100 % of the ribbon pipeline, land on nothing. Neutralising it removes the work and
      * cannot change the picture, because the picture was already empty.</p>
      */
-    static boolean isDeadPoseClip(@Nullable ClipSpec clip, Set<String> bones) {
+    /** A locomotion channel budget under which an authored clip cannot read as movement. */
+    static final int DEGENERATE_MAX_CHANNELS = 3;
+    /** A keyframe budget under which an authored clip cannot read as movement. */
+    static final int DEGENERATE_MAX_KEYFRAMES = 4;
+
+    /**
+     * Actions whose whole point is <em>visible change over time</em>. A constant pose under one of
+     * these names is a pack defect (the author saved a pose into the slot the controller plays while
+     * walking); a constant pose under {@code idle} / {@code sneak} / {@code sit} is legitimate, so
+     * those are not judged here.
+     */
+    static final Set<String> LOCOMOTION_ACTIONS = Set.of("walk", "run", "jump", "swim", "fly",
+            "climb", "climbing");
+
+    /**
+     * True when a standard <b>locomotion</b> action exists but cannot show movement: too few live
+     * channels, too few keyframes, or every live channel holding one constant value.
+     *
+     * <p>Why this exists on top of {@link #isDeadPoseClip}: 火花 v1.0's {@code walk} is 2 rotation
+     * channels on {@code LeftLeg}/{@code RightLeg} — real bones, so nothing is "dead" — with 2
+     * keyframes at one fixed 0.83 rad. The controller plays it while walking and the model stands
+     * still, which reads as "the mod is broken" and is indistinguishable from a clip that never
+     * played. The upstream reference has the same hole (it only repairs a <em>missing</em> clip).</p>
+     *
+     * <p>Deliberately conservative: a clip with any changing channel is kept verbatim, because a
+     * pack may animate one limb deliberately and gate the rest in Molang.</p>
+     */
+    public static boolean isDegenerateLocomotionClip(@Nullable ClipSpec clip, @Nullable String action,
+                                              Set<String> bones) {
+        if (clip == null || bones.isEmpty() || action == null || !LOCOMOTION_ACTIONS.contains(action)) {
+            return false;
+        }
+        RawYsmModel.RawAnimation raw = clip.raw();
+        if (raw == null || raw.boneAnimations == null || raw.boneAnimations.isEmpty()) {
+            return true;
+        }
+        int liveChannels = 0;
+        int liveKeyframes = 0;
+        boolean anyVariation = false;
+        for (RawYsmModel.RawBoneAnimation bone : raw.boneAnimations) {
+            if (bone == null || bone.boneName == null || !bones.contains(bone.boneName)) {
+                continue;
+            }
+            for (java.util.List<RawYsmModel.RawKeyframe> channel
+                    : java.util.List.of(bone.rotation, bone.position, bone.scale)) {
+                if (channel == null || channel.isEmpty()) {
+                    continue;
+                }
+                liveChannels++;
+                liveKeyframes += channel.size();
+                if (channelVaries(channel)) {
+                    anyVariation = true;
+                }
+            }
+        }
+        if (liveChannels == 0) {
+            return false; // nothing live is handled by isDeadPoseClip
+        }
+        if (anyVariation) {
+            return false;
+        }
+        return liveChannels <= DEGENERATE_MAX_CHANNELS || liveKeyframes <= DEGENERATE_MAX_KEYFRAMES;
+    }
+
+    /** Does this channel carry more than one distinct value (pre/post counted separately)? */
+    private static boolean channelVaries(java.util.List<RawYsmModel.RawKeyframe> channel) {
+        Object[] first = null;
+        for (RawYsmModel.RawKeyframe key : channel) {
+            if (key == null) {
+                continue;
+            }
+            for (Object[] vector : new Object[][]{key.postData, key.hasPreData ? key.preData : null}) {
+                if (vector == null) {
+                    continue;
+                }
+                if (first == null) {
+                    first = vector;
+                    continue;
+                }
+                for (int i = 0; i < Math.min(first.length, vector.length); i++) {
+                    if (componentDiffers(first[i], vector[i])) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Compares one authored vector component. Numbers compare numerically, because a pack writes
+     * {@code 0} and {@code 0.0} in the same channel and a text comparison would call that movement —
+     * which would keep a constant pose from being recognised as degenerate.
+     */
+    private static boolean componentDiffers(@Nullable Object left, @Nullable Object right) {
+        if (left instanceof Number a && right instanceof Number b) {
+            return Double.compare(a.doubleValue(), b.doubleValue()) != 0;
+        }
+        return !java.util.Objects.equals(String.valueOf(left), String.valueOf(right));
+    }
+
+    /**
+     * True when every authored channel of {@code clip} targets a bone the compiled skeleton does not
+     * define (and it carries no sound/particle instruction), i.e. the clip provably cannot move a bone.
+     */
+    public static boolean isDeadPoseClip(@Nullable ClipSpec clip, Set<String> bones) {
         if (clip == null || bones.isEmpty()) {
             return false;
         }
@@ -1017,7 +1122,7 @@ public final class HostAnimationAssets {
 
     /**
      * Gives a standard action back its motion when the pack ships it empty (present but all
-     * channels on unknown bones) or not at all.
+     * channels on unknown bones / a constant pose) or not at all.
      *
      * <p>Upstream YSM borrows the <em>default model's</em> clip here; that grafts a different body
      * onto the pack. SPM instead generates the motion against this pack's own skeleton — see
@@ -1025,6 +1130,12 @@ public final class HostAnimationAssets {
      * {@code query.vertical_speed} so a pack that uses one of these names as its rest state (莉奈娅's
      * {@code pre_parallel_1} plays {@code walk} while standing) stays still. Switch:
      * {@code GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK} (settings → Performance, default on).</p>
+     *
+     * <p>Only {@link EngineBasicActionClips#PHYSICS_GATED_ACTIONS} may replace a clip that
+     * <em>exists</em>: a substituted pose is composited per bone and therefore replaces the pose of
+     * whichever slot plays it, so substituting a pose-only action (火花 plays {@code fly} from an
+     * always-on {@code pre_parallel_2} placeholder state) overwrote the real walk cycle. Missing clips
+     * are still filled for every action, because nothing can play a clip that does not exist.</p>
      */
     static void fillEmptyBasicActions(
             String identity,
@@ -1966,9 +2077,10 @@ public final class HostAnimationAssets {
         List<String> out = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
-        // Braces are part of the language: `cond ? { a; b; } : { c; }` and `loop(2, { ... })` carry
-        // semicolons of their own. Splitting on them cut an author's block conditional in the
-        // middle, so every fragment failed to compile and the authored script was dropped.
+        // Braces are part of the language now: `cond ? { a; b; } : { c; }` and `loop(2, { ... })`
+        // carry semicolons of their own. Splitting on them cut the author's block conditional in the
+        // middle, so every fragment failed to compile and the whole authored script (for example the
+        // ribbon physics YSM models ship in their timelines) was dropped or salvaged into gibberish.
         int braceDepth = 0;
         for (int i = 0; i < source.length(); i++) {
             char c = source.charAt(i);

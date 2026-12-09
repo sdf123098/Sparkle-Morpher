@@ -785,6 +785,8 @@ public final class HostMolangBindings {
 
         aliasNamespacedYsmValues(values);
 
+        logCtrlActionDecision(event, living, currentCtrlState, values);
+
         var syncMode = client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST;
         return new SceneInputs(
                 queries,
@@ -793,6 +795,35 @@ public final class HostMolangBindings {
                 syncMode,
                 hookArguments != null ? hookArguments : Map.of(),
                 commands);
+    }
+
+    /**
+     * One {@code [SM-ACTION]} line per second, under {@code AnimationDebugLog} only.
+     *
+     * <p>The {@code ctrl.*} facts are the whole contract between the host and an authored controller:
+     * a pack's walk state is guarded by {@code ctrl.walk}, and its walk clip's weight by terms such as
+     * {@code !ctrl.tac_hold_gun && ctrl.parcool_state == ''}. When a model "does not move while
+     * walking", the three causes — the host selected {@code idle}, the state moved but a weight term
+     * the host supplies reads false, or the clip itself has no live channels — are indistinguishable
+     * from the picture, and this line separates them without a debugger attached.</p>
+     */
+    private static void logCtrlActionDecision(HostActionEvent<?> event, @Nullable LivingEntity living,
+                                              String controllerState, Map<String, MolangValue> values) {
+        if (living == null || (living.tickCount % 20) != 0) {
+            return;
+        }
+        if (!com.micaftic.morpher.core.config.ConfigPolicies.diagnostics().animationDebugLog()) {
+            return;
+        }
+        com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                "[SM-ACTION] entity={} ctrl={} parcool={} tac_gun={} onGround={} sprint={} "
+                        + "groundSpeed={} moving={}",
+                living.getId(), controllerState,
+                values.getOrDefault("ctrl.parcool_state", MolangValue.missing()),
+                values.getOrDefault("ctrl.tac_hold_gun", MolangValue.missing()),
+                living.onGround(), living.isSprinting(),
+                event.getAnimatable().getPositionTracker().getGroundSpeed(living, event),
+                living.walkAnimation.speed(0.0f));
     }
 
     /**

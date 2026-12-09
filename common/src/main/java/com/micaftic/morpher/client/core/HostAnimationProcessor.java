@@ -88,6 +88,22 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private final HostAnimatable<TEntity> animatable;
     /** Per-frame 60Hz step ceiling state; only consulted while {@code ANIMATION_STEP_BUDGET} is on. */
     private final HostAnimationStepBudget stepBudget = new HostAnimationStepBudget();
+    /**
+     * Derives the per-frame step ceiling from the cost the previous frames measured when
+     * {@code ANIMATION_STEP_BUDGET} is off. Why: 火花v1.0 costs 5.7 ms per 60 Hz step, so the full
+     * 12-step catch-up a 12 FPS client asks for is 60–95 ms — and above {@code FRAME_BUDGET_STEPS} the
+     * core throws {@code STEPS}, discards the pose and leaves the clock behind, which repeats forever
+     * ({@code [SM-PHASE] coreMs=70…203 stepsUsed=0} in the 2026-12-09 log). Capping the steps is the
+     * only lever: the pack's per-step cost is not anomalous.
+     */
+    private final AnimationFrameCostPolicy frameCost = new AnimationFrameCostPolicy();
+    /** Core nanoseconds and executed 60Hz steps of the previous frame, for {@link #frameCost}. */
+    private long lastFrameCoreNanos;
+    private int lastFrameExecutedSteps;
+    /** Start of the current animation tick, for the [SM-PHASE] split. */
+    private long phaseTickStartNanos;
+    private long lastFrameBudgetUsed;
+    private int lastFrameAttempts;
     private final AudioPlayerManager audioPlayerManager = new AudioPlayerManager();
     private final CoreBoneEffects boneEffects = new CoreBoneEffects();
     private final ConcurrentLinkedQueue<PendingExpression> pendingExpressions = new ConcurrentLinkedQueue<>();
@@ -351,6 +367,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.mirrorClockLastNanos = 0L;
         this.mirrorClockPhase = 0L;
         this.cachedDrivenRotationBones.clear();
+        // A rebuilt controller set is a new cost profile (the log shows 20 <-> 18 slots for 火花v1.0):
+        // never carry a ceiling measured on the previous shape into the new one.
+        this.frameCost.reset();
+        this.lastFrameCoreNanos = 0L;
+        this.lastFrameExecutedSteps = 0;
         long seed = this.animatable.getEntity().getUUID().getLeastSignificantBits();
         for (HostControllerSlot<?> slot : slots) {
             ControllerSpec jsonSpec = this.animatable.getControllerSpec(slot.getName());
@@ -414,6 +435,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.lastSeekSeconds = seekSeconds;
         long nowNanos = (long) (seekSeconds * 1_000_000_000.0);
         long frameId = ++this.frameCounter;
+        this.phaseTickStartNanos = System.nanoTime();
         // Per-render-frame 60Hz step ceiling (ANIMATION_STEP_BUDGET, default off). Without a budget the
         // live clock is handed to spm-core verbatim, i.e. the pre-existing full catch-up: at 10 FPS that
         // is ~6 steps (6 full MoLang/controller evaluations) inside one render frame. With a budget the
@@ -425,6 +447,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             // few times a second so a settings change applies without a restart. The bridge resolves
             // the reflective handle once and skips an unchanged value, so this is not a per-frame cost.
             TimelineBudgetBridge.apply(HostAnimatable.configuredTimelineInstructionBudget());
+        }
+        if (maxStepsPerFrame <= 0 && this.mirrorClockStarted) {
+            // No explicit setting: derive the ceiling from this animatable's measured cost per 60 Hz
+            // step. A cheap model measures a small cost and keeps the full catch-up, so this changes
+            // nothing for it; an expensive one (火花v1.0: ~5.7 ms/step) stops asking for 12 steps it
+            // cannot afford, which is what produced the 70–203 ms frames and the STEPS budget failure.
+            long interval = Math.max(0L, nowNanos - this.mirrorClockLastNanos);
+            maxStepsPerFrame = this.frameCost.ceilingFor(interval, this.lastFrameCoreNanos,
+                    this.lastFrameExecutedSteps, this.lastFrameBudgetUsed, FRAME_BUDGET_STEPS, 0);
         }
         if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
@@ -523,15 +554,26 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             syncActiveSlotPrograms(slots, commands, event);
         }
 
+        long phaseCommandsDone = System.nanoTime();
         Map<MolangHooks.Phase, List<MolangValue>> hookArgs = buildHookArguments();
         SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, commands, hookArgs);
         int baseInputsCallCount = sampledCalls.size();
+        long phaseInputsDone = System.nanoTime();
 
         // 3. Evaluate unified CodedAnimationCollection (coded + hybrid JSON controllers) in spm-core 1.3.1
         BonePose pose = this.lastPose != null ? this.lastPose : this.bindPose;
         boolean advancedStep = false;
         if (active) {
             CodedPoseFrame frame = evaluateCodedWithRetry(frameId, nowNanos, event, baseInputs, baseInputsCallCount, sampledCalls, callCache, commands, hookArgs);
+            long phaseCoreDone = System.nanoTime();
+            // Feed the cost guard with what this frame really cost, so the next frame's ceiling is a
+            // measurement instead of an assumption. `lastFrameBudgetUsed` is the same charge the
+            // [SM-PHASE] line prints as stepsUsed.
+            this.lastFrameCoreNanos = Math.max(0L, phaseCoreDone - phaseInputsDone);
+            this.lastFrameExecutedSteps = frame != null && this.lastEvaluatedCodedStep >= 0L
+                    ? (int) Math.min(Integer.MAX_VALUE, Math.max(0L, frame.step() - this.lastEvaluatedCodedStep))
+                    : 0;
+            logPhaseCosts(phaseCommandsDone, phaseInputsDone, phaseCoreDone, sampledCalls.size(), slots.size());
             if (frame != null) {
                 advanceMirrorClock(nowNanos);
                 long previousStep = this.lastEvaluatedCodedStep;
@@ -653,6 +695,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
         // 6b. YSM 原生丝带 / 发丝物理：作者只写参数（v.ribbonphy_* / v.L*），宿主弹簧求解器补上角度。
         // 放在 Kipfel 之后，它是这批骨骼的最后一道写入；只对「作者写了物理公式」的骨骼生效。
+        // 第三个参数是内核的变量表：作者把整条求解器写在 timeline 里时（v.ribbonphy_X_rot = …），
+        // 宿主按通道读到非零就让位，不再叠加。
         if (this.ribbonPhysicsRuntime != null) {
             this.ribbonPhysicsRuntime.update(event, scenePose, ribbonAuthoredVariables());
         }
@@ -664,14 +708,58 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
     }
 
+    /**
+     * 内核当前变量表（作者 timeline / controller 写的 {@code v.*}），供丝带物理判定「作者在不在算」。
+     *
+     * <p>{@link CodedAnimationCollection#typedVariables()} 返回的是内核持有的那个不可变 Map 本身
+     * （不是拷贝，已经核对过 1.3.12 字节码），所以这里只做一次取引用，不分配、不复制；
+     * 丝带侧每个通道每步只查几个 key。</p>
+     */
+    private @Nullable Map<String, MolangValue> ribbonAuthoredVariables() {
+        CodedAnimationCollection collection = this.codedCollection;
+        return collection == null ? null : collection.typedVariables();
+    }
+
     public synchronized void setWatchRegistry(@Nullable com.micaftic.morpher.client.animation.molang.MolangWatchRegistry watchRegistry) {
         this.watchRegistry = watchRegistry;
     }
 
     /**
      * One DEBUG line per {@link HostAnimationStepBudget#REPORT_EVERY_DROPS} throttled frame, naming the
-     * model so a pack that keeps hitting the ceiling is identifiable from a log alone.
+     * model so a pack that keeps hitting the ceiling is identifiable from a log alone. The line carries
+     * the per-frame numbers the plan asks for (dropped steps of that frame, the ceiling in force, the
+     * steps the clock demanded) plus the running totals, because "the animation is slow" is otherwise
+     * not attributable from a log.
      */
+    /**
+     * One {@code [SM-PHASE]} line per second under {@code AnimationDebugLog}: how much of the animation
+     * tick went to controller commands (predicates + host scripts) versus the core's frame evaluation.
+     *
+     * <p>The profiler's {@code costMs} answers "how much", not "where": a 645-bone pack measured 69 ms
+     * per frame in game and 3.9 ms in the headless harness, and the difference can only be attributed by
+     * splitting the tick.</p>
+     */
+    private void logPhaseCosts(long commandsDoneNanos, long inputsDoneNanos, long coreDoneNanos,
+                               int sampledCalls, int slotCount) {
+        if ((this.animatable.getEntity().tickCount % 20) != 0) {
+            return;
+        }
+        if (!com.micaftic.morpher.core.config.ConfigPolicies.diagnostics().animationDebugLog()) {
+            return;
+        }
+        double commandsMs = (commandsDoneNanos - this.phaseTickStartNanos) / 1_000_000.0;
+        double inputsMs = (inputsDoneNanos - commandsDoneNanos) / 1_000_000.0;
+        double coreMs = (coreDoneNanos - inputsDoneNanos) / 1_000_000.0;
+        YesSteveModel.LOGGER.info("[SM-PHASE] model={} slots={} sampledCalls={} commandsMs={} inputsMs={} coreMs={} stepsUsed={} attempts={} step={} steps={} ceiling={} msPerStep={}",
+                animationBudgetSubject(), slotCount, sampledCalls,
+                String.format(java.util.Locale.ROOT, "%.2f", commandsMs),
+                String.format(java.util.Locale.ROOT, "%.2f", inputsMs),
+                String.format(java.util.Locale.ROOT, "%.2f", coreMs),
+                this.lastFrameBudgetUsed, this.lastFrameAttempts, this.lastEvaluatedCodedStep,
+                this.lastFrameExecutedSteps, this.frameCost.lastCeiling(),
+                String.format(java.util.Locale.ROOT, "%.2f", this.frameCost.measuredMsPerStep()));
+    }
+
     private void reportDroppedAnimationSteps(long droppedSteps) {
         YesSteveModel.LOGGER.debug("[SM-ANIM] dropped {}/frame of {} requested steps for {} (ceiling={}, executed={}, totalDropped={}, dropFrames={})",
                 droppedSteps, this.stepBudget.lastTargetSteps(), animationBudgetSubject(),
@@ -701,17 +789,41 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             Map<MolangHooks.Phase, List<MolangValue>> hookArgs) {
         // Lazily built: a frame that resolves everything costs no allocation here.
         Set<String> unresolved = null;
+        // One retry at a single step: see the STEPS branch below. Never more, so a pack that cannot fit
+        // one step into the whole frame budget fails once instead of burning the budget twice.
+        boolean stepRetryUsed = false;
+        long attemptNanos = nowNanos;
+        this.lastFrameBudgetUsed = 0L;
         for (int attempt = 0; attempt < MAX_FRAME_CALL_ATTEMPTS; attempt++) {
             ScriptBudget budget = new ScriptBudget(FRAME_BUDGET_STEPS, FRAME_BUDGET_DEPTH, new CancellationToken());
+            this.lastFrameAttempts = attempt + 1;
             try {
                 // First attempt reuses this frame's host sample directly (already includes commands).
                 SceneInputs inputs = (attempt == 0 && sampledCalls.size() == baseInputsCallCount)
                         ? baseInputs
                         : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs);
-                return this.codedCollection.evaluate(frameId, nowNanos, inputs, budget);
+                CodedPoseFrame evaluated = this.codedCollection.evaluate(frameId, attemptNanos, inputs, budget);
+                this.lastFrameBudgetUsed += FRAME_BUDGET_STEPS - budget.remainingSteps();
+                return evaluated;
             } catch (MolangException missing) {
+                this.lastFrameBudgetUsed += FRAME_BUDGET_STEPS - budget.remainingSteps();
                 var req = missing.bindingRequest().orElse(null);
                 if (req == null || sampledCalls.containsKey(req)) {
+                    if (req == null && missing.reason() == MolangException.Reason.STEPS
+                            && !stepRetryUsed && this.mirrorClockStarted) {
+                        // The frame wanted more than the whole script budget: at 12 FPS the core's
+                        // 12-step catch-up can exceed 4 M steps. Retrying the SAME frame at exactly
+                        // one step advances the clock and keeps the pose — unless this attempt was
+                        // ALREADY clamped to <= 1 step, in which case retrying the identical clock
+                        // would only burn the entire budget a second time for nothing.
+                        this.frameCost.noteBudgetExhausted();
+                        long oneStepNanos = clampedClockForOneStep(attemptNanos);
+                        if (oneStepNanos < attemptNanos) {
+                            stepRetryUsed = true;
+                            attemptNanos = oneStepNanos;
+                            continue;
+                        }
+                    }
                     reportFailure("coded_collection", missing);
                     return null;
                 }
@@ -728,6 +840,24 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
         reportUnresolvedCalls(unresolved);
         return null;
+    }
+
+    /**
+     * The clock value that makes spm-core's {@code FixedStepClock} execute exactly <b>one</b> 60 Hz
+     * step from the position the core is currently at (the host mirror), whatever delta the render
+     * frame asked for.
+     *
+     * <p>Arithmetic mirrors {@link HostAnimationStepBudget} exactly ({@code
+     * ceil((steps * 1s - phase) / 60)}), but it is computed here instead of through the budget object
+     * so a one-off emergency retry cannot disturb the budget's per-frame state (its same-frame guard
+     * and its drop counters belong to the normal path).</p>
+     */
+    private long clampedClockForOneStep(long nowNanos) {
+        long numerator = HostAnimationStepBudget.NANOS_PER_SECOND - this.mirrorClockPhase;
+        long delta = (numerator + HostAnimationStepBudget.STEPS_PER_SECOND - 1L)
+                / HostAnimationStepBudget.STEPS_PER_SECOND;
+        long clamped = this.mirrorClockLastNanos + delta;
+        return Math.min(nowNanos, clamped);
     }
 
     /**
@@ -1234,15 +1364,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
     }
 
-    /**
-     * The kernel's own immutable v.* map, read without copying (1.3.12+ returns the retained
-     * snapshot), so the ribbon solver can see when the model's authored timeline drives a channel.
-     */
-    private @Nullable Map<String, MolangValue> ribbonAuthoredVariables() {
-        CodedAnimationCollection collection = this.codedCollection;
-        return collection == null ? null : collection.typedVariables();
-    }
-
     public synchronized Map<String, MolangValue> typedVariables() {
         return this.codedCollection != null ? this.codedCollection.typedVariables() : Map.of();
     }
@@ -1430,8 +1551,61 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * start / turn / jump" report. It costs up to one 60Hz step of pose latency in exchange for
      * motion that is continuous at any frame rate.</p>
      */
+    private BonePose interpolatedSubStepPose(long nowNanos) {
+        BonePose target = this.lastPose;
+        BonePose from = this.previousPose;
+        if (!SUB_STEP_POSE_INTERPOLATION
+                || target == null
+                || from == null
+                || from == target
+                || !this.mirrorClockStarted
+                || nowNanos < this.mirrorClockLastNanos
+                || from.boneCount() != target.boneCount()) {
+            return target;
+        }
+        long delta = nowNanos - this.mirrorClockLastNanos;
+        if (delta >= 1_000_000_000L) {
+            return target;
+        }
+        double progress = (delta * 60L + this.mirrorClockPhase) / 1_000_000_000.0;
+        if (progress >= 0.995) {
+            return target;
+        }
+        if (progress <= 0.005) {
+            return from;
+        }
+        float alpha = (float) progress;
+        float[] fromRotations = from.rotations();
+        float[] fromTranslations = from.translations();
+        float[] fromScales = from.scales();
+        float[] targetRotations = target.rotations();
+        float[] targetTranslations = target.translations();
+        float[] targetScales = target.scales();
+        int components = targetRotations.length;
+        float[] rotations = new float[components];
+        float[] translations = new float[components];
+        float[] scales = new float[components];
+        for (int offset = 0; offset + 2 < components; offset += 3) {
+            // Quaternion nlerp, not per-axis Euler lerp: Euler components are not a vector space, so a
+            // straight line between two Euler triples leaves the actual rotation between its endpoints
+            // (and walks the long way whenever pitch/roll are coupled). That detour is the +0.5 rad arm
+            // "bump" seen whenever a transition was enabled. The core blends the same way in
+            // PoseRotation.blend, so this also keeps the two layers consistent.
+            nlerpEuler(fromRotations, targetRotations, offset, alpha, rotations);
+        }
+        for (int i = 0; i < components; i++) {
+            translations[i] = fromTranslations[i] + (targetTranslations[i] - fromTranslations[i]) * alpha;
+            scales[i] = fromScales[i] + (targetScales[i] - fromScales[i]) * alpha;
+        }
+        return new BonePose(rotations, translations, scales,
+                target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
+    }
 
-    /** Normalised quaternion lerp of one Euler triple (ZYX), written back as Euler. Mirrors PoseRotation.blend. */
+    /**
+     * Normalised quaternion lerp of one Euler triple (ZYX order), written back as Euler.
+     * Mirrors {@code dev.spm.core.scene.PoseRotation.blend} so host-side sub-step interpolation and the
+     * core's BEGINNING transition describe the same arc.
+     */
     private static void nlerpEuler(float[] start, float[] end, int offset, float alpha, float[] result) {
         if (alpha <= 0.0f) {
             result[offset] = start[offset];
@@ -1482,54 +1656,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 sz * cy * cx - cz * sy * sx,
                 cz * cy * cx + sz * sy * sx
         };
-    }
-
-    private BonePose interpolatedSubStepPose(long nowNanos) {
-        BonePose target = this.lastPose;
-        BonePose from = this.previousPose;
-        if (!SUB_STEP_POSE_INTERPOLATION
-                || target == null
-                || from == null
-                || from == target
-                || !this.mirrorClockStarted
-                || nowNanos < this.mirrorClockLastNanos
-                || from.boneCount() != target.boneCount()) {
-            return target;
-        }
-        long delta = nowNanos - this.mirrorClockLastNanos;
-        if (delta >= 1_000_000_000L) {
-            return target;
-        }
-        double progress = (delta * 60L + this.mirrorClockPhase) / 1_000_000_000.0;
-        if (progress >= 0.995) {
-            return target;
-        }
-        if (progress <= 0.005) {
-            return from;
-        }
-        float alpha = (float) progress;
-        float[] fromRotations = from.rotations();
-        float[] fromTranslations = from.translations();
-        float[] fromScales = from.scales();
-        float[] targetRotations = target.rotations();
-        float[] targetTranslations = target.translations();
-        float[] targetScales = target.scales();
-        int components = targetRotations.length;
-        float[] rotations = new float[components];
-        float[] translations = new float[components];
-        float[] scales = new float[components];
-        for (int offset = 0; offset + 2 < components; offset += 3) {
-            // Quaternion nlerp, not per-axis Euler lerp: Euler components are not a vector space, so a
-            // straight line between two Euler triples leaves the actual rotation between its endpoints.
-            // The core blends the same way in PoseRotation.blend, so both layers describe one arc.
-            nlerpEuler(fromRotations, targetRotations, offset, alpha, rotations);
-        }
-        for (int i = 0; i < components; i++) {
-            translations[i] = fromTranslations[i] + (targetTranslations[i] - fromTranslations[i]) * alpha;
-            scales[i] = fromScales[i] + (targetScales[i] - fromScales[i]) * alpha;
-        }
-        return new BonePose(rotations, translations, scales,
-                target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
     }
 
     private void advanceMirrorClock(long nowNanos) {
