@@ -90,11 +90,63 @@ public final class PlayerCapability extends CustomPlayerEntity {
         return this.serverVarContainer;
     }
 
+    @Nullable
+    private String effectiveLocalSettingsModelId() {
+        String id = getModelId();
+        if (id == null || id.isBlank()) {
+            return null;
+        }
+        if (this.renderShape != null && this.renderShape.isDefault && !"default".equals(id)) {
+            return null;
+        }
+        return id;
+    }
+
+    @Nullable
+    public String getLocalSettingsModelId() {
+        return this.localSettingsModelId != null ? this.localSettingsModelId : effectiveLocalSettingsModelId();
+    }
+
     private RoamingStruct createLocalRoamingStruct(int modelHashId, Int2FloatOpenHashMap variables) {
         RoamingStruct roamingStruct = new RoamingStruct(modelHashId, variables);
-        this.localSettingsModelId = getModelId();
-        this.pendingLocalSettingsRestore = true;
+        this.localSettingsModelId = effectiveLocalSettingsModelId();
+        this.pendingLocalSettingsRestore = this.localSettingsModelId != null;
         return roamingStruct;
+    }
+
+    public void ensureLocalSettingsRestored() {
+        if (!this.pendingLocalSettingsRestore || this.serverVarContainer == null || !this.serverVarContainer.isWritable()) {
+            return;
+        }
+        this.pendingLocalSettingsRestore = false;
+        String modelId = this.localSettingsModelId;
+        if (modelId == null || modelId.isBlank()) {
+            return;
+        }
+        java.util.Map<String, String> controls = LocalModelSettingsStore.readControls(modelId);
+        if (!controls.isEmpty()) {
+            for (String expr : controls.values()) {
+                var script = com.micaftic.morpher.client.core.HostMolangRegistry.parseExpression(expr);
+                if (script.parsedSuccessfully()) {
+                    executeExpression(script, true, true, null);
+                }
+            }
+        }
+        var restore = LocalModelSettingsStore.restoreTask(modelId, this.serverVarContainer);
+        if (restore != null) {
+            restore.run();
+        }
+    }
+
+    public void flushLocalSettingsChanges() {
+        if (!isLocalPlayerModel()) {
+            return;
+        }
+        if (this.currentModelHashId != 0) {
+            tickAnimations();
+            return;
+        }
+        savePendingLocalSettings();
     }
 
     private void savePendingLocalSettings() {
@@ -190,12 +242,8 @@ public final class PlayerCapability extends CustomPlayerEntity {
 
     @Override
     public void setupAnim(float seekTime, boolean isFirstPerson) {
+        ensureLocalSettingsRestored();
         super.setupAnim(seekTime, isFirstPerson);
-        if (this.pendingLocalSettingsRestore && this.serverVarContainer != null && this.serverVarContainer.isWritable()) {
-            this.pendingLocalSettingsRestore = false;
-            var restore = LocalModelSettingsStore.restoreTask(this.localSettingsModelId, this.serverVarContainer);
-            if (restore != null) restore.run();
-        }
     }
 
     @Override

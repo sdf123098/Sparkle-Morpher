@@ -100,6 +100,7 @@ public class SpmPlayerEntity extends SpmEntity<LocalPlayer> {
 
     @Override
     public void setupAnim(float seekTime, boolean isFirstPerson) {
+        this.playerCapability.ensureLocalSettingsRestored();
         getEvaluationContext().setRoamingProperties(this.playerCapability.getServerVarContainer());
     }
 }
