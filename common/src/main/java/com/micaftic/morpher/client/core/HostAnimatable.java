@@ -436,18 +436,19 @@ public abstract class HostAnimatable<TEntity extends Entity> {
 
         if (!this.animationProcessor.isDisabled()) {
             this.isTickTriggered |= this.rateLimiter.request(this.seekTime / 20.0f);
-            boolean evaluate = (this.isTickTriggered && !this.hasUpdatedThisTick) || this.wasAnimationActiveLastTick || active;
+            boolean hasPendingExpressions = this.animationProcessor.hasPendingExpressions();
+            boolean evaluate = (this.isTickTriggered && !this.hasUpdatedThisTick) || this.wasAnimationActiveLastTick || active || hasPendingExpressions;
             // Distance LOD (ANIMATION_DISTANCE_LOD, default off): hold the last pose until the sampling
             // interval from getRefreshRate() has elapsed. Without this the `|| active` term above made
             // the rate limiter irrelevant for any entity that is actually animating, which is the whole
             // population the ladder targets. Preview animatables are exempt (the model screen is the one
             // place where a lower rate is immediately visible).
-            if (!this.isTickTriggered && !(this instanceof IPreviewAnimatable) && ConfigPolicies.isAnimationDistanceLod()) {
+            if (!hasPendingExpressions && !this.isTickTriggered && !(this instanceof IPreviewAnimatable) && ConfigPolicies.isAnimationDistanceLod()) {
                 evaluate = false;
             }
             boolean firstStep = (!active || (this.seekTime == 0.0f && !this.hasUpdatedThisTick)) && this.isTickTriggered && !this.hasUpdatedThisTick;
             HudAnimationGate.Decision hudDecision = HudAnimationGate.decide(this, event);
-            evaluate = HudAnimationGate.shouldEvaluate(hudDecision, evaluate);
+            evaluate = hasPendingExpressions || HudAnimationGate.shouldEvaluate(hudDecision, evaluate);
 
             if (hudDecision == HudAnimationGate.Decision.REUSE_WORLD_POSE && HudPoseCache.applyTo(this)) {
                 resetHeadTracking(false);
@@ -475,7 +476,8 @@ public abstract class HostAnimatable<TEntity extends Entity> {
                         int controllerCount = this.controllerSlots.size();
                         boolean previewMode = ModelPreviewRenderer.isPreview();
                         boolean extraPlayerMode = RenderContext.isGuiPreview();
-                        boolean canReuse = (!previewMode || extraPlayerMode)
+                        boolean canReuse = !hasPendingExpressions
+                                && (!previewMode || extraPlayerMode)
                                 && this.lastAnimationEvaluationFrameId == renderFrameId
                                 && Float.compare(this.lastAnimationEvaluationSeekTime, this.seekTime) == 0
                                 && this.lastAnimationEvaluationActive == active

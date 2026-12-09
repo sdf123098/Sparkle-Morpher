@@ -16,8 +16,9 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Map;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Persists local-player roaming model settings independently from a server's player data.
@@ -33,6 +34,8 @@ public final class LocalModelSettingsStore {
 
     private static final String MODELS = "models";
     private static final String TEXTURES = "textures";
+    private static final String CONTROLS = "controls";
+    private static final int MAX_CONTROL_TEXT_LENGTH = 2048;
     private static final Object LOCK = new Object();
 
     private LocalModelSettingsStore() {
@@ -117,13 +120,90 @@ public final class LocalModelSettingsStore {
             JsonObject root = readRoot(file);
             JsonObject models = getOrCreateObject(root, MODELS);
             JsonObject model = getOrCreateObject(models, modelId);
+            boolean changed = false;
             for (Int2FloatMap.Entry entry : changedVariables.int2FloatEntrySet()) {
                 String variableName = BoneIds.name(entry.getIntKey());
                 float value = entry.getFloatValue();
                 if (isValidVariableName(variableName) && Float.isFinite(value)) {
-                    model.addProperty(variableName, value);
+                    JsonElement existing = model.get(variableName);
+                    boolean same = false;
+                    if (existing != null && existing.isJsonPrimitive() && existing.getAsJsonPrimitive().isNumber()) {
+                        try {
+                            same = Float.compare(existing.getAsFloat(), value) == 0;
+                        } catch (RuntimeException ignored) {
+                            same = false;
+                        }
+                    }
+                    if (!same) {
+                        model.addProperty(variableName, value);
+                        changed = true;
+                    }
                 }
             }
+            if (changed) {
+                writeRoot(file, root);
+            }
+        }
+    }
+
+    public static Map<String, String> readControls(String modelId) {
+        return readControls(file(), modelId);
+    }
+
+    static Map<String, String> readControls(Path file, String modelId) {
+        if (!isValidModelId(modelId)) return Map.of();
+        synchronized (LOCK) {
+            JsonObject controls = getOrCreateObject(readRoot(file), CONTROLS);
+            JsonElement modelElement = controls.get(modelId);
+            if (modelElement == null || !modelElement.isJsonObject()) {
+                return Map.of();
+            }
+            Map<String, String> saved = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonElement> entry : modelElement.getAsJsonObject().entrySet()) {
+                String control = entry.getKey();
+                if (!isValidControlText(control)) {
+                    continue;
+                }
+                JsonElement val = entry.getValue();
+                if (val == null || !val.isJsonPrimitive() || !val.getAsJsonPrimitive().isString()) {
+                    continue;
+                }
+                String expression = val.getAsString();
+                if (isValidControlText(expression)) {
+                    saved.put(control, expression);
+                }
+            }
+            return saved.isEmpty() ? Map.of() : Collections.unmodifiableMap(saved);
+        }
+    }
+
+    public static void saveControl(String modelId, String control, String expression) {
+        saveControl(file(), modelId, control, expression);
+    }
+
+    static void saveControl(Path file, String modelId, String control, String expression) {
+        if (!isValidModelId(modelId) || !isValidControlText(control) || !isValidControlText(expression)) {
+            return;
+        }
+        synchronized (LOCK) {
+            JsonObject root = readRoot(file);
+            JsonObject controls = getOrCreateObject(root, CONTROLS);
+            JsonObject model = getOrCreateObject(controls, modelId);
+            String lastKey = null;
+            JsonElement lastValue = null;
+            for (Map.Entry<String, JsonElement> entry : model.entrySet()) {
+                lastKey = entry.getKey();
+                lastValue = entry.getValue();
+            }
+            if (control.equals(lastKey) && lastValue != null && lastValue.isJsonPrimitive()
+                    && lastValue.getAsJsonPrimitive().isString()
+                    && expression.equals(lastValue.getAsString())) {
+                return;
+            }
+            // Re-insert at the tail so replay preserves the exact user click order when multiple
+            // controls write overlapping non-roaming variables.
+            model.remove(control);
+            model.addProperty(control, expression);
             writeRoot(file, root);
         }
     }
@@ -189,10 +269,23 @@ public final class LocalModelSettingsStore {
     }
 
     private static boolean isValidModelId(String modelId) {
-        return modelId != null && !modelId.isBlank() && !"default".equals(modelId) && modelId.length() <= 512;
+        return modelId != null && !modelId.isBlank() && modelId.length() <= 512;
     }
 
     private static boolean isValidVariableName(String name) {
         return name != null && !name.isBlank() && name.length() <= RoamingStruct.MAX_VAR_NAME_LENGTH;
+    }
+
+    private static boolean isValidControlText(String text) {
+        if (text == null || text.isBlank() || text.length() > MAX_CONTROL_TEXT_LENGTH) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r') {
+                return false;
+            }
+        }
+        return true;
     }
 }

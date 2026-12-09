@@ -200,6 +200,9 @@ public class ModelSettingsScreen extends OptionScreen {
                 groups.add(g);
             }
         }
+        if (!groups.isEmpty()) {
+            MolangOption.flushPending(animatable);
+        }
     }
 
     private String groupLabel(ExtraAnimationButtons group) {
