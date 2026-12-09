@@ -1784,12 +1784,16 @@ public class ModernPlayerModelScreen extends Screen {
             detailPanY = 0.0f;
         }
         if (this.previewEntity.isModelReady()) {
-            var props = assembly.getModelData().getModelProperties();
             var mainKeys = assembly.getAnimationBundle().getMainAnimations().keySet();
-            String previewAnim = ModelCardArtwork.previewAnimation(props == null ? null : props.getPreviewAnimation(), mainKeys);
-            if (previewAnim.isEmpty() && mainKeys.contains("idle")) {
-                previewAnim = "idle";
-            }
+            // 详情栏放的是「模型本身」，优先 idle。作者的 preview_animation（多数包命名为「封面」）
+            // 属于卡片卡面：它会把模型摆成封面姿势、把身体放大到 1.4 倍左右，并打开模型里烘焙的
+            // background 图层（例如芙宁娜包用 ysmGlowbackground 做滚动卡面），
+            // 于是右侧预览就成了「会动的卡片」而不是模型。YSM 原版的详情栏只渲染当前动作，
+            // 从不套用 preview_animation；该动画仍只用于卡片（renderCardFigure）。
+            String previewAnim = mainKeys.contains("idle")
+                    ? "idle"
+                    : ModelCardArtwork.previewAnimation(assembly.getModelData().getModelProperties() == null
+                    ? null : assembly.getModelData().getModelProperties().getPreviewAnimation(), mainKeys);
             this.previewEntity.getAnimationStateMachine().setQueuedAnimation(previewAnim);
             try {
                 float scale = Math.max(8.0f, h * 0.43f) * detailZoom;

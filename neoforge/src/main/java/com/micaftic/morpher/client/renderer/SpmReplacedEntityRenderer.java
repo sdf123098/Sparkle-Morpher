@@ -322,31 +322,80 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
         float target = progress * (-90.0f - Mth.clamp(entity.getXRot(), -90.0f, 90.0f));
         float appliedByPoseStack = animationHandlesPitch ? 0.0f : target;
-        float residual = target - appliedByPoseStack - rootPitchDegrees(scenePose);
+        // 静态检测认定「动画接管了俯仰」（作者的 elytra 片段在躯干链上写了旋转）：YSM 原版不加原版俯仰，这里也不补。
+        if (animationHandlesPitch) {
+            return;
+        }
+        float authored = authoredBodyPitchDegrees(scenePose);
+        // 作者在 clip 里自己摆了飞行俯仰：YSM 原版对这种模型**根本不加**原版俯仰——它的
+        // setupRotations 只调 LivingEntityRenderer 的版本，PlayerRenderer 里那段
+        // `progress * (-90 - xRot)` 永远不会执行。所以这里什么都不补，保住作者的角度。
+        // 只有作者没摆时，才把 pose stack 已经加过的那一段补齐到原版目标（内置/预置模型的老行为）。
+        if (Math.abs(authored) > AUTHORED_PITCH_EPSILON) {
+            return;
+        }
+        float residual = target - appliedByPoseStack;
         if (Math.abs(residual) > 0.1f) {
             poseStack.mulPose(Axis.XP.rotationDegrees(residual));
         }
     }
 
-    /** X rotation of the first root bone in degrees (the pose stores radians), or 0 when unknown. */
-    private static float rootPitchDegrees(ModelScenePose scenePose) {
+    /** 角度小于这个值视为「作者没有摆飞行俯仰」（0.5° 在任何分辨率下都看不出来）。 */
+    private static final float AUTHORED_PITCH_EPSILON = 0.5f;
+
+    /** 躯干链的终端骨名（小写）。作者把飞行俯仰写在链上任意一根，都要能被测出来。 */
+    private static final String[] BODY_PITCH_CHAIN_TIPS = {"head", "allbody", "upbody", "bodys", "body", "torso"};
+
+    /**
+     * 作者摆出来的身体俯仰（度）：从头骨（或 AllBody/UpBody）沿父链累加 X 旋转。
+     *
+     * <p>只读「第一根根骨」会漏掉把俯仰写在 AllBody/UpBody 上的包（YSM 躯干是
+     * {@code Mroot → Root → AllBody → UpBody → Head} 单链），漏判后原版俯仰会顶掉作者的角度。</p>
+     */
+    private static float authoredBodyPitchDegrees(ModelScenePose scenePose) {
         if (scenePose == null) {
             return 0.0f;
         }
         var geo = scenePose.getGeoModel();
-        if (geo == null || geo.bones == null) {
+        if (geo == null || geo.bones == null || geo.bones.isEmpty()) {
             return 0.0f;
         }
-        for (var bone : geo.bones) {
-            if (bone.parentIdx >= 0) {
-                continue;
-            }
-            var view = scenePose.getBone(bone.getName());
-            if (view != null) {
-                return (float) Math.toDegrees(view.getRotationX());
+        int index = -1;
+        for (String tip : BODY_PITCH_CHAIN_TIPS) {
+            index = findBoneIndex(geo.bones, tip);
+            if (index >= 0) {
+                break;
             }
         }
-        return 0.0f;
+        if (index < 0) {
+            for (int i = 0; i < geo.bones.size(); i++) {
+                if (geo.bones.get(i).parentIdx < 0) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        float degrees = 0.0f;
+        int guard = 0;
+        while (index >= 0 && index < geo.bones.size() && guard++ < 16) {
+            var bone = geo.bones.get(index);
+            var view = scenePose.getBone(bone.getName());
+            if (view != null) {
+                degrees += (float) Math.toDegrees(view.getRotationX());
+            }
+            index = bone.parentIdx;
+        }
+        return degrees;
+    }
+
+    private static int findBoneIndex(java.util.List<com.micaftic.morpher.client.render.ModelBone> bones, String lowerName) {
+        for (int i = 0; i < bones.size(); i++) {
+            String name = bones.get(i).getName();
+            if (name != null && name.toLowerCase(java.util.Locale.ROOT).equals(lowerName)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static void applyFallFlyingYawRotation(LivingEntity entity, PoseStack poseStack, float partialTicks) {

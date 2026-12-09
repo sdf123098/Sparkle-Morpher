@@ -38,8 +38,11 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         ModelRendererBridge.renderMeshPass(baseConsumer, poseStack.last(), model.getGeoModel(),
                 model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5,
                 animatable.getTextureLocation(), ModelRendererBridge.BoneRenderPass.NON_GLOW);
-        if (ConfigPolicies.render().glowAdditiveBlend() && bufferSource != null) {
-            RenderType glowType = GlowAdditiveRenderTypes.of(animatable.getTextureLocation());
+        // 只用一个共享实例：自定义 RenderType 会把发光骨拆成独立半透明批次，排序后把 0.15 单位厚的
+        // 瞳孔薄片盖掉（2026-12-09 实机 A/B：关掉 GlowAdditiveBlend 瞳孔恢复）。柔边来自 alpha 混合，
+        // 共享实例照样保留，因此这里不再区分开关。
+        if (bufferSource != null) {
+            RenderType glowType = RenderType.entityTranslucentEmissive(animatable.getTextureLocation());
             if (glowType != null) {
                 VertexConsumer glowConsumer = bufferSource.getBuffer(glowType);
                 ModelRendererBridge.renderMeshPass(glowConsumer, poseStack.last(), model.getGeoModel(),

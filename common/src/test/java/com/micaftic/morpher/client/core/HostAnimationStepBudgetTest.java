@@ -21,6 +21,7 @@ class HostAnimationStepBudgetTest {
 
     /** One 10 FPS render frame: 100 ms of wall clock, i.e. 6 steps of the 60 Hz animation clock. */
     private static final long TEN_FPS_FRAME_NANOS = millis(100);
+    private static final long FRAME_NANOS_60 = 16_666_667L;
 
     private static long millis(long ms) {
         return ms * 1_000_000L;
@@ -131,6 +132,45 @@ class HostAnimationStepBudgetTest {
             clockNanos = clamp.nanos();
         }
         assertEquals(2, reports, "120 drop events -> one line, 240 -> two lines");
+    }
+
+    @Test
+    void sustainedOverloadDropsTheCeilingToOneStepAndRecoversUnderload() {
+        HostAnimationStepBudget budget = new HostAnimationStepBudget();
+        long clockNanos = 0L;
+        int frame = 1;
+        // A 30 FPS client asks for 2 steps every frame, i.e. exactly the ceiling: no drop yet.
+        HostAnimationStepBudget.Clamp first = budget.clamp(clockNanos + TEN_FPS_FRAME_NANOS, clockNanos, 0L,
+                HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, frame);
+        assertTrue(first.overBudget());
+        assertEquals(HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, budget.effectiveCeiling());
+        clockNanos = first.nanos();
+        // Keep the client stalled: after ADAPT_DOWN_AFTER_FRAMES consecutive drops the ceiling is 1 step,
+        // which is what stops an overloaded client from paying two full evaluations per frame.
+        for (int i = 0; i < HostAnimationStepBudget.ADAPT_DOWN_AFTER_FRAMES; i++) {
+            frame++;
+            HostAnimationStepBudget.Clamp clamp = budget.clamp(clockNanos + TEN_FPS_FRAME_NANOS, clockNanos, 0L,
+                    HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, frame);
+            clockNanos = clamp.nanos();
+        }
+        assertEquals(1, budget.effectiveCeiling(), "sustained overload drops to one step per frame");
+        assertEquals(1, budget.lastExecutedSteps());
+        // A single good frame does not restore it: the streak must be long enough to mean "we recovered".
+        for (int i = 0; i < HostAnimationStepBudget.ADAPT_UP_AFTER_FRAMES - 1; i++) {
+            frame++;
+            HostAnimationStepBudget.Clamp clamp = budget.clamp(clockNanos + FRAME_NANOS_60, clockNanos, 0L,
+                    HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, frame);
+            clockNanos = clamp.nanos();
+        }
+        assertEquals(1, budget.effectiveCeiling(), "still adapted down before the streak is complete");
+        frame++;
+        budget.clamp(clockNanos + FRAME_NANOS_60, clockNanos, 0L,
+                HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, frame);
+        assertEquals(HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, budget.effectiveCeiling(),
+                "a long in-budget streak restores the configured ceiling");
+        // The switch off path resets the adaptive state instead of leaving a stale one-step ceiling.
+        budget.clamp(0L, 0L, 0L, 0, ++frame);
+        assertEquals(0, budget.effectiveCeiling());
     }
 
     @Test
