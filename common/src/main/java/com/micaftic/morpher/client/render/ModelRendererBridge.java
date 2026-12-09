@@ -42,6 +42,8 @@ public class ModelRendererBridge {
     // ---- glow diagnostics (opt-in, no behavior change) ---------------------
     // Enable with -Dsm.glow.debug=true. Logs at most GLOW_DEBUG_EVERY draw calls apart, and at most
     // GLOW_DEBUG_BONES glow bones per logged call, so a session cannot flood the log.
+    /** 完整 culled 名单的长度上限（字符）。只防跑飞，实际一个包几十到几百个名字远低于它。 */
+    private static final int GLOW_CULLED_NAMES_LIMIT = 8192;
     private static final boolean GLOW_DEBUG = Boolean.getBoolean("sm.glow.debug");
     private static final int GLOW_DEBUG_EVERY = 120;
     /**
@@ -266,6 +268,14 @@ public class ModelRendererBridge {
         StringBuilder glowSkippedNames = null;
         /** Names of glow bones culled by {@code boneVisible}; the survivors alone cannot explain the gap. */
         StringBuilder glowCulledNames = null;
+        int glowCulledCount = 0;
+        /**
+         * 被裁掉的发光骨里「眼睛/瞳孔/星瞳」这类的名字。
+         *
+         * <p>整份 culled 名单几百个名字，日志里一截断就正好把要查的那几个挤掉（2026-12-09 的芙宁娜
+         * 瞳孔排查就是这么卡住的）。所以除了完整名单，再单独攒一份按关键字过滤的，保证它们一定出现。</p>
+         */
+        StringBuilder glowCulledEyeNames = null;
 
         Matrix4f rootPoseMat = pose.pose();
         Matrix3f rootNormalMC = pose.normal();
@@ -305,16 +315,28 @@ public class ModelRendererBridge {
                 if (glowDebugLogged < GLOW_DEBUG_BONES) {
                     glowDebugLogged++;
                     logGlowBone(bone, i, boneGlowing, boneVisible[i], boneRenderPass, packedLight, disableGlow, isPreview, stateBuffer);
+                } else if (isEyeLikeBoneName(bone.name)) {
+                    // 眼睛/瞳孔/星瞳这几根永远打印：它们通常排在发光骨列表末尾，被 GLOW_DEBUG_BONES 的
+                    // 上限挤掉，于是「瞳孔到底有没有画」永远看不到（2026-12-09 的排查就卡在这）。
+                    logGlowBone(bone, i, boneGlowing, boneVisible[i], boneRenderPass, packedLight, disableGlow, isPreview, stateBuffer);
                 }
             }
             if (!boneVisible[i]) {
                 if (glowDebug && boneGlowing) {
                     glowSkipInvisible++;
+                    glowCulledCount++;
                     if (glowCulledNames == null) {
                         glowCulledNames = new StringBuilder();
                     }
-                    if (glowCulledNames.length() < 600) {
+                    // 名单不再截在 600 字符：截断会把「要查的那一根」正好切掉。
+                    if (glowCulledNames.length() < GLOW_CULLED_NAMES_LIMIT) {
                         glowCulledNames.append(bone.name).append(' ');
+                    }
+                    if (isEyeLikeBoneName(bone.name)) {
+                        if (glowCulledEyeNames == null) {
+                            glowCulledEyeNames = new StringBuilder();
+                        }
+                        glowCulledEyeNames.append(bone.name).append(' ');
                     }
                 }
                 continue;
@@ -495,13 +517,25 @@ public class ModelRendererBridge {
         if (glowDebug) {
             com.micaftic.morpher.YesSteveModel.LOGGER.info(
                     "[SM-GLOW] emit pass={} seen={} emitted={} emittedQuads={} skipInvisible={} skipPass={} skipMask={} skipNoCubes={}"
-                            + " mask={} bones={} vertexAlpha={} noCubeNames=[{}] culledNames=[{}]",
+                            + " mask={} bones={} vertexAlpha={} noCubeNames=[{}] culledCount={} culledEye=[{}] culledNames=[{}]",
                     boneRenderPass, glowSeen, glowEmitted, glowEmittedQuads,
                     glowSkipInvisible, glowSkipPass, glowSkipMask, glowSkipNoCubes,
                     renderPartMask, boneCount, a,
                     glowSkippedNames == null ? "" : glowSkippedNames.toString().trim(),
+                    glowCulledCount,
+                    glowCulledEyeNames == null ? "" : glowCulledEyeNames.toString().trim(),
                     glowCulledNames == null ? "" : glowCulledNames.toString().trim());
         }
+    }
+
+    /** 发光骨里「眼睛/瞳孔/星瞳」这类的名字；只用于诊断日志的定向输出。 */
+    private static boolean isEyeLikeBoneName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("pupil") || lower.contains("eye") || lower.contains("iris")
+                || lower.contains("瞳");
     }
 
     /**

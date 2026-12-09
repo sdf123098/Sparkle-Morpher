@@ -340,7 +340,15 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
         float target = progress * (-90.0f - Mth.clamp(entity.getXRot(), -90.0f, 90.0f));
         float appliedByPoseStack = animationHandlesPitch ? 0.0f : target;
-        float residual = target - appliedByPoseStack - rootPitchDegrees(scenePose);
+        float authored = authoredBodyPitchDegrees(scenePose);
+        // 作者在 clip 里自己摆了飞行俯仰（火花写在 AllBody 上）：YSM 原版对这种模型**根本不加**原版俯仰——
+        // 它的 setupRotations 只调 LivingEntityRenderer 的版本，PlayerRenderer 里那段
+        // progress * (-90 - xRot) 永远不会执行。所以这里什么都不补，保住作者的角度。
+        // 只有作者没摆时，才把 pose stack 已经加过的那一段补齐到原版目标（内置/预置模型的老行为）。
+        if (Math.abs(authored) > AUTHORED_PITCH_EPSILON) {
+            return;
+        }
+        float residual = target - appliedByPoseStack;
         // Below a tenth of a degree the correction is invisible; skipping it keeps the existing preset
         // models bit-identical instead of introducing float noise into every glide frame.
         if (Math.abs(residual) > 0.1f) {
@@ -348,25 +356,63 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         }
     }
 
-    /** X rotation of the first root bone in degrees (the pose stores radians), or 0 when unknown. */
-    private static float rootPitchDegrees(@Nullable ModelScenePose scenePose) {
+    /** 角度小于这个值视为「作者没有摆飞行俯仰」（0.5° 在任何分辨率下都看不出来）。 */
+    private static final float AUTHORED_PITCH_EPSILON = 0.5f;
+
+    /** 躯干链的终端骨名（小写）。作者把飞行俯仰写在链上任意一根，都要能被测出来。 */
+    private static final String[] BODY_PITCH_CHAIN_TIPS = {"head", "allbody", "upbody", "bodys", "body", "torso"};
+
+    /**
+     * 作者摆出来的身体俯仰（度）：从头骨（或 AllBody/UpBody）沿父链累加 X 旋转。
+     *
+     * <p>为什么不再只看「第一根根骨」：YSM 包的躯干是 {@code Mroot → Root → AllBody → UpBody → Head}
+     * 这样的单链，俯仰通常落在 AllBody/UpBody 上（火花 v1.0 的 {@code elytra_fly} 就是
+     * {@code AllBody: [4,0,-7]}）。只读第一根根骨会得到 0，于是原版俯仰被加上去、作者的角度被顶掉。</p>
+     */
+    private static float authoredBodyPitchDegrees(@Nullable ModelScenePose scenePose) {
         if (scenePose == null) {
             return 0.0f;
         }
         var geo = scenePose.getGeoModel();
-        if (geo == null || geo.bones == null) {
+        if (geo == null || geo.bones == null || geo.bones.isEmpty()) {
             return 0.0f;
         }
-        for (var bone : geo.bones) {
-            if (bone.parentIdx >= 0) {
-                continue;
-            }
-            var view = scenePose.getBone(bone.getName());
-            if (view != null) {
-                return (float) Math.toDegrees(view.getRotationX());
+        int index = -1;
+        for (String tip : BODY_PITCH_CHAIN_TIPS) {
+            index = findBoneIndex(geo.bones, tip);
+            if (index >= 0) {
+                break;
             }
         }
-        return 0.0f;
+        if (index < 0) {
+            for (int i = 0; i < geo.bones.size(); i++) {
+                if (geo.bones.get(i).parentIdx < 0) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        float degrees = 0.0f;
+        int guard = 0;
+        while (index >= 0 && index < geo.bones.size() && guard++ < 16) {
+            var bone = geo.bones.get(index);
+            var view = scenePose.getBone(bone.getName());
+            if (view != null) {
+                degrees += (float) Math.toDegrees(view.getRotationX());
+            }
+            index = bone.parentIdx;
+        }
+        return degrees;
+    }
+
+    private static int findBoneIndex(java.util.List<com.micaftic.morpher.client.render.ModelBone> bones, String lowerName) {
+        for (int i = 0; i < bones.size(); i++) {
+            String name = bones.get(i).getName();
+            if (name != null && name.toLowerCase(java.util.Locale.ROOT).equals(lowerName)) {
+                return i;
+            }
+        }
+        return -1;
     }
     private static void applyFallFlyingRotation(LivingEntity entity, PoseStack poseStack, float partialTicks,
                                                 boolean autoSpinAttack, boolean animationHandlesPitch) {

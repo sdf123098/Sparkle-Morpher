@@ -131,6 +131,13 @@ public class GeneralConfig {
      */
     public static ModConfigSpec.BooleanValue ANIMATION_STEP_BUDGET;
 
+    /**
+     * Timeline-script instruction ceiling per 60 Hz step (spm-core {@code TimelineBudget}). A looping
+     * script clip shorter than one step (YSM ribbon/cloth physics) that exceeds it is spread over
+     * several steps and the skipped cycles are dropped, never replayed. 0 disables the ceiling.
+     */
+    public static ModConfigSpec.IntValue ANIMATION_TIMELINE_BUDGET;
+
     public static ModConfigSpec.EnumValue<ActionEngineMode> ACTION_ENGINE_MODE;
 
     public static ModConfigSpec.EnumValue<RouletteContentMode> ROULETTE_CONTENT_MODE;
@@ -243,7 +250,7 @@ public class GeneralConfig {
         builder.comment("Render ysmGlow bones with normal entity lighting while a shader pack is active. DEFAULT ON: with a shader pack loaded, glow bones stop glowing unless this is set to false.");
         DISABLE_MODEL_GLOW_IN_SHADERPACK = builder.define("DisableModelGlowInShaderpack", true);
         builder.comment("Draw ysmGlow bones as an additive (light-accumulating) pass instead of vanilla's cutout + full lightmap. DEFAULT ON: glow textures with soft alpha edges finally read as glow instead of hard grey blocks. Turn off to fall back to the plain full-bright cutout look.");
-        GLOW_ADDITIVE_BLEND = builder.define("GlowAdditiveBlend", true);
+        GLOW_ADDITIVE_BLEND = builder.define("GlowAdditiveBlend", false);
         builder.comment("Disable the per-cube face cull baked into models. Turn this on if a model loses faces/parts at certain angles. Changing it reloads models.");
         DISABLE_MODEL_FACE_CULLING = builder.define("DisableModelFaceCulling", false);
         ROULETTE_CONTENT_MODE = builder.defineEnum("RouletteContentMode", RouletteContentMode.ORIGINAL);
@@ -288,7 +295,9 @@ public class GeneralConfig {
         builder.comment("Reduce animation update rates for distant entities. Disabled by default for smoother animation.");
         ANIMATION_DISTANCE_LOD = builder.define("AnimationDistanceLod", false);
         builder.comment("Cap the 60Hz animation steps one render frame may execute (2 steps = a 30 Hz floor) and drop the rest of that frame's catch-up instead of carrying it to the next frame. Disabled by default: the default behaviour is the unchanged full catch-up.");
-        ANIMATION_STEP_BUDGET = builder.define("AnimationStepBudget", false);
+        ANIMATION_STEP_BUDGET = builder.define("AnimationStepBudget", true);
+        builder.comment("Timeline-script instructions one clip may run per 60Hz step. A heavier looping script clip (YSM ribbon/cloth physics, animation_length 0.01) is spread over several steps and the skipped cycles are dropped rather than replayed. 4000 spreads the measured 火花 v1.0 script over 3 steps (20 Hz update) and takes its frame from 8.5 ms to 1.1 ms. 0 = run every cycle of every step (pre-1.3.18 behaviour).");
+        ANIMATION_TIMELINE_BUDGET = builder.defineInRange("AnimationTimelineBudget", 4000, 0, 2000000);
         builder.comment("Action engine selection mode: NEW (2.4.0 semantic ActionStateMachine, default), SHADOW (dual-run diff recording), or LEGACY (escape hatch to legacy predicate stack).");
         ACTION_ENGINE_MODE = builder.defineEnum("ActionEngineMode", ActionEngineMode.NEW);
         builder.comment("Use the incubating Java Vector API for part of the Java fallback renderer. Experimental and default off; if the module is unavailable, Sparkle Morpher automatically falls back to scalar Java math.");

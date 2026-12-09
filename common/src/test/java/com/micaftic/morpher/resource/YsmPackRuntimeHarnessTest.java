@@ -202,6 +202,11 @@ class YsmPackRuntimeHarnessTest {
         Report r = new Report();
         r.path = file.toString();
         r.name = file.getFileName().toString();
+        String timelineBudget = System.getenv("SM_PROBE_TIMELINE_BUDGET");
+        if (timelineBudget != null && !timelineBudget.isBlank()) {
+            com.micaftic.morpher.client.core.TimelineBudgetBridge.apply(Integer.parseInt(timelineBudget));
+            System.out.println(PREFIX + "timeline budget override=" + timelineBudget);
+        }
         long tStart = System.nanoTime();
         try {
             execute(file, tag, r);
@@ -1065,6 +1070,68 @@ class YsmPackRuntimeHarnessTest {
                 + " perRenderFrame p50=" + fmt(r.catchUpMsP50) + "ms max=" + fmt(r.catchUpMsMax) + "ms"
                 + " total=" + fmt(r.catchUpMsTotal) + "ms");
 
+        // ---- the same 10 FPS stall, but through the production per-render-frame step ceiling
+        // (HostAnimationStepBudget, ANIMATION_STEP_BUDGET). Production never hands the core a 100 ms
+        // jump: the clock is clamped to the ceiling and the rest of the delta is dropped, so this is
+        // the number that decides whether the FPS feedback loop can still form.
+        com.micaftic.morpher.client.core.HostAnimationStepBudget hostBudget =
+                new com.micaftic.morpher.client.core.HostAnimationStepBudget();
+        CodedAnimationCollection capped = new CodedAnimationCollection(
+                library, bindPose, defs, 12, 0x5EEDL, Map.of(), MolangHooks.empty(), new MolangVariableScope());
+        long cappedClock = 0L;
+        long cappedPhase = 0L;
+        long cappedFrame = 4000L;
+        // Warm the clock at 60 FPS first so the stall starts from a steady state, exactly like a client
+        // that was fine and then walked into a heavy area.
+        for (int i = 0; i < 60; i++) {
+            cappedFrame++;
+            long target = cappedClock + FRAME_NANOS;
+            var clamp = hostBudget.clamp(target, cappedClock, cappedPhase,
+                    com.micaftic.morpher.client.core.HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, cappedFrame);
+            long nanos = clamp.nanos();
+            queries.put("life_time", nanos / 1_000_000_000.0);
+            try {
+                capped.evaluate(cappedFrame, nanos,
+                        new SceneInputs(queries, new MolangBindings(Map.of(), calls), true,
+                                SceneInputs.SyncMode.HOST, Map.of()),
+                        new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken()));
+            } catch (Throwable ignored) {
+                // reported through the unbounded phase above
+            }
+            cappedClock = nanos;
+            cappedPhase = nanos % 1_000_000_000L;
+        }
+        long[] cappedNanos = new long[20];
+        long cappedStepsTotal = 0;
+        long priorStep = -1L;
+        for (int i = 0; i < cappedNanos.length; i++) {
+            cappedFrame++;
+            long target = cappedClock + 100_000_000L;
+            var clamp = hostBudget.clamp(target, cappedClock, cappedPhase,
+                    com.micaftic.morpher.client.core.HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME, cappedFrame);
+            long nanos = clamp.nanos();
+            queries.put("life_time", nanos / 1_000_000_000.0);
+            long start = System.nanoTime();
+            try {
+                CodedPoseFrame frame = capped.evaluate(cappedFrame, nanos,
+                        new SceneInputs(queries, new MolangBindings(Map.of(), calls), true,
+                                SceneInputs.SyncMode.HOST, Map.of()),
+                        new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken()));
+                if (priorStep >= 0L) cappedStepsTotal += Math.max(0L, frame.step() - priorStep);
+                priorStep = frame.step();
+            } catch (Throwable ignored) {
+                // reported through the unbounded phase above
+            }
+            cappedNanos[i] = System.nanoTime() - start;
+            cappedClock = nanos;
+            cappedPhase = nanos % 1_000_000_000L;
+        }
+        Arrays.sort(cappedNanos);
+        System.out.println(PREFIX + "10fps catch-up WITH production step ceiling: renderFrames="
+                + cappedNanos.length + " droppedSteps=" + hostBudget.droppedSteps()
+                + " perRenderFrame p50=" + fmt(cappedNanos[cappedNanos.length / 2] / 1_000_000.0) + "ms"
+                + " max=" + fmt(cappedNanos[cappedNanos.length - 1] / 1_000_000.0) + "ms");
+
         // ---- 全部 clip 逐条采样：哪些 clip 真的让骨骼转起来（主身体动作是否存在）
         long tAll = System.nanoTime();
         List<String> movers = new ArrayList<>();
@@ -1232,6 +1299,18 @@ class YsmPackRuntimeHarnessTest {
                 + " failed=" + strictFailed + " attempts=" + strictAttempts
                 + " perFrameMs=" + fmt(strictMs / 60.0 / 1_000_000.0)
                 + " requests=" + strictCalls.size());
+        System.out.println(PREFIX + "timeline ceiling available="
+                + com.micaftic.morpher.client.core.TimelineBudgetBridge.available()
+                + " configured=" + com.micaftic.morpher.client.core.HostAnimatable.configuredTimelineInstructionBudget()
+                + " instructions/step");
+        try {
+            Class<?> probe = Class.forName("dev.spm.core.scene.TempProbe");
+            String report = (String) probe.getMethod("report").invoke(null);
+            System.out.print(report);
+            probe.getMethod("reset").invoke(null);
+        } catch (ReflectiveOperationException ignored) {
+            // production core jar has no probe
+        }
         for (ThrowableRecord rec : strictSeen.values()) {
             System.out.println(PREFIX + "  strict exception " + rec.className + ": " + rec.message
                     + " @ frame " + rec.frame + " (x" + rec.count + ")");

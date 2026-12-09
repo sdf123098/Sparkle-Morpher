@@ -420,6 +420,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // clock is clamped to maxSteps and the rest of the frame's steps are DROPPED — the base moves to
         // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
         int maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        if ((frameId & 63L) == 0L) {
+            // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
+            // few times a second so a settings change applies without a restart. The bridge resolves
+            // the reflective handle once and skips an unchanged value, so this is not a per-frame cost.
+            TimelineBudgetBridge.apply(HostAnimatable.configuredTimelineInstructionBudget());
+        }
         if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
                     nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId);
@@ -678,11 +684,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
     /**
      * One DEBUG line per {@link HostAnimationStepBudget#REPORT_EVERY_DROPS} throttled frame, naming the
-     * model so a pack that keeps hitting the ceiling is identifiable from a log alone.
+     * model so a pack that keeps hitting the ceiling is identifiable from a log alone. The line carries
+     * the per-frame numbers the plan asks for (dropped steps of that frame, the ceiling in force, the
+     * steps the clock demanded) plus the running totals, because "the animation is slow" is otherwise
+     * not attributable from a log.
      */
     private void reportDroppedAnimationSteps(long droppedSteps) {
-        YesSteveModel.LOGGER.debug("[SM-ANIM] dropped {} animation steps for {}",
-                droppedSteps, animationBudgetSubject());
+        YesSteveModel.LOGGER.debug("[SM-ANIM] dropped {}/frame of {} requested steps for {} (ceiling={}, executed={}, totalDropped={}, dropFrames={})",
+                droppedSteps, this.stepBudget.lastTargetSteps(), animationBudgetSubject(),
+                this.stepBudget.effectiveCeiling(), this.stepBudget.lastExecutedSteps(),
+                this.stepBudget.droppedSteps(), this.stepBudget.dropEvents());
     }
 
     private String animationBudgetSubject() {

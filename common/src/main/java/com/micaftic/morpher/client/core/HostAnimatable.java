@@ -283,6 +283,14 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         return ConfigPolicies.isAnimationStepBudget() ? HostAnimationStepBudget.DEFAULT_MAX_STEPS_PER_FRAME : 0;
     }
 
+    /**
+     * Timeline-script instruction ceiling per 60 Hz step (spm-core {@code TimelineBudget}); {@code 0}
+     * disables it. See {@code GeneralConfig.ANIMATION_TIMELINE_BUDGET} for the measured trade-off.
+     */
+    public static int configuredTimelineInstructionBudget() {
+        return ConfigPolicies.animationTimelineBudget();
+    }
+
     public @Nullable final HostActionEvent<?> processAnimation(float partialTick) {
         return processAnimationImpl(partialTick, ModelPreviewRenderer.isFirstPersonOnRenderThread());
     }
