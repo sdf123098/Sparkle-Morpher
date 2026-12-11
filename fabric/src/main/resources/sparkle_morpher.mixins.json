@@ -20,7 +20,6 @@
     "client.CameraAccessor",
     "client.CommandEncoderAccessor",
     "client.GpuDeviceAccessor",
-    "client.LevelRendererAccessor",
     "client.MinecraftAccessor",
     "client.ClientPacketListenerMixin",
     "client.EntityRenderDispatcherAccessor",

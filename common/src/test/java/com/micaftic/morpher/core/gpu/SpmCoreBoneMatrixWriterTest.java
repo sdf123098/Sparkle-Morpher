@@ -128,9 +128,11 @@ final class SpmCoreBoneMatrixWriterTest {
         assertEquals(0.0f, outFullBright.getFloat(136), 1e-4f, "non-glow bone must keep meta.z=0 at FULL_BRIGHT_LIGHT");
         assertEquals(1.0f, outFullBright.getFloat(144 + 136), 1e-4f, "glow bone must set meta.z=1 at FULL_BRIGHT_LIGHT");
 
-        // locator for root = [0, 24, 0], hidden_child stayed 0
+        // locator for root: the anchor is the bone pivot in its parent frame, so the animated +8px
+        // translation is deliberately NOT part of it (a follower loop closing over its own pivot must not
+        // see its own position). Root pivot = (0, 16, 0) px; hidden_child stayed 0.
         assertEquals(0.0f, stateBuffer[0], 1e-3f);
-        assertEquals(24.0f, stateBuffer[1], 1e-3f);
+        assertEquals(16.0f, stateBuffer[1], 1e-3f);
         assertEquals(0.0f, stateBuffer[2], 1e-3f);
         assertEquals(0.0f, stateBuffer[8], 1e-3f);
 
@@ -161,7 +163,8 @@ final class SpmCoreBoneMatrixWriterTest {
         for (int i = 0; i < 16; i++) {
             assertEquals(expLocalChildArr[i], localChildArr[i], 1e-4f, "local child matrix element " + i);
         }
-        assertEquals(24.0f, fallbackState[1], 1e-3f);
+        // Same anchor semantics as the stateBuffer path: pivot only, own animation excluded.
+        assertEquals(16.0f, fallbackState[1], 1e-3f);
     }
 
     /**

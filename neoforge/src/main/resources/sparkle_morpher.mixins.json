@@ -15,7 +15,6 @@
     "client.VulkanFeatureRendererMixin",
     "client.PeerRenderFrameMixin",
     "client.GpuDeviceAccessor",
-    "client.LevelRendererAccessor",
     "client.ArrowEntityAccessor",
     "client.ProjectileFiringInputMixin",
     "client.ProjectileSpawnObservationMixin",

@@ -1,5 +1,7 @@
 package com.micaftic.morpher.client.renderer;
 
+import com.micaftic.morpher.api.FirstPersonArmContext;
+import com.micaftic.morpher.api.SpmApiRegistry;
 import com.micaftic.morpher.capability.PlayerCapability;
 import com.micaftic.morpher.client.ClientModelManager;
 import com.micaftic.morpher.client.diagnostics.FirstPersonRenderDiagnostics;
@@ -81,6 +83,7 @@ public class HandItemRenderer {
         // 表现为手完全不可见。恒用 translucent 与 1.21.1 分支（CustomEntityTranslucentRenderType）一致。
         RenderType renderType = RenderTypes.entityTranslucent(Identifier);
         float[] boneParams = model.getMatrixData().clone();
+        SpmApiRegistry.applyArmPose(new FirstPersonArmContext(localPlayer, arm, capability.getModelId(), partialTick, false), model, boneParams);
         float[] absPivotData = model.getAbsPivotData().clone();
         if (com.micaftic.morpher.core.gpu.VulkanModelFeatureRenderer.trySubmit(
                 collector, renderType, poseStack.last(), model.getGeoModel(), boneParams, absPivotData,

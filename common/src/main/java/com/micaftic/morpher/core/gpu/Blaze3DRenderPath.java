@@ -33,7 +33,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Experimental holder for the 26.2 Blaze3D/Vulkan model renderer.
+ * Blaze3D/Vulkan GPU model renderer for Minecraft 26.2.
  */
 public final class Blaze3DRenderPath {
     private static final AtomicBoolean warnedIncompleteDrawPath = new AtomicBoolean(false);
@@ -58,17 +58,23 @@ public final class Blaze3DRenderPath {
     private Blaze3DRenderPath() {
     }
 
-    public static boolean isExperimentalEnabled() {
-        var graphics = ConfigPolicies.graphics();
-        if (!graphics.blaze3dVulkanGpuRenderer()) {
+    public static boolean isEnabled() {
+        var render = ConfigPolicies.render();
+        if (!render.useGpuRenderer() || render.useCompatibilityRenderer()) {
             return false;
         }
-        // Vulkan-only feature: on the OpenGL backend the switch must change nothing at all.
+        // Vulkan-only path: on the OpenGL backend everything stays on the OpenGL renderer.
         if (SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN) {
             return false;
         }
+        var graphics = ConfigPolicies.graphics();
         return graphics.backendMode() != com.micaftic.morpher.core.render.SmRenderBackendMode.VANILLA_PIPELINE_ONLY
                 && graphics.backendMode() != com.micaftic.morpher.core.render.SmRenderBackendMode.DISABLED_GPU_ACCELERATION;
+    }
+
+    /** Alias kept for compatibility with callers referencing the former experimental name. */
+    public static boolean isExperimentalEnabled() {
+        return isEnabled();
     }
 
     public static boolean hasStableGraphicsApi() {
@@ -85,7 +91,7 @@ public final class Blaze3DRenderPath {
             float[] stateBuffer, int renderPartMask, int packedLight, int packedOverlay,
             float r, float g, float b, float a, Identifier texture, boolean translucent,
             com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass bonePass, boolean outline) {
-        if (!isExperimentalEnabled() || model == null || texture == null) return null;
+        if (!isEnabled() || model == null || texture == null) return null;
         try {
             RenderSystem.assertOnRenderThread();
             Blaze3DModelMesh mesh = getOrBuildMesh(model);
@@ -172,17 +178,19 @@ public final class Blaze3DRenderPath {
         public void drawInto(RenderPass pass) {
             if (pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE) {
                 // Vanilla draws a translucent entity texture in two complementary passes: opaque texels
-                // through the cutout program, blended texels through the translucent one. The shaders
-                // split on alpha and the translucent one skips backface culling — that is what keeps
-                // eye pupils and elytra membranes visible.
-                drawPass(pass, Blaze3DBoneSkinPipeline.PIPELINE);
-                drawPass(pass, Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE);
+                // through the cutout program, blended texels through the translucent one. Pass 2 only
+                // submits quads whose baked UV region actually carries colored translucent texels,
+                // avoiding full-mesh overdraw on models where only a handful of faces are translucent.
+                drawPass(pass, Blaze3DBoneSkinPipeline.PIPELINE, false);
+                if (mesh.hasTranslucentIndices(partMask)) {
+                    drawPass(pass, Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE, true);
+                }
             } else {
-                drawPass(pass, pipeline);
+                drawPass(pass, pipeline, false);
             }
         }
 
-        private void drawPass(RenderPass pass, RenderPipeline activePipeline) {
+        private void drawPass(RenderPass pass, RenderPipeline activePipeline, boolean translucentOnly) {
             pass.setPipeline(activePipeline);
             if (scissor.enabled()) pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
             else pass.disableScissor();
@@ -206,7 +214,7 @@ public final class Blaze3DRenderPath {
             pass.bindTexture("Sampler2", lightmap, clamp);
             pass.setVertexBuffer(0, mesh.vertexSlice());
             pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-            drawMeshParts(pass, mesh, partMask);
+            drawMeshParts(pass, mesh, partMask, translucentOnly);
             if (partMask != 0) {
                 VulkanBoneStorage.drawPhase(partMask == 1 ? "part_mask_1"
                         : partMask == 2 ? "part_mask_2"
@@ -246,7 +254,7 @@ public final class Blaze3DRenderPath {
             Identifier textureLocation,
             boolean translucentTexture
     ) {
-        if (!isExperimentalEnabled()) {
+        if (!isEnabled()) {
             return false;
         }
         if (!hasStableGraphicsApi()) {
@@ -273,7 +281,7 @@ public final class Blaze3DRenderPath {
             }
 
             int drawCount = mesh.indexDrawCount(renderPartMask);
-            if (drawCount <= 0 && (renderPartMask == 0 || renderPartMask == 3 || mesh.partMask3Count <= 0)) {
+            if (drawCount <= 0 && (renderPartMask == 0 || renderPartMask == 3 || (mesh.partMask3Count + mesh.partMask3TransCount) <= 0)) {
                 GpuDebugLog.warn("Blaze3D render path fallback: drawCount={} partMask={} meshIndices={} pm1={} pm2={} pm3={}",
                         drawCount, renderPartMask, mesh.indexCount, mesh.partMask1Count, mesh.partMask2Count, mesh.partMask3Count);
                 return false;
@@ -316,12 +324,6 @@ public final class Blaze3DRenderPath {
 
 
 
-            // Translucent models use the entity-translucent blend pipeline; the mesh and
-            // bone-buffer path are identical, only the blend state/shader differ.
-            RenderPipeline pipeline = translucentTexture
-                    ? Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE
-                    : Blaze3DBoneSkinPipeline.PIPELINE;
-
             try (RenderPass pass = encoder.createRenderPass(
                     () -> translucentTexture
                             ? "sparkle_morpher_blaze3d_model_translucent"
@@ -331,22 +333,35 @@ public final class Blaze3DRenderPath {
                     target.getDepthTextureView(),
                     OptionalDouble.empty()
             )) {
-                pass.setPipeline(pipeline);
-                RenderSystem.bindDefaultUniforms(pass);
-                // Written inside the pass, with the matrix the pass executes with (see PreparedDraw).
-                pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
+                var dynamicTransform = RenderSystem.getDynamicUniforms().writeTransform(
                         RenderSystem.getModelViewMatrixCopy(),
                         new Vector4f(r, g, b, a),
                         new Vector3f(packedOverlay, 0f, 0f),
                         IDENTITY_MATRIX
-                ));
-                pass.setUniform(VulkanBoneStorage.NAME, VulkanBoneArena.slice(boneOffset, boneBytes));
+                );
+                var boneSlice = VulkanBoneArena.slice(boneOffset, boneBytes);
+                pass.setPipeline(Blaze3DBoneSkinPipeline.PIPELINE);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", dynamicTransform);
+                pass.setUniform(VulkanBoneStorage.NAME, boneSlice);
                 pass.bindTexture("Sampler0", modelTexture.getTextureView(), modelTexture.getSampler());
                 pass.bindTexture("Sampler1", overlayTextureView, clampSampler);
                 pass.bindTexture("Sampler2", lightmapTextureView, clampSampler);
                 pass.setVertexBuffer(0, mesh.vertexSlice());
                 pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-                drawMeshParts(pass, mesh, renderPartMask);
+                drawMeshParts(pass, mesh, renderPartMask, false);
+                if (translucentTexture && mesh.hasTranslucentIndices(renderPartMask)) {
+                    pass.setPipeline(Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE);
+                    RenderSystem.bindDefaultUniforms(pass);
+                    pass.setUniform("DynamicTransforms", dynamicTransform);
+                    pass.setUniform(VulkanBoneStorage.NAME, boneSlice);
+                    pass.bindTexture("Sampler0", modelTexture.getTextureView(), modelTexture.getSampler());
+                    pass.bindTexture("Sampler1", overlayTextureView, clampSampler);
+                    pass.bindTexture("Sampler2", lightmapTextureView, clampSampler);
+                    pass.setVertexBuffer(0, mesh.vertexSlice());
+                    pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
+                    drawMeshParts(pass, mesh, renderPartMask, true);
+                }
             }
 
             return true;
@@ -386,10 +401,31 @@ public final class Blaze3DRenderPath {
         }
     }
 
-    private static void drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask) {
-        drawMeshPart(pass, mesh.indexOffsetBytes(renderPartMask), mesh.indexDrawCount(renderPartMask));
-        if ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3Count > 0) {
+    private static void drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask, boolean translucentOnly) {
+        if (translucentOnly) {
+            drawMeshPart(pass, mesh.translucentIndexStart(renderPartMask) * Integer.BYTES, mesh.translucentIndexCount(renderPartMask));
+            if ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3TransCount > 0) {
+                drawMeshPart(pass, mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+            }
+            return;
+        }
+        if (renderPartMask == 0) {
+            drawMeshPart(pass, 0, mesh.indexCount);
+            return;
+        }
+        if (renderPartMask == 1) {
+            drawMeshPart(pass, mesh.partMask1Start * Integer.BYTES, mesh.partMask1Count);
+            drawMeshPart(pass, mesh.partMask1TransStart * Integer.BYTES, mesh.partMask1TransCount);
             drawMeshPart(pass, mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(pass, mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+        } else if (renderPartMask == 2) {
+            drawMeshPart(pass, mesh.partMask2Start * Integer.BYTES, mesh.partMask2Count);
+            drawMeshPart(pass, mesh.partMask2TransStart * Integer.BYTES, mesh.partMask2TransCount);
+            drawMeshPart(pass, mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(pass, mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+        } else if (renderPartMask == 3) {
+            drawMeshPart(pass, mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(pass, mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
         }
     }
 

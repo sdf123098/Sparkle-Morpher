@@ -89,6 +89,52 @@ Minecraft 1.21.1 には Java 21、Minecraft 26.1.2 / 26.2 / 26.3 には Java 25 
 SPM には Better Combat、Curios、Create、Iris/Sodium、スキンレイヤー描画との連携があります。利用可否は Minecraft のバージョン、ローダー、他の MOD のバージョンに依存し、すべての組み合わせを保証するものではありません。SPM を使うためだけに、これらの任意連携 MOD を導入する必要はありません。
 
 <a id="faq"></a>
+## コマンド (2.4.2+)
+
+すべてクライアント側で完結し、サーバーには何も送信しません。`/ysm` は `/spm` の別名です。
+
+| コマンド | 内容 |
+|---|---|
+| `/spm` · `/spm status` | バージョン、現在のモデル、利用可能/読込済み数、互換・API 状態 |
+| `/spm version` | SPM と公開 API のバージョン |
+| `/spm model list` · `/spm model info <id>` · `/spm model set <id> [texture]` · `/spm model clear` | モデルの一覧・詳細・適用・解除 |
+| `/spm texture list` · `/spm texture set <name>` | 現在のモデルのテクスチャ一覧・切り替え |
+| `/spm anim list` · `/spm anim play <name>` · `/spm anim stop` | ルーレットアニメーションの一覧・再生・停止 |
+| `/spm compat` | Punchy! / First-person Model / Carry On の検出状態 |
+| `/spm api` | 登録済み拡張・アームプロバイダ・`ext.*` Molang の一覧 |
+| `/spm diag on\|off` · `/spm reload` | 診断ログの切替・モデル再読み込み |
+
+## 公開 API (2.4.2+)
+
+`com.micaftic.morpher.api.SpmApi` が他 Mod 向けの正式な接続面です。クライアント初期化で呼び出してください。
+
+- **一人称の腕** — `SpmApi.registerArmProvider(...)`。`claimsArm` が `true` なら SPM は独自の手を描かず、
+  バニラの腕をあなたの Mod がアニメーションします（内蔵の Punchy! アダプタがこの方式）。
+  `false` を返して `FirstPersonArmPose` に差分（回転は度、位置はモデルピクセル）を書き込めば、
+  SPM の腕の上にカメラ揺れやリコイルを重ねられます。
+- **Molang** — `registerMolangVariable("<owner>.<name>", supplier)` で `ext.<owner>.<name>`、
+  `registerMolangFunction` で `ext.<owner>.<name>(x)` をモデルパックに公開します。
+- **ライフサイクル** — `addModelListener(...)` で `onModelInstalled` / `onModelCleared`。
+- **識別** — `registerExtension(...)` と `apiVersion()` / `isCompatible(required)`。
+
+例外を投げた拡張はそのセッションだけ無効化され、レンダリングループは壊れません。
+
+## CLI と MCP (2.4.2+)
+
+`tools/spm-cli/spmcli.js`（依存なし Node）は復号済みのモデルプロジェクトを検査します。
+
+```bash
+node tools/spm-cli/spmcli.js inspect     <project-dir>
+node tools/spm-cli/spmcli.js follow      <project-dir>   # 追従パーツの clip 検査
+node tools/spm-cli/spmcli.js animations|controllers|bones <project-dir>
+node tools/spm-cli/spmcli.js inspect --ysm model.ysm --parser YSMParser.exe
+node tools/spm-cli/spmcli.js mcp                         # stdio MCP サーバー
+```
+
+MCP サーバーは `spm_inspect_project` / `spm_follow_report` / `spm_list_bones` /
+`spm_list_animations` / `spm_list_controllers` を公開します。MCP クライアントには
+`{"mcpServers":{"spm":{"command":"node","args":["tools/spm-cli/spmcli.js","mcp"]}}}` で登録できます。
+
 ## よくある質問
 
 ### Minecraft サーバーにも SPM が必要ですか？

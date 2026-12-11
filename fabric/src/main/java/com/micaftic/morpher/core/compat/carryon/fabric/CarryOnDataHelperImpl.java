@@ -10,10 +10,10 @@ public final class CarryOnDataHelperImpl {
     }
 
     public static boolean isPlayerCarrying(LivingEntity livingEntity) {
-        return false;
+        return livingEntity instanceof Player player && CarryOnCompatImpl.isPlayerCarrying(player);
     }
 
     public static CarryOnDataHelper.CarryType getCarryType(Player player) {
-        return CarryOnDataHelper.CarryType.NONE;
+        return CarryOnCompatImpl.getCarryType(player);
     }
 }

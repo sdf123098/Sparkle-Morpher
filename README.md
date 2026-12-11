@@ -89,6 +89,69 @@ For self-hosting, see the independent [SPM Cloud Rust backend](https://github.co
 SPM includes integrations for Better Combat, Curios, Create, Iris/Sodium and skin-layer rendering. Availability depends on the Minecraft version, loader and versions of the other mods; this list is not a guarantee for every combination. Optional integrations do not require you to install those mods just to use SPM.
 
 <a id="faq"></a>
+## Commands (2.4.2+)
+
+Everything below is client-side: it only changes your own view and is never sent to the server.
+`/ysm` is an alias of `/spm`, so YSM muscle memory keeps working.
+
+| Command | What it does |
+|---|---|
+| `/spm` · `/spm status` | version, current model, available/loaded model counts, compatibility + API state |
+| `/spm version` | SPM version and public API version |
+| `/spm model list` | list locally available model ids |
+| `/spm model info <id>` | clips / textures / roulette animations of one model |
+| `/spm model set <id> [texture]` | apply a model (and optionally a texture) to yourself |
+| `/spm model clear` | drop the model and fall back to the default one |
+| `/spm texture list` · `/spm texture set <name>` | list / switch the current model's textures |
+| `/spm anim list` · `/spm anim play <name>` · `/spm anim stop` | list roulette animations, play one, stop it |
+| `/spm compat` | Punchy! / First-person Model / Carry On detection state |
+| `/spm api` | every registered extension, arm provider and `ext.*` Molang entry |
+| `/spm diag on\|off` | `FirstPersonRenderDiagnostics` switch |
+| `/spm reload` | rescan the local model directory |
+
+## Public API (2.4.2+)
+
+`com.micaftic.morpher.api.SpmApi` is the supported integration surface for other mods. Compile against
+it and call it from your client initialiser; the registries are copy-on-write and every call is
+isolated — an extension that throws is disabled and logged, it never breaks the render loop.
+
+- **First-person arm** — `SpmApi.registerArmProvider(...)`. Two supported shapes:
+  - *own the arm*: return `true` from `claimsArm`; SPM stops drawing its hand and your mod animates the
+    vanilla arm. This is what the built-in Punchy! adapter does.
+  - *drive SPM's arm*: return `false` from `claimsArm` and write deltas into `FirstPersonArmPose`
+    (rotation in degrees, position in model pixels). Use this for camera sway or weapon kick that should
+    survive a model swap.
+- **Molang** — `SpmApi.registerMolangVariable("<owner>.<name>", supplier)` publishes
+  `ext.<owner>.<name>` to model packs; `registerMolangFunction` publishes `ext.<owner>.<name>(x)`.
+- **Lifecycle** — `SpmApi.addModelListener(...)` for `onModelInstalled` / `onModelCleared`.
+- **Identity** — `SpmApi.registerExtension(...)`, plus `SpmApi.apiVersion()` and
+  `SpmApi.isCompatible(required)` so an extension can refuse to run on an older SPM.
+
+Registered names are usable in the pack immediately: `ext.<owner>.<name>`.
+
+## CLI & MCP (2.4.2+)
+
+`tools/spm-cli/spmcli.js` (zero-dependency Node) inspects a **decrypted** model project — the Blockbench
+project `YSMParser` produces — and reports what usually breaks a pack at runtime:
+
+```bash
+node tools/spm-cli/spmcli.js inspect     <project-dir>   # bones / clips / controllers / dangling refs
+node tools/spm-cli/spmcli.js follow      <project-dir>   # detached-follower clip check
+node tools/spm-cli/spmcli.js animations  <project-dir>
+node tools/spm-cli/spmcli.js controllers <project-dir>
+node tools/spm-cli/spmcli.js bones       <project-dir>
+node tools/spm-cli/spmcli.js inspect --ysm model.ysm --parser YSMParser.exe
+node tools/spm-cli/spmcli.js mcp                         # stdio MCP server
+```
+
+The MCP server exposes `spm_inspect_project`, `spm_follow_report`, `spm_list_bones`,
+`spm_list_animations` and `spm_list_controllers`, so an assistant can answer "why doesn't this follower
+follow?" without opening the game. Register it as a stdio server:
+
+```json
+{ "mcpServers": { "spm": { "command": "node", "args": ["tools/spm-cli/spmcli.js", "mcp"] } } }
+```
+
 ## FAQ
 
 ### Does the Minecraft server need SPM?

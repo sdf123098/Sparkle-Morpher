@@ -39,7 +39,7 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             int packedOverlay, float r, float g, float b, float a, Identifier texture, BoneRenderPass bonePass,
             int renderPartMask) {
         if (SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN
-                || !Blaze3DRenderPath.isExperimentalEnabled() || OculusCompat.isShaderPackInUse()
+                || !Blaze3DRenderPath.isEnabled() || OculusCompat.isShaderPackInUse()
                 || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
         var prepared = Blaze3DRenderPath.prepare(model, pose, bones, state, renderPartMask, packedLight, packedOverlay,
                 r, g, b, a, texture, renderType.hasBlending(), bonePass, renderType.isOutline());

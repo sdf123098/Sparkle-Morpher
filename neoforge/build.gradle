@@ -196,6 +196,9 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Corpus probes load real packs (4k textures), which the heap-admission guard rejects on the
+    // default 512m test worker. 3g keeps the guard meaningful while letting corpus tests run.
+    maxHeapSize = "3g"
     // Patched MC chat/enums consult FMLLoader even in plain JVM tests.
     // Use the game's resolved runtime so loader versions follow NeoForge.
     classpath += sourceSets.main.runtimeClasspath

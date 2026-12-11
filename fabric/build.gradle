@@ -50,6 +50,9 @@ sourceSets {
 
 test {
     useJUnitPlatform()
+    // Corpus probes load real packs (4k textures), which the heap-admission guard rejects on the
+    // default 512m test worker. 3g keeps the guard meaningful while letting corpus tests run.
+    maxHeapSize = "3g"
     // jdk.zipfs 不在默认 ALL-DEFAULT 解析集（java.se 闭包不含），.ysm 容器解析需要 jar: FileSystem
     jvmArgs "--add-modules", "jdk.zipfs"
     // A unit-test JVM does not run the mod's native loader, so the native packed-bone path is only

@@ -40,7 +40,7 @@ final class SettingsPageRegistry {
         if (PAGES.putIfAbsent(page.id(), page) != null) throw new IllegalArgumentException("Duplicate settings page");
     }
     static synchronized List<Page> pages() {
-        var order=List.of("general","appearance","rendering","performance","cache","cloud","network","peer","resources","developer");
+        var order=List.of("general","appearance","rendering","performance","formats","cache","cloud","network","peer","resources","developer");
         return PAGES.values().stream().sorted(java.util.Comparator.comparingInt(page->{int i=order.indexOf(page.id());return i<0?order.size():i;})).toList();
     }
     static synchronized Page page(String id) {

@@ -205,6 +205,29 @@ public final class ModelScenePose {
         return this.boneById.get(boneId);
     }
 
+    /**
+     * Offset of a bone's 12-float record inside the matrix array the renderer consumes, or {@code -1} when
+     * the model has no such bone.
+     *
+     * <p>External first-person arm providers write pose deltas by bone name ({@code FirstPersonArmPose});
+     * the renderer works on the raw array, so the name→offset lookup lives here.</p>
+     */
+    public int boneMatrixOffset(@Nullable String boneName) {
+        if (boneName == null || boneName.isEmpty()) {
+            return -1;
+        }
+        ModelBoneView view = this.boneById.get(BoneIds.id(boneName));
+        if (view == null) {
+            return -1;
+        }
+        for (int i = 0; i < this.orderedBones.size(); i++) {
+            if (this.orderedBones.get(i) == view) {
+                return i * MATRIX_STRIDE;
+            }
+        }
+        return -1;
+    }
+
     public @Nullable ModelBoneView getBone(String name) {
         return this.boneById.get(BoneIds.id(name));
     }
