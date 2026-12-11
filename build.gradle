@@ -58,24 +58,36 @@ configure([project(':fabric'), project(':caustica-compat')]) {
         flatDir {
             dirs rootProject.file('libs')
         }
-        maven {
-            name = "Modrinth"
-            url = "https://api.modrinth.com/maven"
-            content {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Modrinth"
+                    url = "https://api.modrinth.com/maven"
+                }
+            }
+            filter {
                 includeGroup "maven.modrinth"
             }
         }
-        maven {
-            name = "CurseMaven"
-            url = "https://www.cursemaven.com"
-            content {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "CurseMaven"
+                    url = "https://www.cursemaven.com"
+                }
+            }
+            filter {
                 includeGroup "curse.maven"
             }
         }
-        maven {
-            name = "JitPack"
-            url = "https://jitpack.io"
-            content {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "JitPack"
+                    url = "https://jitpack.io"
+                }
+            }
+            filter {
                 includeGroup "com.github.TartaricAlkaline"
             }
         }
