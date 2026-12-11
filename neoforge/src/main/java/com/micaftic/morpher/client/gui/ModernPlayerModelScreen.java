@@ -3495,23 +3495,30 @@ public class ModernPlayerModelScreen extends Screen {
                     ExtraPlayerRenderConfig.CLASSIC_HUD_ANCHOR.save();
                 }))));
         rows.add(classicHudAnimationFpsRow(ModelPanelState.SettingGroup.RENDERING));
-        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_projectile_model", GeneralConfig.DISABLE_PROJECTILE_MODEL));
-        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_vehicle_model", GeneralConfig.DISABLE_VEHICLE_MODEL));
         rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_external_fp_anim", GeneralConfig.DISABLE_EXTERNAL_FP_ANIM));
-        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.shader_glow_compatibility", GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK));
         rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.disable_face_culling", GeneralConfig.DISABLE_MODEL_FACE_CULLING));
-        // Glow geometry drawn additively instead of the flat cutout emissive pass.
-        rows.add(bool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.glow_additive_blend", GeneralConfig.GLOW_ADDITIVE_BLEND));
-        // Clips that drive only bones the skeleton does not define cannot move anything; they still
-        // cost evaluation every step (Linnea: 1.2 MB of ribbon physics per tick for a dropped hair
-        // chain). Off keeps the old behaviour for A/B comparison; the tooltip explains the trade.
-        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips", GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS));
-        // Standard actions a pack left empty get engine-generated motion from this pack's own
-        // skeleton instead of the default model's clip. Amplitude follows the entity state, so it
-        // cannot invent motion at rest.
-        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback", GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK));
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.gpu_renderer", GeneralConfig.USE_GPU_RENDERER));
+        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.compatibility_renderer", GeneralConfig.USE_COMPATIBILITY_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.config.animation_distance_lod", GeneralConfig.ANIMATION_DISTANCE_LOD));
-        rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.animation_step_budget", GeneralConfig.ANIMATION_STEP_BUDGET));
+        // ---- Format-specific options (grouped by ModelFormatSettingScope; extensible for future formats) ----
+        java.util.EnumMap<ModelFormatSettingScope, List<SettingRow>> formatRows = new java.util.EnumMap<>(ModelFormatSettingScope.class);
+        formatRows.computeIfAbsent(ModelFormatSettingScope.YSM_MXC, k -> new ArrayList<>()).addAll(List.of(
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.disable_projectile_model", GeneralConfig.DISABLE_PROJECTILE_MODEL),
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.disable_vehicle_model", GeneralConfig.DISABLE_VEHICLE_MODEL),
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.shader_glow_compatibility", GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK),
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.glow_additive_blend", GeneralConfig.GLOW_ADDITIVE_BLEND),
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.neutralize_inert_animation_clips", GeneralConfig.NEUTRALIZE_INERT_ANIMATION_CLIPS),
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.animation_step_budget", GeneralConfig.ANIMATION_STEP_BUDGET)
+        ));
+        formatRows.computeIfAbsent(ModelFormatSettingScope.IMPORTED_COMMON, k -> new ArrayList<>()).add(
+                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.engine_basic_action_fallback", GeneralConfig.ENGINE_BASIC_ACTION_FALLBACK)
+        );
+        for (ModelFormatSettingScope scope : ModelFormatSettingScope.values()) {
+            List<SettingRow> scoped = formatRows.get(scope);
+            if (scoped == null || scoped.isEmpty()) continue;
+            rows.add(section(ModelPanelState.SettingGroup.FORMATS, scope.sectionKey()));
+            rows.addAll(scoped);
+        }
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_cdn_cache", GeneralConfig.CLOUD_CDN_CACHE));
         rows.add(bool(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_disk_cache", GeneralConfig.CLOUD_DISK_CACHE));

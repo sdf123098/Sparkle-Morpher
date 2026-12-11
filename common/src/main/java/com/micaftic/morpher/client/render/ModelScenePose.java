@@ -201,6 +201,22 @@ public final class ModelScenePose {
         return this.orderedBones;
     }
 
+    public int boneMatrixOffset(@Nullable String boneName) {
+        if (boneName == null || boneName.isEmpty()) {
+            return -1;
+        }
+        ModelBoneView view = this.boneById.get(BoneIds.id(boneName));
+        if (view == null) {
+            return -1;
+        }
+        for (int i = 0; i < this.orderedBones.size(); i++) {
+            if (this.orderedBones.get(i) == view) {
+                return i * MATRIX_STRIDE;
+            }
+        }
+        return -1;
+    }
+
     public @Nullable ModelBoneView getBone(int boneId) {
         return this.boneById.get(boneId);
     }

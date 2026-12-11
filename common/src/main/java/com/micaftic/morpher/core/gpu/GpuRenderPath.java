@@ -136,16 +136,18 @@ public final class GpuRenderPath {
         GlStateManager._glBindVertexArray(mesh.vao);
 
         int drawCount = mesh.indexDrawCount(renderPartMask);
-        if (drawCount > 0 || ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3Count > 0)) {
+        if (drawCount > 0 || ((renderPartMask == 1 || renderPartMask == 2) && (mesh.partMask3Count + mesh.partMask3TransCount) > 0)) {
             if (BoneSkinShader.locAlphaMode() >= 0) GL20.glUniform1i(BoneSkinShader.locAlphaMode(), 1);
-            drawMeshParts(mesh, renderPartMask);
+            drawMeshParts(mesh, renderPartMask, false);
 
-            if (translucentTexture) {
+            if (translucentTexture && mesh.hasTranslucentIndices(renderPartMask)) {
+                RenderSystem.depthMask(false);
                 RenderSystem.enableBlend();
                 RenderSystem.defaultBlendFunc();
                 if (BoneSkinShader.locAlphaMode() >= 0) GL20.glUniform1i(BoneSkinShader.locAlphaMode(), 2);
-                drawMeshParts(mesh, renderPartMask);
+                drawMeshParts(mesh, renderPartMask, true);
                 RenderSystem.disableBlend();
+                RenderSystem.depthMask(true);
             }
         }
         if (profileExtraPlayer) {
@@ -173,10 +175,31 @@ public final class GpuRenderPath {
         RenderSystem.depthMask(true);
     }
 
-    private static void drawMeshParts(GpuMesh mesh, int renderPartMask) {
-        drawMeshPart(mesh.indexOffsetBytes(renderPartMask), mesh.indexDrawCount(renderPartMask));
-        if ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3Count > 0) {
+    private static void drawMeshParts(GpuMesh mesh, int renderPartMask, boolean translucentOnly) {
+        if (translucentOnly) {
+            drawMeshPart(mesh.translucentIndexStart(renderPartMask) * Integer.BYTES, mesh.translucentIndexCount(renderPartMask));
+            if ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3TransCount > 0) {
+                drawMeshPart(mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+            }
+            return;
+        }
+        if (renderPartMask == 0) {
+            drawMeshPart(0, mesh.indexCount);
+            return;
+        }
+        if (renderPartMask == 1) {
+            drawMeshPart(mesh.partMask1Start * Integer.BYTES, mesh.partMask1Count);
+            drawMeshPart(mesh.partMask1TransStart * Integer.BYTES, mesh.partMask1TransCount);
             drawMeshPart(mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+        } else if (renderPartMask == 2) {
+            drawMeshPart(mesh.partMask2Start * Integer.BYTES, mesh.partMask2Count);
+            drawMeshPart(mesh.partMask2TransStart * Integer.BYTES, mesh.partMask2TransCount);
+            drawMeshPart(mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
+        } else if (renderPartMask == 3) {
+            drawMeshPart(mesh.partMask3Start * Integer.BYTES, mesh.partMask3Count);
+            drawMeshPart(mesh.partMask3TransStart * Integer.BYTES, mesh.partMask3TransCount);
         }
     }
 

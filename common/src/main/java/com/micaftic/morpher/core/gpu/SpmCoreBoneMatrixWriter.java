@@ -788,9 +788,25 @@ public final class SpmCoreBoneMatrixWriter {
                     double px = pivots[pv];
                     double py = pivots[pv + 1];
                     double pz = pivots[pv + 2];
-                    float lx = (float) (w03 + (double) w00 * px + (double) w01 * py + (double) w02 * pz);
-                    float ly = (float) (w13 + (double) w10 * px + (double) w11 * py + (double) w12 * pz);
-                    float lz = (float) (w23 + (double) w20 * px + (double) w21 * py + (double) w22 * pz);
+                    // Anchor in the PARENT frame: the bone own animated translation is deliberately left
+                    // out, matching YSM locator writer (translate(pivotX - animTx, pivotY + animTy, ...)).
+                    // Reporting pivot + ownPosition turns any follower loop that closes over its own
+                    // ysm.bone_pivot_abs into a unit-gain loop: the seeded offset never decays and the part
+                    // parks far from the player (临战爱丽丝 扫地机器人 drifted ~17 blocks behind the player).
+                    double b00 = 1.0, b01 = 0.0, b02 = 0.0;
+                    double b10 = 0.0, b11 = 1.0, b12 = 0.0;
+                    double b20 = 0.0, b21 = 0.0, b22 = 1.0;
+                    double b03 = 0.0, b13 = 0.0, b23 = 0.0;
+                    if (parent >= 0) {
+                        int pOff = parent * 16;
+                        b00 = transforms[pOff];     b10 = transforms[pOff + 1]; b20 = transforms[pOff + 2];
+                        b01 = transforms[pOff + 4]; b11 = transforms[pOff + 5]; b21 = transforms[pOff + 6];
+                        b02 = transforms[pOff + 8]; b12 = transforms[pOff + 9]; b22 = transforms[pOff + 10];
+                        b03 = transforms[pOff + 12]; b13 = transforms[pOff + 13]; b23 = transforms[pOff + 14];
+                    }
+                    float lx = (float) (b03 + b00 * px + b01 * py + b02 * pz);
+                    float ly = (float) (b13 + b10 * px + b11 * py + b12 * pz);
+                    float lz = (float) (b23 + b20 * px + b21 * py + b22 * pz);
                     if (!Float.isFinite(lx) || !Float.isFinite(ly) || !Float.isFinite(lz)) {
                         return false;
                     }

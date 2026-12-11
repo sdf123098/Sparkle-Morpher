@@ -61,9 +61,13 @@ public final class GpuMeshBuilder {
 
             long estimatedBytes = meshData.estimatedBytes(GpuMesh.BONE_SSBO_RING_SIZE);
             return new GpuMesh(0L, vao, vbo, ibo, boneSsbos, meshData.vertexCount, meshData.indexCount, meshData.boneCount,
+                    meshData.translucentStart, meshData.translucentCount,
                     meshData.partMask1Start, meshData.partMask1Count,
                     meshData.partMask2Start, meshData.partMask2Count,
                     meshData.partMask3Start, meshData.partMask3Count,
+                    meshData.partMask1TransStart, meshData.partMask1TransCount,
+                    meshData.partMask2TransStart, meshData.partMask2TransCount,
+                    meshData.partMask3TransStart, meshData.partMask3TransCount,
                     estimatedBytes);
         } finally {
             meshData.release();
@@ -103,24 +107,34 @@ public final class GpuMeshBuilder {
                         vertices.put((byte) (cube.cullable ? 1 : 0));
                         vertices.putInt(0);
                     }
-                    quads.add(new QuadRecord(vertexOffset, bone.partMask));
+                    quads.add(new QuadRecord(vertexOffset, bone.partMask, quad.translucent));
                 }
             }
         }
         vertices.flip();
 
-        quads.sort(Comparator.comparingInt(q -> q.partMask));
+        quads.sort(Comparator.comparingInt((QuadRecord q) -> q.translucent ? 1 : 0).thenComparingInt(q -> q.partMask));
         int indexBytes = indexCount * Integer.BYTES;
         ByteBuffer indices = MemoryUtil.memAlloc(indexBytes).order(ByteOrder.nativeOrder());
         ResourceLifecycleStats.onDirectBufferAllocated(null, indexBytes);
         MeshData data = new MeshData(vertices, indices, vertexCount, indexCount, model.bakedBones.size(), vertexBytes, indexBytes);
         int currentPartMask = -1;
+        boolean currentTranslucent = false;
+        boolean startedTranslucent = false;
         int rangeStart = 0;
         int indexOffset = 0;
         for (QuadRecord quad : quads) {
-            if (quad.partMask != currentPartMask) {
-                closeRange(data, currentPartMask, rangeStart, indexOffset);
+            if (quad.translucent && !startedTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                data.translucentStart = indexOffset;
+                startedTranslucent = true;
+                currentTranslucent = true;
                 currentPartMask = quad.partMask;
+                rangeStart = indexOffset;
+            } else if (quad.partMask != currentPartMask || quad.translucent != currentTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                currentPartMask = quad.partMask;
+                currentTranslucent = quad.translucent;
                 rangeStart = indexOffset;
             }
             int v = quad.vertexOffset;
@@ -132,28 +146,53 @@ public final class GpuMeshBuilder {
             indices.putInt(v + 3);
             indexOffset += 6;
         }
-        closeRange(data, currentPartMask, rangeStart, indexOffset);
+        closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+        if (startedTranslucent) {
+            data.translucentCount = indexOffset - data.translucentStart;
+        } else {
+            data.translucentStart = indexOffset;
+            data.translucentCount = 0;
+        }
         indices.flip();
         return data;
     }
 
-    private static void closeRange(MeshData data, int partMask, int start, int end) {
+    private static void closeRange(MeshData data, int partMask, boolean translucent, int start, int end) {
         int count = end - start;
         if (count <= 0) return;
-        switch (partMask) {
-            case 1 -> {
-                data.partMask1Start = start;
-                data.partMask1Count = count;
+        if (!translucent) {
+            switch (partMask) {
+                case 1 -> {
+                    data.partMask1Start = start;
+                    data.partMask1Count = count;
+                }
+                case 2 -> {
+                    data.partMask2Start = start;
+                    data.partMask2Count = count;
+                }
+                case 3 -> {
+                    data.partMask3Start = start;
+                    data.partMask3Count = count;
+                }
+                default -> {
+                }
             }
-            case 2 -> {
-                data.partMask2Start = start;
-                data.partMask2Count = count;
-            }
-            case 3 -> {
-                data.partMask3Start = start;
-                data.partMask3Count = count;
-            }
-            default -> {
+        } else {
+            switch (partMask) {
+                case 1 -> {
+                    data.partMask1TransStart = start;
+                    data.partMask1TransCount = count;
+                }
+                case 2 -> {
+                    data.partMask2TransStart = start;
+                    data.partMask2TransCount = count;
+                }
+                case 3 -> {
+                    data.partMask3TransStart = start;
+                    data.partMask3TransCount = count;
+                }
+                default -> {
+                }
             }
         }
     }
@@ -169,7 +208,7 @@ public final class GpuMeshBuilder {
         return packed & 0x3FF;
     }
 
-    private record QuadRecord(int vertexOffset, int partMask) {
+    private record QuadRecord(int vertexOffset, int partMask, boolean translucent) {
     }
 
     private static final class MeshData {
@@ -180,12 +219,20 @@ public final class GpuMeshBuilder {
         final int boneCount;
         final int vertexBytes;
         final int indexBytes;
+        int translucentStart;
+        int translucentCount;
         int partMask1Start;
         int partMask1Count;
         int partMask2Start;
         int partMask2Count;
         int partMask3Start;
         int partMask3Count;
+        int partMask1TransStart;
+        int partMask1TransCount;
+        int partMask2TransStart;
+        int partMask2TransCount;
+        int partMask3TransStart;
+        int partMask3TransCount;
 
         MeshData(ByteBuffer vertices, ByteBuffer indices, int vertexCount, int indexCount, int boneCount, int vertexBytes, int indexBytes) {
             this.vertices = vertices;

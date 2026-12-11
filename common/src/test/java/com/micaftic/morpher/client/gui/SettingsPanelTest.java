@@ -45,4 +45,20 @@ class SettingsPanelTest {
         assertEquals(ModelPanelState.SettingGroup.DEVELOPER, panel.selectedGroup());
         assertEquals(false, SettingsPageRegistry.pages().stream().anyMatch(page -> page.id().equals("misc")));
     }
+
+    @Test
+    void modelFormatsPageIsRegisteredAndScopesHaveSectionKeys() {
+        ModelPanelState state = new ModelPanelState();
+        SettingsPanel panel = new SettingsPanel(state);
+        panel.selectGroup(ModelPanelState.SettingGroup.FORMATS);
+        assertEquals("formats", panel.selectedPage().id());
+        assertEquals(ModelPanelState.SettingGroup.FORMATS, panel.selectedGroup());
+        var ids = SettingsPageRegistry.pages().stream().map(SettingsPageRegistry.Page::id).toList();
+        assertTrue(ids.indexOf("formats") > ids.indexOf("performance"),
+                "formats page should appear after performance");
+        for (ModelFormatSettingScope scope : ModelFormatSettingScope.values()) {
+            assertTrue(scope.sectionKey().startsWith("gui.sparkle_morpher.model_panel.formats.section."),
+                    "unexpected section key for " + scope);
+        }
+    }
 }

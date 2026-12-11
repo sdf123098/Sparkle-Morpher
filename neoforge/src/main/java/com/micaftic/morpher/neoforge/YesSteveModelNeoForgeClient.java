@@ -26,6 +26,7 @@ public final class YesSteveModelNeoForgeClient {
     }
 
     @SubscribeEvent public static void onClientSetup(FMLClientSetupEvent event) {
+        com.micaftic.morpher.api.SpmApiRegistry.installModVersion(net.neoforged.fml.ModList.get().getModContainerById(com.micaftic.morpher.YesSteveModel.MOD_ID).map(c -> c.getModInfo().getVersion().toString()).orElse(null));
         TouhouLittleMaidClientCompat.initOfficialCompat();
         debugOverlay = AnimationDebugOverlay.createOverlay(); loadingOverlay = new ExtraPlayerOverlay();
         ClientModelManager.loadDefaultModel();
@@ -41,6 +42,9 @@ public final class YesSteveModelNeoForgeClient {
 
     @EventBusSubscriber(modid = com.micaftic.morpher.YesSteveModel.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
     public static class GameBus {
+        @SubscribeEvent public static void onRegisterClientCommands(net.neoforged.neoforge.client.event.RegisterClientCommandsEvent event) {
+            SpmClientCommand.register(event.getDispatcher());
+        }
         @SubscribeEvent public static void onRenderGui(RenderGuiEvent.Post event) {
             Minecraft mc = Minecraft.getInstance(); float delta = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             int w = mc.getWindow().getGuiScaledWidth(); int h = mc.getWindow().getGuiScaledHeight();

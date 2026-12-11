@@ -263,6 +263,7 @@ public class BuiltModel {
         public final float[] soaZ = new float[4];
         public final float[] packedUvs = new float[8];
         public float normalX, normalY, normalZ;
+        public boolean translucent;
 
         public void setNormal(float x, float y, float z) {
             float lenSq = x * x + y * y + z * z;

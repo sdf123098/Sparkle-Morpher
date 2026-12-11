@@ -1,6 +1,7 @@
 package com.micaftic.morpher.client.animation.controller;
 
 import com.micaftic.morpher.client.action.ActionMainChannelPredicate;
+import com.micaftic.morpher.client.animation.FollowAnimationClips;
 import com.micaftic.morpher.client.animation.StopAnimationPredicate;
 import dev.spm.core.api.action.ActionCatalog;
 import dev.spm.core.api.action.ActionChannel;
@@ -94,6 +95,43 @@ public class PlayerAnimationController {
         registerController("gui_focus", true, (animationEntryKey, entity) -> new HostControllerSlot<>(entity, animationEntryKey, 0.0f, new PlayerIdleAnimationPredicate()));
         registerAuthoredParallelController("parallel");
         registerArmorController("armor", (animationEntryKey, entity, equipmentSlot) -> new HostControllerSlot(entity, animationEntryKey, 0.0f, new ArmorPredicate(equipmentSlot)));
+        registerFollowAnimationController();
+    }
+
+    /**
+     * Permanent slot for the pack's detached-follower integrator clip ({@code follow_animation}).
+     *
+     * <p>These clips are never referenced by a controller: YSM plays them continuously, and they are the
+     * only writer of the {@code v.follow_*} targets that place world-anchored parts (临战爱丽丝's
+     * 扫地机器人, and every pack built from the same template). Nothing else in the host can reach such a
+     * clip, so without this slot the follower's position expression reads {@code v.follow_* == 0} and the
+     * part parks near the world origin instead of following the player.</p>
+     *
+     * <p>The slot is created only when the pack actually ships such a clip, so ordinary packs get no
+     * extra member slot and no extra per-frame command.</p>
+     */
+    private static void registerFollowAnimationController() {
+        REGISTRY.register((modelData, resourceBundle) -> {
+            Object2ReferenceMap<String, ClipSpec> animations = PlayerAnimationDataProvider.INSTANCE
+                    .getAnimations(modelData, resourceBundle);
+            String clip = FollowAnimationClips.pick(animations == null ? null : animations.keySet());
+            if (clip == null) {
+                return (entity, consumer) -> {
+                };
+            }
+            String slotName = String.format("%s.follow_animation", PLAYER_PREFIX);
+            java.util.Set<String> drivenBones = new java.util.LinkedHashSet<>();
+            var rawClip = animations.get(clip) == null ? null : animations.get(clip).raw();
+            if (rawClip != null && rawClip.boneAnimations != null) {
+                for (var bone : rawClip.boneAnimations) {
+                    if (bone != null && bone.boneName != null && !bone.boneName.isBlank()) {
+                        drivenBones.add(bone.boneName);
+                    }
+                }
+            }
+            return (entity, consumer) -> consumer.accept(new FollowClampSlot(
+                    entity, slotName, new NamedAnimationPredicate<>(clip), drivenBones));
+        });
     }
 
     /** System property that overrides the locomotion cross-fade length, in ticks, for every source. */

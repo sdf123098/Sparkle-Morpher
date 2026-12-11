@@ -241,6 +241,7 @@ public final class PlayerCapability extends CustomPlayerEntity {
 
     @Override
     public void onModelLoaded(ModelAssembly context) {
+        com.micaftic.morpher.api.SpmApiRegistry.fireModelInstalled(getEntity(), getModelId());
         savePendingLocalSettings();
         super.onModelLoaded(context);
         this.currentModelHashId = getModelAssembly().getModelData().getHashId();
@@ -248,6 +249,7 @@ public final class PlayerCapability extends CustomPlayerEntity {
 
     @Override
     public void clearModel() {
+        com.micaftic.morpher.api.SpmApiRegistry.fireModelCleared(getEntity());
         this.currentModelHashId = 0;
         super.clearModel();
     }
