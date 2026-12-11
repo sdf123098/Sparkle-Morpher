@@ -35,6 +35,85 @@ public final class GpuRenderPath {
     private static final Vector3f light0Scratch = new Vector3f(0.2f, 1.0f, -0.7f).normalize();
     private static final Vector3f light1Scratch = new Vector3f(-0.2f, 1.0f, 0.7f).normalize();
     private static final RenderStateCache stateCache = new RenderStateCache();
+    private static final Matrix4f previewPoseScratch = new Matrix4f();
+    private static final Matrix3f previewNormalScratch = new Matrix3f();
+    private static final int[] previewViewportScratch = new int[4];
+    private static int previewFbo;
+
+    /**
+     * Renders a model directly into the active MC 26.2 PIP color/depth texture override on OpenGL,
+     * preserving active FBO/viewport/program/VAO/state bindings.
+     */
+    public static boolean tryRenderInPreviewPass(
+            BuiltModel model,
+            Matrix4f poseMatrix,
+            Matrix3f normalMatrix,
+            float[] boneParams,
+            float[] stateBuffer,
+            int renderPartMask,
+            int packedLight,
+            int packedOverlay,
+            float r, float g, float b, float a,
+            Identifier textureLocation,
+            boolean translucentTexture
+    ) {
+        if (!WorldRenderState.isPreviewProjectionActive()) {
+            return false;
+        }
+        GpuTextureView colorView = RenderSystem.outputColorTextureOverride;
+        GpuTextureView depthView = RenderSystem.outputDepthTextureOverride;
+        if (!(colorView instanceof GlTextureView glColor) || !(depthView instanceof GlTextureView glDepth)) {
+            return false;
+        }
+        int width = colorView.getWidth(0);
+        int height = colorView.getHeight(0);
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+
+        int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, previewViewportScratch);
+        int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean prevDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+
+        if (previewFbo == 0) {
+            previewFbo = GL30.glGenFramebuffers();
+        }
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previewFbo);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, glColor.texture().glId(), colorView.baseMipLevel());
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, glDepth.texture().glId(), depthView.baseMipLevel());
+        GlStateManager._viewport(0, 0, width, height);
+
+        Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
+        previewPoseScratch.set(modelView).mul(poseMatrix);
+        previewNormalScratch.set(modelView).mul(normalMatrix);
+
+        PoseStack tempStack = new PoseStack();
+        tempStack.last().pose().set(previewPoseScratch);
+        tempStack.last().normal().set(previewNormalScratch);
+
+        try {
+            return tryRender(
+                    model, tempStack.last(), boneParams, stateBuffer, renderPartMask,
+                    packedLight, packedOverlay, r, g, b, a, textureLocation, translucentTexture
+            );
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
+            GlStateManager._viewport(previewViewportScratch[0], previewViewportScratch[1], previewViewportScratch[2], previewViewportScratch[3]);
+            GlStateManager._glUseProgram(prevProgram);
+            GlStateManager._glBindVertexArray(prevVao);
+            GlStateManager._activeTexture(prevActiveTex);
+            if (prevCull) GlStateManager._enableCull(); else GlStateManager._disableCull();
+            if (prevDepth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+            GlStateManager._depthMask(prevDepthMask);
+            if (prevBlend) GlStateManager._enableBlend(0); else GlStateManager._disableBlend(0);
+        }
+    }
 
     public static boolean tryRender(
             BuiltModel model,
@@ -49,10 +128,6 @@ public final class GpuRenderPath {
             boolean translucentTexture
     ) {
         long frameId = GpuDebugLog.nextFrame();
-        if (translucentTexture) {
-            GpuDebugLog.verbose("frame={} fallback: translucent texture={}", frameId, textureLocation);
-            return false;
-        }
         if (!SmGraphicsBackendDetector.isRawOpenGlAllowed()) {
             disposeAllMeshes("raw OpenGL disabled: " + SmGraphicsBackendDetector.currentBackend());
             GpuDebugLog.warn("frame={} fallback: raw OpenGL disabled backend={} reason={}", frameId,

@@ -38,8 +38,10 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             PoseStack.Pose pose, BuiltModel model, float[] bones, float[] state, int packedLight,
             int packedOverlay, float r, float g, float b, float a, Identifier texture, BoneRenderPass bonePass,
             int renderPartMask) {
+        boolean shaderPackInUse = OculusCompat.isShaderPackInUse()
+                && !com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
         if (SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN
-                || !Blaze3DRenderPath.isEnabled() || OculusCompat.isShaderPackInUse()
+                || !Blaze3DRenderPath.isEnabled() || shaderPackInUse
                 || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
         var prepared = Blaze3DRenderPath.prepare(model, pose, bones, state, renderPartMask, packedLight, packedOverlay,
                 r, g, b, a, texture, renderType.hasBlending(), bonePass, renderType.isOutline());

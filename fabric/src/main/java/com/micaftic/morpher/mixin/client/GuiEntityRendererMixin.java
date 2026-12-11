@@ -2,12 +2,9 @@ package com.micaftic.morpher.mixin.client;
 
 import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.pip.GuiEntityRenderer;
-import com.micaftic.morpher.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.gui.pip.GuiEntityRenderState;
 import org.joml.Vector3fc;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,10 +21,8 @@ public abstract class GuiEntityRendererMixin {
         Vector3fc translation = state.translation();
         poseStack.translate(translation.x(), translation.y(), translation.z());
         poseStack.mulPose(state.rotation());
-        FeatureRenderDispatcher featureDispatcher = Minecraft.getInstance().gameRenderer.featureRenderDispatcher();
         SubmitNodeStorage submitNodeStorage = collector instanceof SubmitNodeStorage storage ? storage : new SubmitNodeStorage();
         if (ModelPreviewRenderer.renderQueuedGuiPreview(state.renderState(), poseStack, submitNodeStorage, null)) {
-            featureDispatcher.renderAllFeatures(submitNodeStorage);
             poseStack.popPose();
             ModelPreviewRenderer.setPreviewMode(false);
             ci.cancel();

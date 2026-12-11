@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel 格式",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura 格式",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D 格式",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 与其他导入格式通用"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 与其他导入格式通用",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "模型列表样式",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "卡片预览动画",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "仅悬停播放",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "选中与悬停",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "全部卡片",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "关闭（静态）"
 }

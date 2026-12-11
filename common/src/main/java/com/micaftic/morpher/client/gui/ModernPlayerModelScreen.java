@@ -147,6 +147,7 @@ public class ModernPlayerModelScreen extends Screen {
     private record CardPreviewKey(long view,int slot,String model,String texture,int assembly,int width,int height,String animation){}
     private final CardPreviewRefreshBudget cardRefreshBudget=new CardPreviewRefreshBudget();
     private long cardFrameNanos;
+    private int cardPageVisibleCount;
     private int previewHitX,previewHitY,previewHitW,previewHitH;
     private boolean previewDragging,extractingPage;
     private float detailYaw=176,detailPitch=0,detailZoom=1;
@@ -1197,7 +1198,8 @@ public class ModernPlayerModelScreen extends Screen {
         if (gridMode(w, h) == ModelPickerLayout.GridMode.CARDS) {
             ModelPickerLayout.Cards cards = ModelPickerLayout.cards(w, h, visible.size(), denseModelToolbar());
             ensureCardPool(cards.capacity());
-            cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,page.end()-page.start(),com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
+            cardPageVisibleCount=page.end()-page.start();
+            cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,cardPageVisibleCount,com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
             for (int i = page.start(); i < page.end(); i++) {
                 int slot = i - page.start();
                 int cx = x + cards.originX(w) + cards.columnX(w,slot % cards.cols());
@@ -1265,7 +1267,7 @@ public class ModernPlayerModelScreen extends Screen {
         if (thumbnail != null && drawCoverImage(g, thumbnail, cx, cy, cw, coverH)) {
             // Static Cloud card image: no model bytes were downloaded for this card.
         } else if (assembly != null) {
-            renderCardMonster(g, slot, modelId, cx, cy, cw, ch, coverH);
+            renderCardMonster(g, slot, modelId, cx, cy, cw, ch, coverH, hover, selected);
         } else if(this.controller.cloudPreviewError(entry)!=null){
             drawIconScaled(g,IconGlyph.INFO,cx+cw/2-7,cy+coverH/2-7,14);
         } else if (pendingCloudImports.contains(modelId) || this.controller.cloudAvailable()) {
@@ -1406,8 +1408,14 @@ public class ModernPlayerModelScreen extends Screen {
         return mode;
     }
 
-    /** 展示偏好：用户在本屏切换过就以本屏为准，否则读配置默认值。 */
-    private ModelPickerLayout.Style pickerStyle() { return ModelPickerLayout.Style.CARDS; }
+    /** 展示偏好：读取配置项 {@code GeneralConfig.MODEL_PICKER_STYLE}（AUTO / CARDS / LIST）。 */
+    private ModelPickerLayout.Style pickerStyle() {
+        return switch (ConfigPolicies.modelPickerStyle()) {
+            case AUTO -> ModelPickerLayout.Style.AUTO;
+            case CARDS -> ModelPickerLayout.Style.CARDS;
+            case LIST -> ModelPickerLayout.Style.LIST;
+        };
+    }
 
 
 
@@ -1464,7 +1472,8 @@ public class ModernPlayerModelScreen extends Screen {
         int y0 = y + m.originY(h);
         Set<String> starred = starModels();
         ensureCardPool(m.capacity());
-        cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,Math.min(m.capacity(),entries.size()-start),com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
+        cardPageVisibleCount=Math.min(m.capacity(),entries.size()-start);
+        cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,cardPageVisibleCount,com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
         int hoverIndex = -1;
         for (int i = 0; i < m.capacity() && start + i < entries.size(); i++) {
             int r = i / m.cols();
@@ -1489,7 +1498,9 @@ public class ModernPlayerModelScreen extends Screen {
     /** 把预览实体池扩到至少 size 个槽位；上限由每页容量常量决定，不会随目录规模增长。 */
     private void ensureCardPool(int size) {
         while (this.cardPreviews.size() < size) {
-            this.cardPreviews.add(new PlayerPreviewEntity());
+            PlayerPreviewEntity preview = new PlayerPreviewEntity();
+            preview.setCardPreview(true);
+            this.cardPreviews.add(preview);
             this.cardPreviewModels.add("");
             this.cardPreviewTextures.add("");
         }
@@ -1549,7 +1560,7 @@ public class ModernPlayerModelScreen extends Screen {
             renderCardStage(g, cx + 1, cy + 1, cw - 2, coverH - 2);
             if (fallbackCover == null || !drawResourcePreview(g, fallbackCover, cx + 1, cy + 1, cw - 2, coverH - 2))
                 drawCardLoading(g, cx, cy, cw, coverH);
-        } else renderCardMonster(g, slot, entry.modelId(), cx, cy, cw, ch, coverH);
+        } else renderCardMonster(g, slot, entry.modelId(), cx, cy, cw, ch, coverH, hover, selected);
         if (!artwork.hasFramedNameArea()) fillCardBand(g, cx, cy, cw, ch, cy + coverH, CARD_NAME_BG);
         drawCardName(g, entry, cx, cy + coverH, cw, nameH, folder, artwork);
         if (locked) roundedFill(g, cx, cy, cw, ch, UiElementLayout.CARD_RADIUS, CARD_DIM);
@@ -1583,7 +1594,7 @@ public class ModernPlayerModelScreen extends Screen {
      * 卡片里的实时 3D 小人：YSM 卡面三层构图（背景图 → 模型 → 前景边框）的中间层。
      * 用 {@link GuiModelRenderer#enqueueLivingPreview} 的显式 yaw 入口（兼容 facade 已不暴露 yaw）。
      */
-    private void renderCardMonster(GuiGraphicsExtractor g,int slot,String modelId,int cx,int cy,int cw,int ch,int coverH){
+    private void renderCardMonster(GuiGraphicsExtractor g,int slot,String modelId,int cx,int cy,int cw,int ch,int coverH,boolean hover,boolean selected){
         if(cw<18||coverH<26)return;
         ModelAssembly assembly=this.controller.assemblyOrNull(modelId);
         if(assembly==null){drawCardLoading(g,cx,cy,cw,coverH);return;}
@@ -1595,7 +1606,7 @@ public class ModernPlayerModelScreen extends Screen {
         int canvasH=art.canvasHeightForCard(ch,coverH);
         drawCardArtwork(g,assets.getGuiBackground(),cx+1,cy+1,cw-2,canvasH-2);
         int figureH=frame.figureHeight(canvasH,coverH);
-        if(!assembly.getPresentationCapabilities().cardPreviewAvailable()||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH))
+        if(!assembly.getPresentationCapabilities().cardPreviewAvailable()||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
             drawIconScaled(g,IconGlyph.MODEL,cx+cw/2-7,cy+coverH/2-7,14);
         drawCardArtwork(g,assets.getGuiForeground(),cx+1,cy+1,cw-2,canvasH-2);
     }
@@ -1620,7 +1631,7 @@ public class ModernPlayerModelScreen extends Screen {
      * 保证整只模型落进卡面而不被上沿裁掉；预览盒用整块封面（而非居中正方形），
      * 竖卡才不会在上下留出空档。</p>
      */
-    private boolean renderCardFigure(GuiGraphicsExtractor g, int slot, String modelId, ModelAssembly asm, int cx, int cy, int cw, int coverH) {
+    private boolean renderCardFigure(GuiGraphicsExtractor g, int slot, String modelId, ModelAssembly asm, int cx, int cy, int cw, int coverH, boolean hover, boolean selected) {
         try {
             if(!ModelPreviewRenderer.isDirectGuiPreviewSupported())return false;
             String textureId=modelId.equals(STATE.selectedModelId)?selectedTextureOrDefault(asm):asm.getAnimationBundle().getDefaultTextureName();
@@ -1628,8 +1639,23 @@ public class ModernPlayerModelScreen extends Screen {
             boolean disableRotation=props!=null&&props.isDisablePreviewRotation();
             String animation=ModelCardArtwork.previewAnimation(props==null?null:props.getPreviewAnimation(),asm.getAnimationBundle().getMainAnimations().keySet());
             Object key=new CardPreviewKey(previewViewId,slot,modelId,textureId,System.identityHashCode(asm),cw,coverH,animation);
-            long revision=animation.isEmpty()?0:CardPreviewRefreshBudget.animationRevision(cardFrameNanos,slot);
-            boolean refresh=cardRefreshBudget.mayRefresh(slot);
+            GeneralConfig.CardAnimationMode animMode=ConfigPolicies.cardAnimationMode();
+            boolean shouldAnimate=!animation.isEmpty()&&switch(animMode){
+                case HOVER_ONLY->hover;
+                case SELECTED_AND_HOVER->hover||selected;
+                case ALL->true;
+                case OFF->false;
+            };
+            long interval=animMode==GeneralConfig.CardAnimationMode.ALL
+                    ?CardPreviewRefreshBudget.dynamicAnimationInterval(cardPageVisibleCount)
+                    :CardPreviewRefreshBudget.ANIMATION_INTERVAL;
+            long revision=shouldAnimate?CardPreviewRefreshBudget.animationRevision(cardFrameNanos,slot,interval):0L;
+            int left=cx+UiElementLayout.CARD_RADIUS;
+            int top=cy+UiElementLayout.CARD_RADIUS;
+            int right=cx+cw-UiElementLayout.CARD_RADIUS;
+            int bottom=cy+coverH-1;
+            boolean dirty=com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.needsRefresh(key,right-left,bottom-top,revision);
+            boolean refresh=dirty&&cardRefreshBudget.mayRefreshDirty(slot,hover||selected);
             long started=System.nanoTime();
             PlayerPreviewEntity entity=refresh?cardPreviewEntity(slot,modelId,textureId,asm):null;
             refresh=refresh&&entity!=null&&entity.isModelReady();
@@ -1638,11 +1664,10 @@ public class ModernPlayerModelScreen extends Screen {
                 entity.getAnimationStateMachine().setQueuedAnimation(animation);
             }
             float scale=ModelPickerLayout.figureScale(coverH);
-            boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,cx+UiElementLayout.CARD_RADIUS,cy+UiElementLayout.CARD_RADIUS,
-                    cx+cw-UiElementLayout.CARD_RADIUS,cy+coverH-1,cx+cw/2.0f,cy+coverH-3.0f,
-                    scale,animation.isEmpty()?0.0f:cardPartialTick,entity,RendererManager.getPlayerRenderer(),
+            boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,cx+cw/2.0f,cy+coverH-3.0f,
+                    scale,shouldAnimate?cardPartialTick:0.0f,entity,RendererManager.getPlayerRenderer(),
                     disableRotation,true,disableRotation?180.0f:176.0f,0.0f,false,GuiModelRenderer.DollOptions.GUI_PREVIEW,key,revision,refresh);
-            if(refresh)cardRefreshBudget.recordRefresh(System.nanoTime()-started);
+            if(refresh)cardRefreshBudget.recordRefresh(slot,System.nanoTime()-started);
             return available;
         }catch(Exception failed){return false;}
     }
@@ -1878,8 +1903,9 @@ public class ModernPlayerModelScreen extends Screen {
         var visible = List.copyOf(entries.subList(start, end));
         this.controller.requestResourcePreviews(visible, selectedResource());
         ensureCardPool(grid.capacity());
+        cardPageVisibleCount = visible.size();
         cardFrameNanos = System.nanoTime();
-        cardRefreshBudget.beginFrame(cardFrameNanos, visible.size(), com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
+        cardRefreshBudget.beginFrame(cardFrameNanos, cardPageVisibleCount, com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.consumePrepareNanos());
 
         drawText(g, Component.literal(trim(Component.translatable("gui.sparkle_morpher.resource_station.title").getString()
                 + " · " + (isMainlandResourceMode() ? resourceString("mode.mainland") : resourceString("mode.global")), layout.contentWidth)), layout.contentLeft, layout.top + 6);
@@ -3485,6 +3511,7 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.GENERAL, "gui.sparkle_morpher.model_panel.setting.disable_other_model", GeneralConfig.DISABLE_OTHER_MODEL));
         rows.add(bool(ModelPanelState.SettingGroup.GENERAL, "gui.sparkle_morpher.model_panel.setting.disable_self_hands", GeneralConfig.DISABLE_SELF_HANDS));
         rows.add(privacyModeRow(ModelPanelState.SettingGroup.GENERAL));
+        rows.add(modelPickerStyleRow(ModelPanelState.SettingGroup.GENERAL));
         rows.add(invertedBool(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.classic_hud_rendering", ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER));
         rows.add(actionRow(ModelPanelState.SettingGroup.RENDERING, "gui.sparkle_morpher.model_panel.setting.classic_hud_layout", () -> InputUtil.setScreen(new HudLayoutScreen(this,
                 Component.translatable("gui.sparkle_morpher.classic_hud_layout.title"),
@@ -3499,6 +3526,7 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.gpu_renderer", GeneralConfig.USE_GPU_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.compatibility_renderer", GeneralConfig.USE_COMPATIBILITY_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.config.animation_distance_lod", GeneralConfig.ANIMATION_DISTANCE_LOD));
+        rows.add(cardAnimationModeRow(ModelPanelState.SettingGroup.PERFORMANCE));
         // ---- Format-specific options (grouped by ModelFormatSettingScope; extensible for future formats) ----
         java.util.EnumMap<ModelFormatSettingScope, List<SettingRow>> formatRows = new java.util.EnumMap<>(ModelFormatSettingScope.class);
         formatRows.computeIfAbsent(ModelFormatSettingScope.YSM_MXC, k -> new ArrayList<>()).addAll(List.of(
@@ -3581,6 +3609,28 @@ public class ModernPlayerModelScreen extends Screen {
     private SettingRow privacyModeRow(ModelPanelState.SettingGroup group) {
         boolean current = this.controller.privacyModeConfigured();
         return new SettingRow(group, "gui.sparkle_morpher.model_panel.setting.privacy_mode", current, "", this.controller::togglePrivacyMode, null, null, null, null);
+    }
+
+    private SettingRow modelPickerStyleRow(ModelPanelState.SettingGroup group) {
+        GeneralConfig.ModelPickerStyle current = ConfigPolicies.modelPickerStyle();
+        String valueText = Component.translatable("gui.sparkle_morpher.model_panel.picker." + current.name().toLowerCase(Locale.ROOT)).getString();
+        return new SettingRow(group, "gui.sparkle_morpher.model_panel.setting.model_picker_style", null, valueText, () -> {
+            GeneralConfig.ModelPickerStyle[] values = GeneralConfig.ModelPickerStyle.values();
+            GeneralConfig.ModelPickerStyle next = values[(current.ordinal() + 1) % values.length];
+            GeneralConfig.MODEL_PICKER_STYLE.set(next);
+            GeneralConfig.MODEL_PICKER_STYLE.save();
+        }, null, null, null, null);
+    }
+
+    private SettingRow cardAnimationModeRow(ModelPanelState.SettingGroup group) {
+        GeneralConfig.CardAnimationMode current = ConfigPolicies.cardAnimationMode();
+        String valueText = Component.translatable("gui.sparkle_morpher.model_panel.setting.card_animation_mode.value." + current.name().toLowerCase(Locale.ROOT)).getString();
+        return new SettingRow(group, "gui.sparkle_morpher.model_panel.setting.card_animation_mode", null, valueText, () -> {
+            GeneralConfig.CardAnimationMode[] values = GeneralConfig.CardAnimationMode.values();
+            GeneralConfig.CardAnimationMode next = values[(current.ordinal() + 1) % values.length];
+            GeneralConfig.CARD_ANIMATION_MODE.set(next);
+            GeneralConfig.CARD_ANIMATION_MODE.save();
+        }, null, null, null, null);
     }
 
     private SettingRow invertedBool(ModelPanelState.SettingGroup group, String labelKey, ModConfigSpec.BooleanValue value) {

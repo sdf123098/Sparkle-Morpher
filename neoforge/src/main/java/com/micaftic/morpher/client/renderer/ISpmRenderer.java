@@ -119,6 +119,13 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                 setCurrentModelRenderCycle(RenderCycle.REPEATED);
                 return;
             }
+            if (allowDirectGpuRenderer && !splitEmissiveBones && (previewMode || extraPlayerMode)
+                    && com.micaftic.morpher.core.gpu.OpenGlModelFeatureRenderer.trySubmit(
+                            collector, renderType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
+                            packedLight, packedOverlay, red, green, blue, alpha, textureLocation, basePass)) {
+                setCurrentModelRenderCycle(RenderCycle.REPEATED);
+                return;
+            }
             float[] matrixData = Arrays.copyOf(rawMatrixData, rawMatrixData.length);
             float[] absPivotData = Arrays.copyOf(rawAbsPivotData, rawAbsPivotData.length);
             collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) ->

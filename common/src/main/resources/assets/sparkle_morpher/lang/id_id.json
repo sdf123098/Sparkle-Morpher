@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "Format BBModel",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Format Figura",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "Format glTF / V3D",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Format Impor Lainnya"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Format Impor Lainnya",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Tata letak daftar model",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Animasi pratinjau kartu",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Saat diarahkan saja",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Dipilih & diarahkan",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Semua kartu",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statis"
 }

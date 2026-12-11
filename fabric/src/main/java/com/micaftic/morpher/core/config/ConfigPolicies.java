@@ -95,6 +95,12 @@ public final class ConfigPolicies {
         return style == null ? GeneralConfig.ModelPickerStyle.AUTO : style;
     }
 
+    /** Controls which visible 3D model list cards continuously play their preview animation. */
+    public static GeneralConfig.CardAnimationMode cardAnimationMode() {
+        GeneralConfig.CardAnimationMode mode = value(GeneralConfig.CARD_ANIMATION_MODE, GeneralConfig.CardAnimationMode.HOVER_ONLY);
+        return mode == null ? GeneralConfig.CardAnimationMode.HOVER_ONLY : mode;
+    }
+
     public static boolean isGpuDebugLog() {
         return bool(GeneralConfig.GPU_DEBUG_LOG, false);
     }

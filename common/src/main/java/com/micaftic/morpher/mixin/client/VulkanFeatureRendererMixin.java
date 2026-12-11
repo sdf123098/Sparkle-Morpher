@@ -1,5 +1,6 @@
 package com.micaftic.morpher.mixin.client;
 
+import com.micaftic.morpher.core.gpu.OpenGlModelFeatureRenderer;
 import com.micaftic.morpher.core.gpu.VulkanModelFeatureRenderer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.feature.FeatureRendererMap;
@@ -16,5 +17,6 @@ public abstract class VulkanFeatureRendererMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void sparkleMorpher$registerSkinning(CallbackInfo ci) {
         featureRenderers.put(VulkanModelFeatureRenderer.TYPE, new VulkanModelFeatureRenderer());
+        featureRenderers.put(OpenGlModelFeatureRenderer.TYPE, new OpenGlModelFeatureRenderer());
     }
 }

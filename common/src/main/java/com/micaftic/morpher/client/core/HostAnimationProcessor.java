@@ -32,6 +32,7 @@ import dev.spm.core.scene.MolangValue;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import dev.spm.core.scene.PoseControllerDefinition;
 import dev.spm.core.scene.PoseFrame;
+import dev.spm.core.scene.PreanalysisBundle;
 import dev.spm.core.scene.SceneInputs;
 import dev.spm.core.scene.ScriptBudget;
 import net.minecraft.world.entity.Entity;
@@ -80,6 +81,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private static final int PREFETCHED_SCOPES_PER_CLIP = 8;
     private static final Set<String> REPORTED_FAILURES = ConcurrentHashMap.newKeySet();
     private static final AudioPlayerManager GLOBAL_AUDIO = new AudioPlayerManager();
+    /**
+     * Bounded model-level preanalysis cache backed by {@code spm-core 1.3.24}
+     * {@link PreanalysisBundle}: shares AST host-call discovery, variable layout templates, and
+     * parallel-safety reports across all entities/preview cards using the same model assembly.
+     */
+    private static final PreanalysisBundle.Cache PREANALYSIS_CACHE = new PreanalysisBundle.Cache(128);
+
+    public static int preanalysisCacheSize() {
+        return PREANALYSIS_CACHE.size();
+    }
 
     public static boolean supportsNativeHybridControllers() {
         return true;
@@ -117,7 +128,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * （临战爱丽丝的 {@code v.tacshield} / {@code v.swordidle} / {@code v.swingrun} /
      * {@code v.slashblade}）依赖它，否则跨控制器读取恒为 0。
      */
-    private final MolangVariableScope sharedVariables = new MolangVariableScope();
+    private MolangVariableScope sharedVariables = new MolangVariableScope();
+    private @Nullable PreanalysisBundle preanalysisBundle;
     private final Set<MolangBindings.Call> knownCallRequests = new LinkedHashSet<>();
     /**
      * Physics domain for the namespace-qualified parent/child filters
@@ -232,10 +244,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.library = library != null
                 ? library
                 : HostAnimationAssets.compileLibrary("ysm:empty", List.of(), this.skeleton, this.bindPose);
+        boolean cardPreview = isCardPreview();
         // 装配期一次：把作者写在包里的丝带/发丝物理参数读成 spec 并建求解器。没有这类通道时返回
         // null，此后每帧只多一次判空（不分配、不遍历）。模型切换/重载会走到这里 → 状态必然换新。
-        this.ribbonPhysicsRuntime = com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime
-                .install(this.animatable, this.library, this.skeleton);
+        // 卡片预览跳过世界态丝带物理，保留预并行动画与主封面姿势。
+        this.ribbonPhysicsRuntime = cardPreview ? null
+                : com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime
+                        .install(this.animatable, this.library, this.skeleton);
 
         // YSM keeps one MolangMemory per animatable (AnimationProcessor.java:44,
         // tickAnimation:58-83 用它造唯一 MolangContext 串行喂所有 controller)，所以 `v.*` 是实体级：
@@ -250,9 +265,18 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.lastRoamingRevision = this.roamingStruct.revision();
             this.pendingRoamingSync = true;
         }
-        rebuildRuntimeControllers();
+        rebuildRuntimeControllers(true);
         prefetchKnownCalls();
         this.initialized = true;
+    }
+
+    public @Nullable PreanalysisBundle preanalysisBundle() {
+        return this.preanalysisBundle;
+    }
+
+    private boolean isCardPreview() {
+        return this.animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity preview
+                && preview.isCardPreview();
     }
 
     /**
@@ -279,6 +303,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
         this.callsPrefetched = true;
         try {
+            if (this.preanalysisBundle != null) {
+                addPrefetchedCalls(this.preanalysisBundle.literalHostCalls());
+                addPrefetchedCalls(this.preanalysisBundle.inventory().literalHostCallsForScope(""));
+                for (String scope : this.activeControllerSpecs.keySet()) {
+                    addPrefetchedCalls(this.preanalysisBundle.inventory().literalHostCallsForScope(scope));
+                }
+            }
             // A clip's expression is evaluated inside whichever controller plays it, and the core
             // stamps MolangBindings.Call.controllerScope with that controller's slot name — measured
             // on 莉奈娅: a parallel0 clip expression arrives as scope "player.parallel_0", not "".
@@ -353,10 +384,27 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.knownCallRequests.addAll(AnimationProgramAnalyzer.literalCalls(script, scope));
     }
 
+    private void addPrefetchedCalls(java.util.Collection<MolangBindings.Call> calls) {
+        if (calls == null || calls.isEmpty()) {
+            return;
+        }
+        for (MolangBindings.Call call : calls) {
+            if (this.knownCallRequests.size() >= PREFETCHED_CALL_LIMIT) {
+                return;
+            }
+            this.knownCallRequests.add(call);
+        }
+    }
+
     private void rebuildRuntimeControllers() {
+        rebuildRuntimeControllers(false);
+    }
+
+    private void rebuildRuntimeControllers(boolean freshModelInit) {
         List<HostControllerSlot<?>> slots = this.animatable.getControllerSlots();
         List<CodedControllerDefinition> codedDefs = new ArrayList<>(slots.size());
         Map<String, MolangProgram> coreFunctions = toCorePrograms(this.extraFunctions);
+        boolean cardPreview = isCardPreview();
 
         this.activeControllerSpecs.clear();
         this.stateDrivenCache.clear();
@@ -376,6 +424,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.lastFrameExecutedSteps = 0;
         long seed = this.animatable.getEntity().getUUID().getLeastSignificantBits();
         for (HostControllerSlot<?> slot : slots) {
+            if (cardPreview && slot.getName().contains("follow_animation")) {
+                continue;
+            }
             ControllerSpec jsonSpec = this.animatable.getControllerSpec(slot.getName());
             PoseControllerDefinition compiled = jsonSpec != null ? jsonSpec.compile(this.library) : null;
             if (compiled != null) {
@@ -387,15 +438,36 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         slot.getName(), slot.defaultTransitionTicks(), slot.isAdditive()));
             }
         }
-        this.codedCollection = new CodedAnimationCollection(
-                this.library,
-                this.bindPose,
-                codedDefs,
-                12,
-                seed,
-                coreFunctions,
-                hooks,
-                this.sharedVariables);
+        PreanalysisBundle bundle = null;
+        if (this.library != null && this.skeleton != null && this.bindPose != null) {
+            String fingerprint = "lib:" + System.identityHashCode(this.library)
+                    + ":clips=" + this.library.names().size()
+                    + ":slots=" + codedDefs.size()
+                    + ":card=" + cardPreview
+                    + ":fns=" + coreFunctions.size();
+            try {
+                bundle = PREANALYSIS_CACHE.getOrCompute(fingerprint, () -> PreanalysisBundle.compile(
+                        fingerprint, this.skeleton, this.bindPose, this.library,
+                        Map.of(), codedDefs, coreFunctions, hooks));
+            } catch (RuntimeException ignored) {
+                bundle = null;
+            }
+        }
+        this.preanalysisBundle = bundle;
+        if (freshModelInit && bundle != null) {
+            this.sharedVariables = bundle.createVariableScope();
+        }
+        this.codedCollection = bundle != null
+                ? bundle.createCodedCollection(codedDefs, 12, seed, hooks, this.sharedVariables)
+                : new CodedAnimationCollection(
+                        this.library,
+                        this.bindPose,
+                        codedDefs,
+                        12,
+                        seed,
+                        coreFunctions,
+                        hooks,
+                        this.sharedVariables);
     }
 
     @SuppressWarnings("unchecked")
@@ -443,7 +515,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // is ~6 steps (6 full MoLang/controller evaluations) inside one render frame. With a budget the
         // clock is clamped to maxSteps and the rest of the frame's steps are DROPPED — the base moves to
         // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
-        int maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        boolean isPreviewAnimatable = this.animatable instanceof com.micaftic.morpher.client.entity.IPreviewAnimatable;
+        boolean cardPreview = isCardPreview();
+        int maxStepsPerFrame = isPreviewAnimatable ? 1 : HostAnimatable.configuredAnimationStepBudget();
         if ((frameId & 63L) == 0L) {
             // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
             // few times a second so a settings change applies without a restart. The bridge resolves
@@ -469,7 +543,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
 
         var attachment = this.animatable.getAnimation(com.micaftic.morpher.resource.bundle.KipfelCompatibility.HAIR);
-        boolean hasKipfel = active && attachment != null && attachment.isStableKipfelAttachments() && this.library != null;
+        boolean hasKipfel = active && !cardPreview && attachment != null && attachment.isStableKipfelAttachments() && this.library != null;
 
         // Exact 60Hz zero-step sub-frame fast-path: mirrors spm-core FixedStepClock.
         // Between 60Hz steps (e.g. 120-500Hz render frames), CodedAnimationCollection.evaluate()
