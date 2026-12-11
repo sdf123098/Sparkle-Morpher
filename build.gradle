@@ -91,21 +91,50 @@ configure([project(':fabric'), project(':caustica-compat')]) {
                 includeGroup "com.github.TartaricAlkaline"
             }
         }
-        maven {
-            name = "Ladysnake"
-            url = "https://maven.ladysnake.org/releases"
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Ladysnake"
+                    url = "https://maven.ladysnake.org/releases"
+                }
+            }
+            filter {
+                includeGroup "org.ladysnake"
+                includeGroup "dev.onyxstudios"
+            }
         }
-        maven {
-            name = "Architectury"
-            url = "https://maven.architectury.dev"
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Architectury"
+                    url = "https://maven.architectury.dev"
+                }
+            }
+            filter {
+                includeGroup "dev.architectury"
+            }
         }
-        maven {
-            name = "Terraformers"
-            url = "https://maven.terraformersmc.com/"
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Terraformers"
+                    url = "https://maven.terraformersmc.com/"
+                }
+            }
+            filter {
+                includeGroup "com.terraformersmc"
+            }
         }
-        maven {
-            name = "FabricMC"
-            url = "https://maven.fabricmc.net/"
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "FabricMC"
+                    url = "https://maven.fabricmc.net/"
+                }
+            }
+            filter {
+                includeGroupAndSubgroups "net.fabricmc"
+            }
         }
     }
 
