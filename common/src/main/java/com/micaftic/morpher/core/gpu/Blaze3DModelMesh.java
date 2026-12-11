@@ -27,9 +27,13 @@ public final class Blaze3DModelMesh implements AutoCloseable {
     public final int vertexCount;
     public final int indexCount;
     public final int boneCount;
+    public final int translucentStart, translucentCount;
     public final int partMask1Start, partMask1Count;
     public final int partMask2Start, partMask2Count;
     public final int partMask3Start, partMask3Count;
+    public final int partMask1TransStart, partMask1TransCount;
+    public final int partMask2TransStart, partMask2TransCount;
+    public final int partMask3TransStart, partMask3TransCount;
     public final long estimatedBytes;
 
     private boolean closed;
@@ -41,12 +45,20 @@ public final class Blaze3DModelMesh implements AutoCloseable {
             int vertexCount,
             int indexCount,
             int boneCount,
+            int translucentStart,
+            int translucentCount,
             int pm1s,
             int pm1c,
             int pm2s,
             int pm2c,
             int pm3s,
-            int pm3c
+            int pm3c,
+            int pm1ts,
+            int pm1tc,
+            int pm2ts,
+            int pm2tc,
+            int pm3ts,
+            int pm3tc
     ) {
         this.vertexBuffer = vertexBuffer;
         this.indexBuffer = indexBuffer;
@@ -54,17 +66,25 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         this.vertexCount = vertexCount;
         this.indexCount = indexCount;
         this.boneCount = boneCount;
+        this.translucentStart = translucentStart;
+        this.translucentCount = translucentCount;
         this.partMask1Start = pm1s;
         this.partMask1Count = pm1c;
         this.partMask2Start = pm2s;
         this.partMask2Count = pm2c;
         this.partMask3Start = pm3s;
         this.partMask3Count = pm3c;
+        this.partMask1TransStart = pm1ts;
+        this.partMask1TransCount = pm1tc;
+        this.partMask2TransStart = pm2ts;
+        this.partMask2TransCount = pm2tc;
+        this.partMask3TransStart = pm3ts;
+        this.partMask3TransCount = pm3tc;
         this.estimatedBytes = estimateBytes(vertexCount, indexCount, boneCount);
         this.perFrameBoneBuffer = MemoryUtil.memAlloc(boneCount * BONE_MATRIX_BYTES).order(ByteOrder.nativeOrder());
         ResourceLifecycleStats.onDirectBufferAllocated(null, (long) boneCount * BONE_MATRIX_BYTES);
         ResourceLifecycleStats.onGpuMeshCreated(null, this.estimatedBytes);
-        ModelMemoryProfiler.log("blaze3d-mesh-built bones=" + boneCount + " vertices=" + vertexCount + " indices=" + indexCount, null);
+        ModelMemoryProfiler.log("blaze3d-mesh-built bones=" + boneCount + " vertices=" + vertexCount + " indices=" + indexCount + " translucentIndices=" + translucentCount, null);
     }
 
     private static long estimateBytes(int vertexCount, int indexCount, int boneCount) {
@@ -97,10 +117,31 @@ public final class Blaze3DModelMesh implements AutoCloseable {
 
     public int indexDrawCount(int renderPartMask) {
         if (renderPartMask == 0) return indexCount;
-        if (renderPartMask == 1) return partMask1Count;
-        if (renderPartMask == 2) return partMask2Count;
-        if (renderPartMask == 3) return partMask3Count;
+        if (renderPartMask == 1) return partMask1Count + partMask1TransCount;
+        if (renderPartMask == 2) return partMask2Count + partMask2TransCount;
+        if (renderPartMask == 3) return partMask3Count + partMask3TransCount;
         return 0;
+    }
+
+    public int translucentIndexStart(int renderPartMask) {
+        if (renderPartMask == 0) return translucentStart;
+        if (renderPartMask == 1) return partMask1TransStart;
+        if (renderPartMask == 2) return partMask2TransStart;
+        if (renderPartMask == 3) return partMask3TransStart;
+        return 0;
+    }
+
+    public int translucentIndexCount(int renderPartMask) {
+        if (renderPartMask == 0) return translucentCount;
+        if (renderPartMask == 1) return partMask1TransCount;
+        if (renderPartMask == 2) return partMask2TransCount;
+        if (renderPartMask == 3) return partMask3TransCount;
+        return 0;
+    }
+
+    public boolean hasTranslucentIndices(int renderPartMask) {
+        if (translucentIndexCount(renderPartMask) > 0) return true;
+        return (renderPartMask == 1 || renderPartMask == 2) && partMask3TransCount > 0;
     }
 
     @Override

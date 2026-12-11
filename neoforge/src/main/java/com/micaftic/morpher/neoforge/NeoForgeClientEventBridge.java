@@ -52,6 +52,8 @@ public final class NeoForgeClientEventBridge {
         modBus.addListener(NeoForgeClientEventBridge::onRegisterKeyMappings);
         modBus.addListener(NeoForgeClientEventBridge::onAddClientReloadListeners);
         NeoForge.EVENT_BUS.register(NeoForgeClientEventBridge.class);
+        com.micaftic.morpher.api.SpmApiRegistry.installModVersion(com.micaftic.morpher.core.architectury.platform.Platform.getMod(com.micaftic.morpher.YesSteveModel.MOD_ID).getVersion());
+        SpmClientCommand.register();
     }
 
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {

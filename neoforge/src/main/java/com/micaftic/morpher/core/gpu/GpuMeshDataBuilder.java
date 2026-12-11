@@ -48,23 +48,33 @@ final class GpuMeshDataBuilder {
                         vertices.put((byte) (cube.cullable ? 1 : 0));
                         vertices.putInt(0);
                     }
-                    quads.add(new QuadRecord(vertexOffset, bone.partMask));
+                    quads.add(new QuadRecord(vertexOffset, bone.partMask, quad.translucent));
                 }
             }
         }
         vertices.flip();
 
-        quads.sort(Comparator.comparingInt(q -> q.partMask));
+        quads.sort(Comparator.comparingInt((QuadRecord q) -> q.translucent ? 1 : 0).thenComparingInt(q -> q.partMask));
         ByteBuffer indices = MemoryUtil.memAlloc(Math.toIntExact(indexBytes)).order(ByteOrder.nativeOrder());
         ResourceLifecycleStats.onDirectBufferAllocated(null, indexBytes);
         GpuMeshData data = new GpuMeshData(vertices, indices, vertexCount, indexCount, model.bakedBones.size());
         int currentPartMask = -1;
+        boolean currentTranslucent = false;
+        boolean startedTranslucent = false;
         int rangeStart = 0;
         int indexOffset = 0;
         for (QuadRecord quad : quads) {
-            if (quad.partMask != currentPartMask) {
-                closeRange(data, currentPartMask, rangeStart, indexOffset);
+            if (quad.translucent && !startedTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                data.translucentStart = indexOffset;
+                startedTranslucent = true;
+                currentTranslucent = true;
                 currentPartMask = quad.partMask;
+                rangeStart = indexOffset;
+            } else if (quad.partMask != currentPartMask || quad.translucent != currentTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                currentPartMask = quad.partMask;
+                currentTranslucent = quad.translucent;
                 rangeStart = indexOffset;
             }
             int v = quad.vertexOffset;
@@ -76,30 +86,35 @@ final class GpuMeshDataBuilder {
             indices.putInt(v + 3);
             indexOffset += 6;
         }
-        closeRange(data, currentPartMask, rangeStart, indexOffset);
+        closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+        if (startedTranslucent) {
+            data.translucentCount = indexOffset - data.translucentStart;
+        } else {
+            data.translucentStart = indexOffset;
+            data.translucentCount = 0;
+        }
         indices.flip();
         return data;
     }
 
-    private static void closeRange(GpuMeshData data, int partMask, int start, int end) {
+    private static void closeRange(GpuMeshData data, int partMask, boolean translucent, int start, int end) {
         int count = end - start;
         if (count <= 0) {
             return;
         }
-        switch (partMask) {
-            case 1 -> {
-                data.partMask1Start = start;
-                data.partMask1Count = count;
+        if (!translucent) {
+            switch (partMask) {
+                case 1 -> { data.partMask1Start = start; data.partMask1Count = count; }
+                case 2 -> { data.partMask2Start = start; data.partMask2Count = count; }
+                case 3 -> { data.partMask3Start = start; data.partMask3Count = count; }
+                default -> { }
             }
-            case 2 -> {
-                data.partMask2Start = start;
-                data.partMask2Count = count;
-            }
-            case 3 -> {
-                data.partMask3Start = start;
-                data.partMask3Count = count;
-            }
-            default -> {
+        } else {
+            switch (partMask) {
+                case 1 -> { data.partMask1TransStart = start; data.partMask1TransCount = count; }
+                case 2 -> { data.partMask2TransStart = start; data.partMask2TransCount = count; }
+                case 3 -> { data.partMask3TransStart = start; data.partMask3TransCount = count; }
+                default -> { }
             }
         }
     }
@@ -115,6 +130,6 @@ final class GpuMeshDataBuilder {
         return packed & 0x3FF;
     }
 
-    private record QuadRecord(int vertexOffset, int partMask) {
+    private record QuadRecord(int vertexOffset, int partMask, boolean translucent) {
     }
 }

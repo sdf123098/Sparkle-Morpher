@@ -17,6 +17,7 @@ public class TextureAlphaAnalyzer {
     private final BufferedImage[] images;
     private final boolean[] results;
     private final AlphaTileSummary[] alphaSummaries;
+    private boolean lastFaceHadColoredTranslucent;
 
     public static final int STATE_INVISIBLE = 0;
     public static final int STATE_OPAQUE = 1;
@@ -37,7 +38,16 @@ public class TextureAlphaAnalyzer {
         return results;
     }
 
+    /**
+     * Whether the most recently scanned face had any semi-transparent pixel ({@code 0 < alpha < 255})
+     * in any texture variant (or no valid texture was available to prove it purely opaque/cutout).
+     */
+    public boolean lastFaceHadColoredTranslucent() {
+        return lastFaceHadColoredTranslucent;
+    }
+
     public int scan(RawYsmModel.RawFace face) {
+        this.lastFaceHadColoredTranslucent = true;
         float minU = face.u[0], maxU = face.u[0];
         float minV = face.v[0], maxV = face.v[0];
         for (int i = 1; i < 4; i++) {
@@ -50,6 +60,7 @@ public class TextureAlphaAnalyzer {
         boolean hasValidImage = false;
         boolean faceHasVisiblePixel = false;
         boolean faceHasTransparentPixel = false;
+        boolean faceHasColoredTranslucentPixel = false;
 
         for (int i = 0; i < images.length; i++) {
             if (images[i] == null) continue;
@@ -87,12 +98,17 @@ public class TextureAlphaAnalyzer {
                 }
 
                 if (imageHasColoredTranslucentPixel) {
+                    faceHasColoredTranslucentPixel = true;
                     results[i] = true;
                 }
             }
         }
 
-        if (!hasValidImage) return STATE_OPAQUE;
+        if (!hasValidImage) {
+            this.lastFaceHadColoredTranslucent = true;
+            return STATE_OPAQUE;
+        }
+        this.lastFaceHadColoredTranslucent = faceHasColoredTranslucentPixel;
         if (!faceHasVisiblePixel) return STATE_INVISIBLE;
         if (faceHasTransparentPixel) return STATE_TRANSLUCENT;
         return STATE_OPAQUE;

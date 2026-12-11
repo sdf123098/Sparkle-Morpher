@@ -17,12 +17,20 @@ final class GpuMeshData {
     final int vertexCount;
     final int indexCount;
     final int boneCount;
+    int translucentStart;
+    int translucentCount;
     int partMask1Start;
     int partMask1Count;
     int partMask2Start;
     int partMask2Count;
     int partMask3Start;
     int partMask3Count;
+    int partMask1TransStart;
+    int partMask1TransCount;
+    int partMask2TransStart;
+    int partMask2TransCount;
+    int partMask3TransStart;
+    int partMask3TransCount;
 
     GpuMeshData(ByteBuffer vertices, ByteBuffer indices, int vertexCount, int indexCount, int boneCount) {
         this.vertices = vertices;

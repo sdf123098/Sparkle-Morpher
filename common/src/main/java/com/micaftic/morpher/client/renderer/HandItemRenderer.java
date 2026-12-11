@@ -81,6 +81,7 @@ public class HandItemRenderer {
         // 表现为手完全不可见。恒用 translucent 与 1.21.1 分支（CustomEntityTranslucentRenderType）一致。
         RenderType renderType = RenderTypes.entityTranslucent(Identifier);
         float[] boneParams = model.getMatrixData().clone();
+        com.micaftic.morpher.api.SpmApiRegistry.applyArmPose(new com.micaftic.morpher.api.FirstPersonArmContext(localPlayer, arm, capability.getModelId(), partialTick, false), model, boneParams);
         float[] absPivotData = model.getAbsPivotData().clone();
         if (com.micaftic.morpher.core.gpu.VulkanModelFeatureRenderer.trySubmit(
                 collector, renderType, poseStack.last(), model.getGeoModel(), boneParams, absPivotData,

@@ -24,6 +24,8 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
                 .getEntrypoints("sparkle_morpher_render_compat", ClientRenderCompatibility.class)
                 .forEach(ClientRenderCompatibilityRegistry::register);
         OrihimeDirectModelCompat.init();
+        com.micaftic.morpher.api.SpmApiRegistry.installModVersion(FabricLoader.getInstance().getModContainer(YesSteveModel.MOD_ID).map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse(null));
+        SpmClientCommand.register();
         CoreSceneFabricLifecycle.register();
         CloudWorldLifecycleEvents.register();
         PeerLanClientNetworking.register();

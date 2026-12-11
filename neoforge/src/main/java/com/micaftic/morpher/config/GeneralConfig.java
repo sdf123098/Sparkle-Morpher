@@ -51,10 +51,7 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue ENABLE_OPENGL_GUI_BLUR;
 
-    public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_VULKAN_GPU_RENDERER;
     public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_ROULETTE_RENDERER;
-
-    public static ModConfigSpec.BooleanValue ENABLE_BLAZE3D_IN_PIPELINE_DRAW;
 
     public static ModConfigSpec.BooleanValue MODEL_MEMORY_PROFILER;
 
@@ -224,7 +221,7 @@ public class GeneralConfig {
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         builder.comment("If rendering errors occur, try turning on this.");
         USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
-        builder.comment("Legacy direct OpenGL GPU renderer master switch. Enabled by default (true) and additionally gated by GraphicsBackendMode and EnableOpenGlLegacyGpuRenderer.");
+        builder.comment("GPU skinning renderer master switch (OpenGL GPU on OpenGL backend, Blaze3D Vulkan GPU on Vulkan backend). Enabled by default (true); also gated by UseCompatibilityRenderer and GraphicsBackendMode.");
         USE_GPU_RENDERER = builder.define("UseGpuRenderer", true);
         GRAPHICS_BACKEND_MODE = builder.comment("Graphics backend policy. AUTO uses Minecraft's detected device, VANILLA_PIPELINE_ONLY disables raw OpenGL paths, OPENGL_LEGACY_COMPAT permits legacy OpenGL acceleration only on OpenGL, DISABLED_GPU_ACCELERATION disables raw OpenGL acceleration.")
                 .defineEnum("GraphicsBackendMode", SmRenderBackendMode.AUTO);
@@ -234,12 +231,8 @@ public class GeneralConfig {
                 .define("EnableOpenGlLegacyGpuRenderer", true);
         ENABLE_OPENGL_GUI_BLUR = builder.comment("Allow raw OpenGL GUI blur/shader effects on OpenGL. Disabled by default for Vulkan compatibility.")
                 .define("EnableOpenGlGuiBlur", false);
-        ENABLE_BLAZE3D_VULKAN_GPU_RENDERER = builder.comment("26.2 Blaze3D model GPU renderer for Vulkan. Enabled by default; the route is gated to a detected Vulkan backend and falls back safely when unavailable.")
-                .define("EnableBlaze3DVulkanGpuRenderer", true);
         ENABLE_BLAZE3D_ROULETTE_RENDERER = builder.comment("Experimental 1.2.2 Blaze3D portable roulette (pie) renderer: CPU-triangulated ring segments submitted via 26.2 CommandEncoder, unified across OpenGL/Vulkan (replaces per-scanline graphics.fill on non-OpenGL). Disabled by default while the GUI pass timing is being validated.")
                 .define("EnableBlaze3DRouletteRenderer", false);
-        ENABLE_BLAZE3D_IN_PIPELINE_DRAW = builder.comment("Draw Blaze3D GPU-skinned models inside Minecraft's own frame graph: the draw is registered during the submit phase and executed by a SparkleMorpher frame-graph pass right after the always-on-top pass, so pass ordering, resource lifetimes and barriers stay managed by the engine. Off by default: it still needs in-game validation and currently covers only plain third-person world render (no preview, first person, shader packs, glowing entities, transparent textures or glow-split passes).")
-                .define("EnableBlaze3DInPipelineDraw", false);
         builder.comment("Native SIMD renderer policy. OFF uses the direct Java/GPU path without per-frame off-heap vertex marshaling (default). SAFE and AGGRESSIVE opt back into native CPU vertex transformation.");
         NATIVE_SIMD_POLICY = builder.defineEnum("NativeSimdPolicy", NativeSimdPolicy.OFF);
         builder.comment("Compare Java and native model state to hunt mismatches without changing the rendered path. OFF disables. LOG_MISMATCH logs a compact summary. STRICT_FALLBACK disables Native SIMD for the session on mismatch. CRASH_TEST throws on mismatch (development only).");

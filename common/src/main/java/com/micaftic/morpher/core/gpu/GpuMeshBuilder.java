@@ -63,9 +63,13 @@ public final class GpuMeshBuilder {
             GpuDebugLog.glError("mesh build");
 
             return new GpuMesh(0L, vao, vbo, ibo, boneSsbos, meshData.vertexCount, meshData.indexCount, meshData.boneCount,
+                    meshData.translucentStart, meshData.translucentCount,
                     meshData.partMask1Start, meshData.partMask1Count,
                     meshData.partMask2Start, meshData.partMask2Count,
-                    meshData.partMask3Start, meshData.partMask3Count);
+                    meshData.partMask3Start, meshData.partMask3Count,
+                    meshData.partMask1TransStart, meshData.partMask1TransCount,
+                    meshData.partMask2TransStart, meshData.partMask2TransCount,
+                    meshData.partMask3TransStart, meshData.partMask3TransCount);
         } finally {
             meshData.release();
         }

@@ -52,7 +52,7 @@ public final class RenderBackendDecision {
         }
         if (supportsBlaze3DPortablePath(SmGraphicsCapabilities.current(),
                         VersionAdapters.current().supportsBlaze3dGpuPipeline())
-                && Blaze3DRenderPath.isExperimentalEnabled()) {
+                && Blaze3DRenderPath.isEnabled()) {
             if (!allowDirectGpuRenderer) {
                 return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "Blaze3D GPU disabled by caller");
             }
@@ -88,7 +88,7 @@ public final class RenderBackendDecision {
             if (!Blaze3DRenderPath.hasStableGraphicsApi()) {
                 return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, false, disableGlow, "Blaze3D GPU API unavailable");
             }
-            return new RenderBackendDecision(Backend.BLAZE3D_GPU, "experimental Blaze3D GPU path for mcBackend=" + graphicsBackend);
+            return new RenderBackendDecision(Backend.BLAZE3D_GPU, "Blaze3D Vulkan GPU path for mcBackend=" + graphicsBackend);
         }
         if (!SmGraphicsBackendDetector.isRawOpenGlAllowed()) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow,
@@ -108,8 +108,8 @@ public final class RenderBackendDecision {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
         }
-        if (translucentTexture) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture");
+        if (translucentTexture && OculusCompat.isShaderPackInUse()) {
+            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture under shaderpack");
         }
         if (disableGlow) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by shaderpack glow compatibility");

@@ -54,11 +54,11 @@ public final class Blaze3DModelMeshBuilder {
                     (long) meshData.boneCount * Blaze3DModelMesh.BONE_MATRIX_BYTES
             );
 
-            GpuDebugLog.info("Blaze3D mesh buffers built vertices={} indices={} bones={} pm1={}+{} pm2={}+{} pm3={}+{}",
-                    meshData.vertexCount, meshData.indexCount, meshData.boneCount,
-                    meshData.partMask1Start, meshData.partMask1Count,
-                    meshData.partMask2Start, meshData.partMask2Count,
-                    meshData.partMask3Start, meshData.partMask3Count);
+            GpuDebugLog.info("Blaze3D mesh buffers built vertices={} indices={} translucentIndices={} bones={} pm1={}+{}/{}+{} pm2={}+{}/{}+{} pm3={}+{}/{}+{}",
+                    meshData.vertexCount, meshData.indexCount, meshData.translucentCount, meshData.boneCount,
+                    meshData.partMask1Start, meshData.partMask1Count, meshData.partMask1TransStart, meshData.partMask1TransCount,
+                    meshData.partMask2Start, meshData.partMask2Count, meshData.partMask2TransStart, meshData.partMask2TransCount,
+                    meshData.partMask3Start, meshData.partMask3Count, meshData.partMask3TransStart, meshData.partMask3TransCount);
 
             return new Blaze3DModelMesh(
                     vertexBuffer,
@@ -67,12 +67,20 @@ public final class Blaze3DModelMeshBuilder {
                     meshData.vertexCount,
                     meshData.indexCount,
                     meshData.boneCount,
+                    meshData.translucentStart,
+                    meshData.translucentCount,
                     meshData.partMask1Start,
                     meshData.partMask1Count,
                     meshData.partMask2Start,
                     meshData.partMask2Count,
                     meshData.partMask3Start,
-                    meshData.partMask3Count
+                    meshData.partMask3Count,
+                    meshData.partMask1TransStart,
+                    meshData.partMask1TransCount,
+                    meshData.partMask2TransStart,
+                    meshData.partMask2TransCount,
+                    meshData.partMask3TransStart,
+                    meshData.partMask3TransCount
             );
         } catch (Throwable t) {
             closeQuietly(vertexBuffer);
@@ -120,23 +128,36 @@ public final class Blaze3DModelMeshBuilder {
                         vertices.putInt(boneIdx);
                         vertices.putInt(cube.cullable ? 1 : 0);
                     }
-                    quads.add(new QuadRecord(vertexOffset, bone.partMask));
+                    quads.add(new QuadRecord(vertexOffset, bone.partMask, quad.translucent));
                 }
             }
         }
         vertices.flip();
 
-        quads.sort(Comparator.comparingInt(q -> q.partMask));
+        // Partition opaque quads first and translucent quads second (grouped by partMask within each
+        // partition): renderPartMask==0 draws all quads in 1 call for the cutout pass and only the
+        // trailing translucent slice in 1 call for the translucent/OIT pass.
+        quads.sort(Comparator.comparingInt((QuadRecord q) -> q.translucent ? 1 : 0).thenComparingInt(q -> q.partMask));
         ByteBuffer indices = MemoryUtil.memAlloc(Math.toIntExact(indexBytes)).order(ByteOrder.nativeOrder());
         ResourceLifecycleStats.onDirectBufferAllocated(null, indexBytes);
         Blaze3DMeshData data = new Blaze3DMeshData(vertices, indices, vertexCount, indexCount, model.bakedBones.size());
         int currentPartMask = -1;
+        boolean currentTranslucent = false;
+        boolean startedTranslucent = false;
         int rangeStart = 0;
         int indexOffset = 0;
         for (QuadRecord quad : quads) {
-            if (quad.partMask != currentPartMask) {
-                closeRange(data, currentPartMask, rangeStart, indexOffset);
+            if (quad.translucent && !startedTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                data.translucentStart = indexOffset;
+                startedTranslucent = true;
+                currentTranslucent = true;
                 currentPartMask = quad.partMask;
+                rangeStart = indexOffset;
+            } else if (quad.partMask != currentPartMask || quad.translucent != currentTranslucent) {
+                closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+                currentPartMask = quad.partMask;
+                currentTranslucent = quad.translucent;
                 rangeStart = indexOffset;
             }
             int v = quad.vertexOffset;
@@ -148,7 +169,13 @@ public final class Blaze3DModelMeshBuilder {
             indices.putInt(v + 3);
             indexOffset += 6;
         }
-        closeRange(data, currentPartMask, rangeStart, indexOffset);
+        closeRange(data, currentPartMask, currentTranslucent, rangeStart, indexOffset);
+        if (startedTranslucent) {
+            data.translucentCount = indexOffset - data.translucentStart;
+        } else {
+            data.translucentStart = indexOffset;
+            data.translucentCount = 0;
+        }
         indices.flip();
         return data;
     }
@@ -160,23 +187,22 @@ public final class Blaze3DModelMeshBuilder {
         return (byte) packed;
     }
 
-    private static void closeRange(Blaze3DMeshData data, int partMask, int start, int end) {
+    private static void closeRange(Blaze3DMeshData data, int partMask, boolean translucent, int start, int end) {
         int count = end - start;
         if (count <= 0) return;
-        switch (partMask) {
-            case 1 -> {
-                data.partMask1Start = start;
-                data.partMask1Count = count;
+        if (!translucent) {
+            switch (partMask) {
+                case 1 -> { data.partMask1Start = start; data.partMask1Count = count; }
+                case 2 -> { data.partMask2Start = start; data.partMask2Count = count; }
+                case 3 -> { data.partMask3Start = start; data.partMask3Count = count; }
+                default -> { }
             }
-            case 2 -> {
-                data.partMask2Start = start;
-                data.partMask2Count = count;
-            }
-            case 3 -> {
-                data.partMask3Start = start;
-                data.partMask3Count = count;
-            }
-            default -> {
+        } else {
+            switch (partMask) {
+                case 1 -> { data.partMask1TransStart = start; data.partMask1TransCount = count; }
+                case 2 -> { data.partMask2TransStart = start; data.partMask2TransCount = count; }
+                case 3 -> { data.partMask3TransStart = start; data.partMask3TransCount = count; }
+                default -> { }
             }
         }
     }
@@ -197,12 +223,20 @@ public final class Blaze3DModelMeshBuilder {
         final int vertexCount;
         final int indexCount;
         final int boneCount;
+        int translucentStart;
+        int translucentCount;
         int partMask1Start;
         int partMask1Count;
         int partMask2Start;
         int partMask2Count;
         int partMask3Start;
         int partMask3Count;
+        int partMask1TransStart;
+        int partMask1TransCount;
+        int partMask2TransStart;
+        int partMask2TransCount;
+        int partMask3TransStart;
+        int partMask3TransCount;
 
         Blaze3DMeshData(ByteBuffer vertices, ByteBuffer indices, int vertexCount, int indexCount, int boneCount) {
             this.vertices = vertices;
@@ -224,6 +258,6 @@ public final class Blaze3DModelMeshBuilder {
         }
     }
 
-    private record QuadRecord(int vertexOffset, int partMask) {
+    private record QuadRecord(int vertexOffset, int partMask, boolean translucent) {
     }
 }

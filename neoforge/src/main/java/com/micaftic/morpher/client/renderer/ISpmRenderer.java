@@ -8,7 +8,6 @@ import com.micaftic.morpher.client.render.GlowAdditiveRenderTypes;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.micaftic.morpher.core.config.ConfigPolicies;
-import com.micaftic.morpher.core.gpu.Blaze3DModelFramePass;
 import com.micaftic.morpher.core.gpu.VulkanModelFeatureRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -61,15 +60,13 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
         boolean hasEmissiveBones = vertexConsumer == null && textureLocation != null
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
-        // Glow bones need their own pass whenever we can render them: the additive material is what
-        // turns a soft-alpha glow texture into light instead of a hard cutout silhouette, and it can
-        // only be applied to a pass that contains glow bones exclusively. A renderer module can also
-        // ask for the split (caustica reads material semantics at capture boundaries); either reason
-        // is enough. Previously this required the module, so a plain install split nothing and the
-        // glow bones were drawn with the ordinary cutout material.
-        boolean additiveGlowPass = ConfigPolicies.render().glowAdditiveBlend();
+        // Both Vulkan (blaze3d_bone_skin*.fsh) and OpenGL (bone_skin.vsh/.fsh) as well as CPU skinning
+        // apply per-bone emissive fullbright lighting in a single pass, and GlowAdditiveBlend has already
+        // been merged into the shared entityTranslucentEmissive material. Splitting into NON_GLOW + GLOW
+        // is therefore only needed when an external render-compat module (e.g. Caustica) explicitly
+        // requires separate capture boundaries for emissive bones.
         boolean splitEmissiveBones = hasEmissiveBones && !renderType.isOutline()
-                && (additiveGlowPass || ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit());
+                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit();
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
             float[] rawMatrixData = model.getMatrixData();
@@ -124,15 +121,6 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
             }
             float[] matrixData = Arrays.copyOf(rawMatrixData, rawMatrixData.length);
             float[] absPivotData = Arrays.copyOf(rawAbsPivotData, rawAbsPivotData.length);
-            if (basePass == ModelRendererBridge.BoneRenderPass.ALL
-                    && Blaze3DModelFramePass.tryDefer(
-                            model.getGeoModel(), poseStack.last(), matrixData, absPivotData,
-                            textureIndex, 0, packedLight, packedOverlay, red, green, blue, alpha, textureLocation,
-                            animatable.getEntity() instanceof Entity deferredEntity
-                                    && deferredEntity.isCurrentlyGlowing())) {
-                setCurrentModelRenderCycle(RenderCycle.REPEATED);
-                return;
-            }
             collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) ->
                     renderSubmittedGeometry(collector, buffer, pose, model, matrixData, absPivotData, textureIndex,
                             packedLight, packedOverlay, red, green, blue, alpha, textureLocation, previewMode,

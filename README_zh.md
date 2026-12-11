@@ -89,6 +89,66 @@ Minecraft 1.21.1 使用 Java 21，Minecraft 26.1.2 / 26.2 / 26.3 使用 Java 25�
 SPM 包含 Better Combat、Curios、Create、Iris/Sodium 和皮肤层渲染的联动支持。实际可用性取决于 Minecraft 版本、加载器及其他模组的版本，该列表不保证任意组合均可兼容。使用 SPM 本身无需为了可选联动而安装这些模组。
 
 <a id="faq"></a>
+## 命令（2.4.2+）
+
+以下命令全部在客户端执行，只改你自己的显示，不会向服务器发包。
+`/ysm` 是 `/spm` 的别名，YSM 用户的老习惯照旧可用。
+
+| 命令 | 作用 |
+|---|---|
+| `/spm` · `/spm status` | 版本、当前模型、可用/已装配数量、兼容与 API 状态 |
+| `/spm version` | SPM 版本与公开 API 版本 |
+| `/spm model list` | 列出本地可用模型 id |
+| `/spm model info <id>` | 查看某个模型的 clip / 贴图 / 轮盘动画数量 |
+| `/spm model set <id> [贴图]` | 给自己换上模型（可选贴图） |
+| `/spm model clear` | 清除模型并回退默认模型 |
+| `/spm texture list` · `/spm texture set <名称>` | 列出 / 切换当前模型的贴图 |
+| `/spm anim list` · `/spm anim play <名称>` · `/spm anim stop` | 列出轮盘动画、播放、停止 |
+| `/spm compat` | Punchy! / First-person Model / Carry On 的检测状态 |
+| `/spm api` | 已注册的扩展、第一人称手臂 provider 与 `ext.*` Molang 条目 |
+| `/spm diag on\|off` | `FirstPersonRenderDiagnostics` 开关 |
+| `/spm reload` | 重新扫描本地模型目录 |
+
+## 公开 API（2.4.2+）
+
+`com.micaftic.morpher.api.SpmApi` 是给其他模组用的受支持接入面。对外编译它，在自己的客户端初始化里调用即可；
+注册表是 copy-on-write，且每次回调都被隔离——扩展抛异常只会被禁用并记日志，不会打断渲染循环。
+
+- **第一人称手臂** —— `SpmApi.registerArmProvider(...)`，两种受支持形态：
+  - *拿走手臂*：`claimsArm` 返回 `true`，SPM 不再画自己的手，原版手臂交给你动画（内置 Punchy! 适配就是这么做的）；
+  - *驱动 SPM 的手臂*：`claimsArm` 返回 `false`，往 `FirstPersonArmPose` 里写增量
+    （旋转用角度、位移用模型像素）。相机晃动、后坐力这类应该跨模型还生效的动作走这条。
+- **Molang** —— `SpmApi.registerMolangVariable("<owner>.<name>", supplier)` 会向模型包暴露
+  `ext.<owner>.<name>`；`registerMolangFunction` 暴露 `ext.<owner>.<name>(x)`。
+- **生命周期** —— `SpmApi.addModelListener(...)`，拿到 `onModelInstalled` / `onModelCleared`。
+- **身份声明** —— `SpmApi.registerExtension(...)`，配合 `SpmApi.apiVersion()` 与
+  `SpmApi.isCompatible(required)`，让扩展能在旧版 SPM 上主动拒绝运行。
+
+注册的名字在模型包里立刻可用：`ext.<owner>.<name>`。
+
+## CLI 与 MCP（2.4.2+）
+
+`tools/spm-cli/spmcli.js`（零依赖 Node）用来检查**解密后的**模型工程——也就是 `YSMParser`
+产出的 Blockbench 工程——把运行时最容易坏的地方直接列出来：
+
+```bash
+node tools/spm-cli/spmcli.js inspect     <工程目录>   # 骨骼 / clip / 控制器 / 悬空引用
+node tools/spm-cli/spmcli.js follow      <工程目录>   # 跟随物积分器 clip 检查
+node tools/spm-cli/spmcli.js animations  <工程目录>
+node tools/spm-cli/spmcli.js controllers <工程目录>
+node tools/spm-cli/spmcli.js bones       <工程目录>
+node tools/spm-cli/spmcli.js inspect --ysm model.ysm --parser YSMParser.exe
+node tools/spm-cli/spmcli.js mcp                     # stdio MCP server
+```
+
+MCP server 暴露 `spm_inspect_project`、`spm_follow_report`、`spm_list_bones`、
+`spm_list_animations`、`spm_list_controllers`，让助手不开游戏就能回答「这个跟随物为什么不动」。
+在 MCP 客户端里按 stdio 挂上：
+
+```json
+{ "mcpServers": { "spm": { "command": "node", "args": ["tools/spm-cli/spmcli.js", "mcp"] } } }
+```
+
 ## 常见问题
 
 ### Minecraft 服务器需要安装 SPM 吗？

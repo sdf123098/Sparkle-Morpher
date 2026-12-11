@@ -19,7 +19,6 @@
     "client.ProjectileSpawnObservationMixin",
     "client.CameraAccessor",
     "client.GpuDeviceAccessor",
-    "client.LevelRendererAccessor",
     "client.MinecraftAccessor",
     "client.ClientPacketListenerMixin",
     "client.EntityRenderDispatcherAccessor",

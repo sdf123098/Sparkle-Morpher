@@ -279,6 +279,7 @@ public final class HostMolangBindings {
         registerConstantVar("ctrl.hold_on_last_frame", MolangValue.number(12.0));
 
         CarryOnCompat.registerBindings(compatSink("ctrl.", CarryOnCompat.isLoaded()));
+        com.micaftic.morpher.api.SpmApiRegistry.registerMolangBindings(compatSink("ext.", true));
         TacCompat.registerControllerFunctions(compatSink("ctrl.", TacCompat.isLoaded()));
         SWEMCompat.registerControllerFunctions(compatSink("ctrl.", SWEMCompat.isLoaded()));
         ParcoolCompat.registerBindings(compatSink("ctrl.", ParcoolCompat.isLoaded()));
