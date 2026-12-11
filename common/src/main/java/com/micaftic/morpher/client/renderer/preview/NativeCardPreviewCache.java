@@ -7,15 +7,23 @@ import net.minecraft.client.renderer.state.gui.pip.GuiEntityRenderState;
 
 /** Keeps one vanilla PIP texture per card, rather than sharing the single vanilla entity texture. */
 public final class NativeCardPreviewCache {
+    static final int MAX_PHYSICAL_SIZE = 256;
+    static final long MAX_PREPARE_NANOS_PER_FRAME = 3_000_000L;
     // PIP owns an RGBA8 and a depth32 texture: 8M pixels bounds their storage to 64 MiB.
     private static final CardPreviewTexturePool<CachedRenderer> CACHE = new CardPreviewTexturePool<>(96, 8_388_608L);
     private static long pendingPrepareNanos;
+    private static long framePrepareNanos;
 
     private NativeCardPreviewCache() { }
 
-    public static void beginFrame() { CACHE.beginFrame(); }
+    public static void beginFrame() {
+        CACHE.beginFrame();
+        framePrepareNanos = 0L;
+    }
+
     public static void clear() {
         pendingPrepareNanos = 0L;
+        framePrepareNanos = 0L;
         CACHE.clear();
     }
 
@@ -25,8 +33,25 @@ public final class NativeCardPreviewCache {
         return elapsed;
     }
 
+    static int effectiveScale(int width, int height, int guiScale) {
+        int clampedGuiScale = Math.max(1, guiScale);
+        int maxScaleW = Math.max(1, MAX_PHYSICAL_SIZE / Math.max(1, width));
+        int maxScaleH = Math.max(1, MAX_PHYSICAL_SIZE / Math.max(1, height));
+        return Math.max(1, Math.min(clampedGuiScale, Math.min(maxScaleW, maxScaleH)));
+    }
+
+    public static boolean needsRefresh(Object stableKey, int width, int height, long revision) {
+        if (stableKey == null || width <= 0 || height <= 0) {
+            return false;
+        }
+        int guiScale = effectiveScale(width, height, Minecraft.getInstance().getWindow().getGuiScale());
+        var key = new TextureKey(stableKey, width, height, guiScale);
+        CachedRenderer renderer = CACHE.get(key);
+        return renderer == null || !renderer.ready || renderer.revision != revision;
+    }
+
     public static Object reserve(Object stableKey, int width, int height, boolean refreshAllowed) {
-        int guiScale = Math.max(1,Minecraft.getInstance().getWindow().getGuiScale());
+        int guiScale = effectiveScale(width, height, Minecraft.getInstance().getWindow().getGuiScale());
         var key = new TextureKey(stableKey, width, height, guiScale);
         CachedRenderer renderer = CACHE.get(key);
         if (renderer == null && refreshAllowed) {
@@ -45,7 +70,12 @@ public final class NativeCardPreviewCache {
         if (request == null) return false;
         try {
             CachedRenderer renderer = CACHE.get(request.key());
-            if (renderer != null) renderer.prepareCard(state, gui, scale, request);
+            if (renderer != null) {
+                int clampedScale = request.key() instanceof TextureKey tk
+                        ? tk.guiScale()
+                        : effectiveScale(state.x1() - state.x0(), state.y1() - state.y0(), scale);
+                renderer.prepareCard(state, gui, clampedScale, request);
+            }
         } finally {
             // Cached-only states and failed refreshes must not retain model/animation closures in the bridge.
             PreviewRenderBridge.finishGuiState(state.renderState());
@@ -68,10 +98,16 @@ public final class NativeCardPreviewCache {
                 blitTexture(state, gui);
                 return;
             }
+            if (ready && framePrepareNanos >= MAX_PREPARE_NANOS_PER_FRAME) {
+                blitTexture(state, gui);
+                return;
+            }
             if (!request.refreshAllowed()) return;
             long startNanos = System.nanoTime();
             super.prepare(state, gui, scale);
-            pendingPrepareNanos += Math.max(0L, System.nanoTime() - startNanos);
+            long elapsed = Math.max(0L, System.nanoTime() - startNanos);
+            framePrepareNanos += elapsed;
+            pendingPrepareNanos += elapsed;
             revision = request.revision();
             ready = true;
         }

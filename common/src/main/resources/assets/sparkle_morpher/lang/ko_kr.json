@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel 형식",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura 형식",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D 형식",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 및 기타 가져오기 형식 공통"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 및 기타 가져오기 형식 공통",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "모델 목록 레이아웃",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "카드 미리보기 애니메이션",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "마우스 올릴 때만",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "선택 및 마우스 올릴 때",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "모든 카드",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "정지"
 }

@@ -166,15 +166,18 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 float blue = (argb & 0xFF) / 255.0f;
                 float alpha = ((argb >>> 24) & 0xFF) / 255.0f;
                 int overlay = packOverlayCoords(entity, getHurtOverlayProgress(entity, partialTick));
+                boolean isCardPreview = animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity preview && preview.isCardPreview();
                 renderWithBone(scenePose, animatable, partialTick, poseStack, multiBufferSource, null, packedLight, overlay, red, green, blue, alpha);
-                AnimationParticleRuntime.flush(animatable, event, this.dispatchedMat, poseStack.last().pose());
-                if (useExtraPlayer && !entity.isSpectator()) {
+                if (!isCardPreview) {
+                    AnimationParticleRuntime.flush(animatable, event, this.dispatchedMat, poseStack.last().pose());
+                }
+                if (!isCardPreview && useExtraPlayer && !entity.isSpectator()) {
                     render(animatable, partialTick, poseStack, multiBufferSource, packedLight, event, modelData);
                 }
                 if (renderType != null) {
                     renderWithBoneAndRenderType(scenePose, animatable, partialTick, renderType, poseStack, multiBufferSource, textureIndex, null, packedLight, overlay, red, green, blue, alpha, renderTexture);
                 }
-                if (!useExtraPlayer && !entity.isSpectator()) {
+                if (!isCardPreview && !useExtraPlayer && !entity.isSpectator()) {
                     render(animatable, partialTick, poseStack, multiBufferSource, packedLight, event, modelData);
                 }
             } finally {

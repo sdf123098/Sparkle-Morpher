@@ -35,6 +35,17 @@ public final class GpuRenderPath {
     private static final Vector3f light0Scratch = new Vector3f(0.2f, 1.0f, -0.7f).normalize();
     private static final Vector3f light1Scratch = new Vector3f(-0.2f, 1.0f, 0.7f).normalize();
     private static final RenderStateCache stateCache = new RenderStateCache();
+    private static final Matrix4f previewPoseScratch = new Matrix4f();
+    private static final Matrix3f previewNormalScratch = new Matrix3f();
+    private static final int[] previewViewportScratch = new int[4];
+    private static int previewFbo;
+
+    public static boolean hasActivePreviewTarget() {
+        GpuTextureView colorView = RenderSystem.outputColorTextureOverride;
+        GpuTextureView depthView = RenderSystem.outputDepthTextureOverride;
+        return colorView instanceof GlTextureView && depthView instanceof GlTextureView
+                && colorView.getWidth(0) > 0 && colorView.getHeight(0) > 0;
+    }
 
     public static boolean tryRender(
             BuiltModel model,
@@ -101,6 +112,22 @@ public final class GpuRenderPath {
 
         Matrix4f rootPose = pose.pose();
         Matrix3f rootNormal = pose.normal();
+        boolean previewPass = WorldRenderState.isPreviewProjectionActive() && hasActivePreviewTarget();
+        int prevFbo = 0;
+        int prevProgram = 0;
+        int prevVao = 0;
+        int prevActiveTex = 0;
+        boolean prevCull = true;
+        boolean prevDepth = true;
+        boolean prevDepthMask = true;
+        boolean prevBlend = false;
+        if (previewPass) {
+            Matrix4f modelView = RenderSystem.getModelViewMatrix();
+            previewPoseScratch.set(modelView).mul(rootPose);
+            previewNormalScratch.set(modelView).mul(rootNormal);
+            rootPose = previewPoseScratch;
+            rootNormal = previewNormalScratch;
+        }
         Matrix4f projMat = projMVScratch;
         if (!WorldRenderState.getProjectionMatrix(projMat)) {
             GpuDebugLog.warn("frame={} fallback: missing world projection matrix texture={}", frameId, textureLocation);
@@ -130,6 +157,27 @@ public final class GpuRenderPath {
             GpuDebugLog.warn("frame={} fallback: invalid texture binding modelTex={} modelSampler={} overlayTex={} clampSampler={} lightmapTex={} texture={}",
                     frameId, modelTexture.isValid(), modelSamplerId, overlayTexture.isValid(), clampSamplerId, lightmapTexture.isValid(), textureLocation);
             return false;
+        }
+
+        if (previewPass) {
+            GlTextureView glColor = (GlTextureView) RenderSystem.outputColorTextureOverride;
+            GlTextureView glDepth = (GlTextureView) RenderSystem.outputDepthTextureOverride;
+            prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+            GL11.glGetIntegerv(GL11.GL_VIEWPORT, previewViewportScratch);
+            prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+            prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            prevDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+            prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+            if (previewFbo == 0) {
+                previewFbo = GL30.glGenFramebuffers();
+            }
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previewFbo);
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, glColor.texture().glId(), glColor.baseMipLevel());
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, glDepth.texture().glId(), glDepth.baseMipLevel());
+            GlStateManager._viewport(0, 0, glColor.getWidth(0), glColor.getHeight(0));
         }
 
         GlStateManager._disableCull();
@@ -208,6 +256,17 @@ public final class GpuRenderPath {
 
         GlStateManager._glBindVertexArray(0);
         restoreRenderState();
+        if (previewPass) {
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
+            GlStateManager._viewport(previewViewportScratch[0], previewViewportScratch[1], previewViewportScratch[2], previewViewportScratch[3]);
+            GlStateManager._glUseProgram(prevProgram);
+            GlStateManager._glBindVertexArray(prevVao);
+            GlStateManager._activeTexture(prevActiveTex);
+            if (prevCull) GlStateManager._enableCull(); else GlStateManager._disableCull();
+            if (prevDepth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+            GlStateManager._depthMask(prevDepthMask);
+            if (prevBlend) GlStateManager._enableBlend(); else GlStateManager._disableBlend();
+        }
         if (GpuDebugLog.enabled()) {
             GpuDebugLog.glError("restore frame=" + frameId);
         }

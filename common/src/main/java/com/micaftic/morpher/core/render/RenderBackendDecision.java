@@ -66,19 +66,22 @@ public final class RenderBackendDecision {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
         }
-        if (translucentTexture && OculusCompat.isShaderPackInUse()) {
+        boolean previewGpuReady = isPreview
+                && com.micaftic.morpher.client.renderer.WorldRenderState.isPreviewProjectionActive()
+                && com.micaftic.morpher.core.gpu.GpuRenderPath.hasActivePreviewTarget();
+        if (translucentTexture && OculusCompat.isShaderPackInUse() && !previewGpuReady) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture under shaderpack");
         }
         if (disableGlow) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by shaderpack glow compatibility");
         }
-        if (hasSubmitContext) {
+        if (hasSubmitContext && !previewGpuReady) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled inside submit render context");
         }
-        if (!worldRender) {
+        if (!worldRender && !previewGpuReady) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled outside world render");
         }
-        if (isPreview) {
+        if (isPreview && !previewGpuReady) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled for preview");
         }
         if (firstPerson) {

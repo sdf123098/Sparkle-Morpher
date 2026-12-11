@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel 形制",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura 形制",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D 形制",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 暨諸外入形制通用"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel 暨諸外入形制通用",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "型錄之式",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "牌面動象",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "唯指所及",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "既選並指",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "盡皆動之",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "靜止不移"
 }
