@@ -119,6 +119,7 @@ public final class GeometryBaker {
                     }
 
                     BuiltModel.BakedQuad bq = new BuiltModel.BakedQuad();
+                    bq.translucent = scanner == null || scanner.lastFaceHadColoredTranslucent();
                     bq.setNormal(rf.normal[0], rf.normal[1], rf.normal[2]);
                     for (int i = 0; i < 4; i++) {
                         float px = rf.positions[i][0];
@@ -250,7 +251,8 @@ public final class GeometryBaker {
         mesh.optimizationStats = stats;
         mesh.updateConservativeRenderFlags();
         if (mesh.conservativeRenderOnly) {
-            mesh.disableCullableCubes();
+            // Per-cube culling is already disabled individually on every negative-sized,
+            // translucent, and zero-thickness cube above; keep solid positive-sized cubes cullable.
             logNativeSimdCompatibility(stats);
         }
         stats.importBakeMillis = (System.nanoTime() - bakeStart) / 1_000_000L;

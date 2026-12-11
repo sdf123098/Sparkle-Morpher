@@ -52,14 +52,12 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                                              float red, float green, float blue, float alpha, Identifier textureLocation) {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
-        // Glow bones need their own pass whenever we can render them: the additive material is
-        // what turns a soft-alpha glow texture into light instead of a hard cutout silhouette,
-        // and it can only apply to a pass that contains glow bones exclusively. A renderer
-        // module can also request the split; either reason is enough.
-        boolean additiveGlowPass = ConfigPolicies.render().glowAdditiveBlend();
+        // Both OpenGL GPU skinning (bone_skin.vsh/.fsh) and CPU skinning apply per-bone emissive
+        // fullbright lighting in a single pass, and GlowAdditiveBlend has already been merged into
+        // entityTranslucentEmissive. Only split NON_GLOW + GLOW when an external compat module requires it.
         boolean splitEmissiveBones = vertexConsumer == null && textureLocation != null
                 && !renderType.isOutline()
-                && (additiveGlowPass || ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit())
+                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit()
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();

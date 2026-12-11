@@ -264,6 +264,8 @@ public class BuiltModel {
         public final float[] soaZ = new float[4];
         public final float[] packedUvs = new float[8];
         public float normalX, normalY, normalZ;
+        /** True when this quad's UV box contains semi-transparent texels (0 < alpha < 255) or was not texture-scanned. */
+        public boolean translucent;
 
         public void setNormal(float x, float y, float z) {
             float lenSq = x * x + y * y + z * z;
@@ -381,9 +383,6 @@ public class BuiltModel {
     public boolean ensureConservativeRenderOnly() {
         if (!conservativeRenderOnly && optimizationStats != null && optimizationStats.negativeSizedFaces > 0) {
             updateConservativeRenderFlags();
-            if (conservativeRenderOnly) {
-                disableCullableCubes();
-            }
         }
         return conservativeRenderOnly;
     }

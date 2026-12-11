@@ -7,6 +7,7 @@ import com.micaftic.morpher.client.diagnostics.FirstPersonRenderDiagnostics.Outc
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.client.renderer.RendererManager;
 import com.micaftic.morpher.core.config.ConfigPolicies;
+import com.micaftic.morpher.core.compat.punchy.PunchyCompat;
 import com.micaftic.morpher.client.render.BuiltModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -33,6 +34,14 @@ public class ReplacePlayerHandRenderEvent {
             FirstPersonRenderDiagnostics.report(arm, Outcome.SKIPPED_SELF_HANDS_DISABLED, null, null, null);
             return false;
         }
+        // Punchy! (punchy-fpa) exists to animate exactly the vanilla first-person arm that this hook
+        // replaces, and it has no API to hand that animation back. Taking the arm over would silently
+        // delete its whole feature, so the external mod keeps the arm unless the pack owner explicitly
+        // says the external first-person animation must be ignored (DisableExternalFirstPersonAnim).
+        if (PunchyCompat.isLoaded() && !ConfigPolicies.render().disableExternalFirstPersonAnimation()) {
+            FirstPersonRenderDiagnostics.report(arm, Outcome.SKIPPED_VETOED_BY_EVENT, "punchy", null, null);
+            return false;
+        }
         if (!(player instanceof LocalPlayer localPlayer)) {
             FirstPersonRenderDiagnostics.report(arm, Outcome.SKIPPED_NOT_LOCAL_PLAYER, null, null, null);
             return false;
@@ -40,6 +49,12 @@ public class ReplacePlayerHandRenderEvent {
         PlayerCapability capability = PlayerCapability.get(localPlayer).orElse(null);
         if (capability == null) {
             FirstPersonRenderDiagnostics.report(arm, Outcome.SKIPPED_NO_CAPABILITY, null, null, null);
+            return false;
+        }
+        if (com.micaftic.morpher.api.SpmApiRegistry.claimsArm(new com.micaftic.morpher.api.FirstPersonArmContext(
+                localPlayer, arm, capability.getModelId(),
+                Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false), false))) {
+            FirstPersonRenderDiagnostics.report(arm, Outcome.SKIPPED_VETOED_BY_EVENT, capability.getModelId(), "api-claim", null);
             return false;
         }
         if (!capability.isModelActive()) {

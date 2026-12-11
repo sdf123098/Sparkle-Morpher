@@ -66,8 +66,8 @@ public final class RenderBackendDecision {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
         }
-        if (translucentTexture) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture");
+        if (translucentTexture && OculusCompat.isShaderPackInUse()) {
+            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture under shaderpack");
         }
         if (disableGlow) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by shaderpack glow compatibility");

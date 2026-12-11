@@ -484,8 +484,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 && !this.pendingScalarSync
                 && this.pendingExpressions.isEmpty()
                 && this.watchRegistry == null
-                && this.activeSlotPrograms.isEmpty()
-                && !hasKipfel
+                && (!hasKipfel || this.kipfelRuntime != null)
                 && wouldProduceZeroSteps(nowNanos)) {
             scenePose.writeBonePose(interpolatedSubStepPose(nowNanos));
             if (!this.cachedDrivenRotationBones.isEmpty()) {
@@ -496,6 +495,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 HostControllerSlot<HostAnimatable<TEntity>> typedSlot =
                         (HostControllerSlot<HostAnimatable<TEntity>>) fastSlots.get(i);
                 typedSlot.applyProceduralPose(event, scenePose);
+            }
+            if (hasKipfel && this.kipfelRuntime != null) {
+                this.kipfelRuntime.update(event, scenePose, buildDirectContext(event, Map.of()));
             }
             if (this.ribbonPhysicsRuntime != null) {
                 this.ribbonPhysicsRuntime.update(event, scenePose, ribbonAuthoredVariables());

@@ -33,9 +33,13 @@ void main() {
     }
 
     vec4 texColor = texture(Sampler0, v_uv);
-    if (texColor.a < 0.1) discard;
-    if (u_alphaMode == 1 && texColor.a < 0.99) discard;
-    if (u_alphaMode == 2 && texColor.a >= 0.99) discard;
+    if (u_alphaMode == 1) {
+        if (texColor.a < 0.99) discard;
+    } else if (u_alphaMode == 2) {
+        if (texColor.a >= 0.99 || texColor.a < 0.004) discard;
+    } else if (texColor.a < 0.1) {
+        discard;
+    }
 
     vec4 color = texColor * v_color;
 

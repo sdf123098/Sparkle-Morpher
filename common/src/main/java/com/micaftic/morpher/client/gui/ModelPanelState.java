@@ -61,6 +61,7 @@ final class ModelPanelState {
         GENERAL,
         RENDERING,
         PERFORMANCE,
+        FORMATS,
         CACHE,
         DEVELOPER,
         MISC

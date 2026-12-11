@@ -204,9 +204,7 @@ public final class ConfigPolicies {
         boolean simdLog = bool(GeneralConfig.NATIVE_SIMD_COMPATIBILITY_LOG, false);
         boolean gpuLog = bool(GeneralConfig.GPU_DEBUG_LOG, false);
         boolean gpuVerbose = bool(GeneralConfig.GPU_DEBUG_VERBOSE_LOG, false);
-        boolean vulkanGpu = bool(GeneralConfig.ENABLE_BLAZE3D_VULKAN_GPU_RENDERER, false);
         boolean roulette = bool(GeneralConfig.ENABLE_BLAZE3D_ROULETTE_RENDERER, false);
-        boolean inPipeline = bool(GeneralConfig.ENABLE_BLAZE3D_IN_PIPELINE_DRAW, false);
         GraphicsPolicy c = cachedGraphics;
         if (c != null
                 && c.backendMode == mode
@@ -219,12 +217,10 @@ public final class ConfigPolicies {
                 && c.nativeSimdCompatibilityLog == simdLog
                 && c.gpuDebugLog == gpuLog
                 && c.gpuDebugVerboseLog == gpuVerbose
-                && c.blaze3dVulkanGpuRenderer == vulkanGpu
-                && c.blaze3dRouletteRenderer == roulette
-                && c.blaze3dInPipelineDraw == inPipeline) {
+                && c.blaze3dRouletteRenderer == roulette) {
             return c;
         }
-        GraphicsPolicy next = new GraphicsPolicy(mode, glLegacy, disableRawGl, glBlur, simd, simdVal, javaVec, simdLog, gpuLog, gpuVerbose, vulkanGpu, roulette, inPipeline);
+        GraphicsPolicy next = new GraphicsPolicy(mode, glLegacy, disableRawGl, glBlur, simd, simdVal, javaVec, simdLog, gpuLog, gpuVerbose, roulette);
         cachedGraphics = next;
         return next;
     }
@@ -295,7 +291,7 @@ public final class ConfigPolicies {
     public record MemoryPolicy(int audioCacheMaxBytes, int maxCachedGpuModels, boolean lazyModelLoading, int maxResidentCpuModels, int unusedModelTtlSeconds) { }
     public record DiagnosticsPolicy(boolean animationFrameProfiler, boolean animationDebugLog, boolean warnRepeatedAnimationEvaluation, boolean resourceStationMonitorLog, boolean networkOnlineDebugLog, boolean modelMemoryProfiler, boolean modelImportPerformanceLog, boolean inputStateDebugLog) { }
     public record PrivacyPolicy(boolean enabled) { }
-    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur, NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode, boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog, boolean gpuDebugLog, boolean gpuDebugVerboseLog, boolean blaze3dVulkanGpuRenderer, boolean blaze3dRouletteRenderer, boolean blaze3dInPipelineDraw) { }
+    public record GraphicsPolicy(SmRenderBackendMode backendMode, boolean openGlLegacyGpuRenderer, boolean disableRawOpenGlOnNonOpenGl, boolean openGlGuiBlur, NativeSimdPolicy nativeSimdPolicy, NativeSimdValidationMode nativeSimdValidationMode, boolean experimentalJavaVectorRenderer, boolean nativeSimdCompatibilityLog, boolean gpuDebugLog, boolean gpuDebugVerboseLog, boolean blaze3dRouletteRenderer) { }
     public record AudioPolicy(double soundVolumePercent) { }
     public record FeaturePolicy(boolean experimentalFallbackElytraWithoutLocator, boolean experimentalEnableElytraForDefaultAndMiscModels, boolean vulkanExperimentalCapabilityProbe, boolean worldRendererHook, boolean animationRouletteDebugLog) { }
 }
