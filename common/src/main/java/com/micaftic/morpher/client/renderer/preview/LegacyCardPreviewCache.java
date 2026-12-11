@@ -15,7 +15,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
 import java.util.LinkedHashMap;
@@ -24,9 +23,23 @@ import java.util.SequencedMap;
 /** Local, transparent snapshots: a reused card submits a quad, never the model's mesh/animation. */
 final class LegacyCardPreviewCache {
     private static final int MAX_PHYSICAL_SIZE = 256;
+    private static final long MAX_RENDER_NANOS_PER_FRAME = 3_000_000L;
     private final PreviewTexturePool<Key, Image> images = new PreviewTexturePool<>(
             32, 24L * 1024 * 1024, image -> image.target.destroyBuffers());
+    // Persistent off-heap ByteBufferBuilders reused across card refreshes to avoid per-card malloc/free churn.
+    private ByteBufferBuilder sharedBuilder;
+    private final SequencedMap<RenderType, ByteBufferBuilder> localBuilders = new LinkedHashMap<>() {
+        @Override
+        public ByteBufferBuilder get(Object type) {
+            return computeIfAbsent((RenderType) type, ignored -> new ByteBufferBuilder(4096));
+        }
+    };
     private long pendingRenderNanos;
+    private long frameRenderNanos;
+
+    void beginFrame() {
+        frameRenderNanos = 0L;
+    }
 
     long consumeRenderNanos() {
         long elapsed = pendingRenderNanos;
@@ -36,6 +49,32 @@ final class LegacyCardPreviewCache {
 
     void resetRenderNanos() {
         pendingRenderNanos = 0L;
+        frameRenderNanos = 0L;
+    }
+
+    boolean needsRefresh(int left, int top, int right, int bottom,
+                         float originX, float originY, float scale,
+                         boolean fixed, boolean hide, float yaw,
+                         Object identity, long revision) {
+        if (identity == null || right <= left || bottom <= top || scale <= 0) {
+            return false;
+        }
+        Key key = buildKey(left, top, right, bottom, originX, originY, scale, fixed, hide, yaw, identity);
+        Image image = images.get(key);
+        return image == null || !image.ready || image.revision != revision;
+    }
+
+    private static Key buildKey(int left, int top, int right, int bottom,
+                                float originX, float originY, float scale,
+                                boolean fixed, boolean hide, float yaw, Object identity) {
+        Minecraft minecraft = Minecraft.getInstance();
+        int width = right - left;
+        int height = bottom - top;
+        double density = minecraft.getWindow().getGuiScale();
+        int physicalWidth = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(width * density)));
+        int physicalHeight = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(height * density)));
+        return new Key(identity, width, height, physicalWidth, physicalHeight,
+                originX - left, originY - top, scale, fixed, hide, yaw);
     }
 
     private record Key(Object source, int width, int height, int physicalWidth, int physicalHeight,
@@ -58,26 +97,20 @@ final class LegacyCardPreviewCache {
                  boolean fixed, boolean hide, float yaw, Object identity, long revision, boolean refreshAllowed) {
         RenderSystem.assertOnRenderThread();
         if (identity == null || right <= left || bottom <= top || scale <= 0) return false;
-        Minecraft minecraft = Minecraft.getInstance();
-        int width = right - left;
-        int height = bottom - top;
-        double density = minecraft.getWindow().getGuiScale();
-        int physicalWidth = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(width * density)));
-        int physicalHeight = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(height * density)));
-        Key key = new Key(identity, width, height, physicalWidth, physicalHeight,
-                originX - left, originY - top, scale, fixed, hide, yaw);
+        Key key = buildKey(left, top, right, bottom, originX, originY, scale, fixed, hide, yaw, identity);
         Image image = images.get(key);
         boolean needsRefresh = image == null || !image.ready || image.revision != revision;
-        if (needsRefresh && refreshAllowed && entity != null && renderer != null) {
+        boolean withinDeadline = image == null || !image.ready || frameRenderNanos < MAX_RENDER_NANOS_PER_FRAME;
+        if (needsRefresh && refreshAllowed && withinDeadline && entity != null && renderer != null) {
             graphics.flush();
             TargetState previous = new TargetState();
             boolean isolated = AcceleratedRenderingCompat.enterVanillaPipeline();
             boolean projectionSaved = false;
             try {
                 if (image == null) {
-                    image = new Image(physicalWidth, physicalHeight);
+                    image = new Image(key.physicalWidth, key.physicalHeight);
                     // RGBA8 + depth attachment. Both dimensions are capped before GPU allocation.
-                    images.put(key, image, (long) physicalWidth * physicalHeight * 8);
+                    images.put(key, image, (long) key.physicalWidth * key.physicalHeight * 8);
                 }
                 image.ready = false;
                 // The outer GUI scissor uses main-target coordinates and must not clip this local FBO.
@@ -89,10 +122,12 @@ final class LegacyCardPreviewCache {
                 RenderSystem.backupProjectionMatrix();
                 projectionSaved = true;
                 RenderSystem.setProjectionMatrix(
-                        new Matrix4f().setOrtho(0, width, height, 0, 1000, 21000), VertexSorting.ORTHOGRAPHIC_Z);
+                        new Matrix4f().setOrtho(0, key.width, key.height, 0, 1000, 21000), VertexSorting.ORTHOGRAPHIC_Z);
                 long startNanos = System.nanoTime();
                 renderLocal(graphics, key, tick, entity, renderer);
-                pendingRenderNanos += Math.max(0L, System.nanoTime() - startNanos);
+                long elapsed = Math.max(0L, System.nanoTime() - startNanos);
+                frameRenderNanos += elapsed;
+                pendingRenderNanos += elapsed;
                 image.revision = revision;
                 image.ready = true;
             } finally {
@@ -108,23 +143,21 @@ final class LegacyCardPreviewCache {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void renderLocal(GuiGraphics graphics, Key key, float tick,
-                                    LivingAnimatable<?> entity, SpmReplacedEntityRenderer renderer) {
-        // Glint and item renderers can hold two consumers simultaneously: never share their builders.
-        SequencedMap<RenderType, ByteBufferBuilder> builders = new LinkedHashMap<>() {
-            @Override public ByteBufferBuilder get(Object type) {
-                return computeIfAbsent((RenderType) type, ignored -> new ByteBufferBuilder(256));
-            }
-        };
-        try (ByteBufferBuilder shared = new ByteBufferBuilder(256)) {
-            MultiBufferSource.BufferSource buffers = MultiBufferSource.immediateWithBuffers(builders, shared);
-            try {
-                ModelPreviewRenderer.renderLivingEntityPreview(key.originX, key.originY, key.scale, tick,
-                        entity, renderer, key.fixed, key.hide, key.yaw, buffers);
-                buffers.endBatch();
-                graphics.flush();
-            } finally {
-                builders.values().forEach(ByteBufferBuilder::close);
+    private void renderLocal(GuiGraphics graphics, Key key, float tick,
+                             LivingAnimatable<?> entity, SpmReplacedEntityRenderer renderer) {
+        if (sharedBuilder == null) {
+            sharedBuilder = new ByteBufferBuilder(4096);
+        }
+        MultiBufferSource.BufferSource buffers = MultiBufferSource.immediateWithBuffers(localBuilders, sharedBuilder);
+        try {
+            ModelPreviewRenderer.renderLivingEntityPreview(key.originX, key.originY, key.scale, tick,
+                    entity, renderer, key.fixed, key.hide, key.yaw, buffers);
+            buffers.endBatch();
+            graphics.flush();
+        } finally {
+            sharedBuilder.clear();
+            for (ByteBufferBuilder builder : localBuilders.values()) {
+                builder.clear();
             }
         }
     }
@@ -169,26 +202,30 @@ final class LegacyCardPreviewCache {
     void clear() {
         RenderSystem.assertOnRenderThread();
         TargetState previous = new TargetState();
-        try { images.clear(); }
-        finally { previous.restore(); }
+        try {
+            images.clear();
+            if (sharedBuilder != null) {
+                sharedBuilder.close();
+                sharedBuilder = null;
+            }
+            for (ByteBufferBuilder builder : localBuilders.values()) {
+                builder.close();
+            }
+            localBuilders.clear();
+        } finally {
+            previous.restore();
+        }
     }
 
-    /** FBO operations mutate GL viewport/binding and clear masks; restore the actual previous target. */
+    /** Minimal FBO/viewport/scissor save & restore, avoiding redundant synchronous GL state queries. */
     private static final class TargetState {
-        final int drawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
-        final int readFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        final int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         final int[] viewport = new int[4];
         final int[] scissor = new int[4];
         final boolean scissorEnabled = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         final boolean depthEnabled = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         final boolean cullEnabled = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         final boolean blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND);
-        final boolean depthWrite = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
-        final byte[] colorWrite = new byte[4];
-        final int sourceRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
-        final int destRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
-        final int sourceAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
-        final int destAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         final float[] shaderColor = RenderSystem.getShaderColor().clone();
         final net.minecraft.client.renderer.ShaderInstance shader = RenderSystem.getShader();
         final int texture0 = RenderSystem.getShaderTexture(0);
@@ -196,26 +233,21 @@ final class LegacyCardPreviewCache {
         final int texture2 = RenderSystem.getShaderTexture(2);
         TargetState() {
             GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
-            GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissor);
-            try (var mask = org.lwjgl.system.MemoryStack.stackPush()) {
-                var buffer = mask.malloc(4);
-                GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, buffer);
-                buffer.get(colorWrite);
+            if (scissorEnabled) {
+                GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissor);
             }
         }
         void restore() {
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer);
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             RenderSystem.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
             if (scissorEnabled) RenderSystem.enableScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
             else RenderSystem.disableScissor();
-            RenderSystem.depthMask(depthWrite);
-            RenderSystem.colorMask(colorWrite[0] != 0, colorWrite[1] != 0, colorWrite[2] != 0, colorWrite[3] != 0);
+            RenderSystem.depthMask(true);
+            RenderSystem.colorMask(true, true, true, true);
             if (depthEnabled) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (cullEnabled) RenderSystem.enableCull(); else RenderSystem.disableCull();
-            RenderSystem.disableBlend();
-            RenderSystem.blendFuncSeparate(sourceRgb, destRgb, sourceAlpha, destAlpha);
-            if (blendEnabled) RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            if (blendEnabled) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             RenderSystem.setShaderColor(shaderColor[0], shaderColor[1], shaderColor[2], shaderColor[3]);
             RenderSystem.setShaderTexture(0, texture0);
             RenderSystem.setShaderTexture(1, texture1);

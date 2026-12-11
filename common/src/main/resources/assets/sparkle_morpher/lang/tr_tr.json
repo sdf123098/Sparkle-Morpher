@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel Biçimi",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura Biçimi",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D Biçimi",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel ve Diğer İçe Aktarılan Biçimler"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel ve Diğer İçe Aktarılan Biçimler",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Model listesi düzeni",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Kart önizleme animasyonu",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Yalnızca üzerine gelince",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Seçili ve üzerine gelince",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Tüm kartlar",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Sabit"
 }

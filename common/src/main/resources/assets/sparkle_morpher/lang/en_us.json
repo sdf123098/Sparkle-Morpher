@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel Format",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura Format",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D Format",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Other Imported Formats"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Other Imported Formats",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Model list layout",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Card preview animation",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Hover only",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Selected & hover",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "All cards",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Static"
 }

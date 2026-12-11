@@ -27,6 +27,8 @@ public class GeneralConfig {
     public static net.neoforged.neoforge.common.ModConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
     public static net.neoforged.neoforge.common.ModConfigSpec.EnumValue<ModelPickerStyle> MODEL_PICKER_STYLE;
 
+    public static net.neoforged.neoforge.common.ModConfigSpec.EnumValue<CardAnimationMode> CARD_ANIMATION_MODE;
+
     public static net.neoforged.neoforge.common.ModConfigSpec.BooleanValue SOPHISTICATEDBACKPACK;
 
     public static net.neoforged.neoforge.common.ModConfigSpec.BooleanValue PARCOOL;
@@ -137,6 +139,13 @@ public class GeneralConfig {
         LIST
     }
 
+    public enum CardAnimationMode {
+        HOVER_ONLY,
+        SELECTED_AND_HOVER,
+        ALL,
+        OFF
+    }
+
     public static boolean safeGet(net.neoforged.neoforge.common.ModConfigSpec.BooleanValue value, boolean defaultValue) {
         if (value == null) {
             return defaultValue;
@@ -214,6 +223,8 @@ public class GeneralConfig {
         SHOW_MODEL_ID_FIRST = builder.define("ShowModelIdFirst", false);
         builder.comment("Default presentation of the model selection grid. AUTO shows 3D cards when the list area is big enough and falls back to the classic icon+text grid otherwise. CARDS forces the card catalog (falls back only when not even one readable card fits). LIST forces the classic grid.");
         MODEL_PICKER_STYLE = builder.defineEnum("ModelPickerStyle", ModelPickerStyle.AUTO);
+        builder.comment("Controls which visible 3D model cards animate in the model list. HOVER_ONLY animates only the hovered card while keeping other cards cached on their cover pose (default). SELECTED_AND_HOVER also animates the selected card. ALL animates all visible cards. OFF keeps all cards static.");
+        CARD_ANIMATION_MODE = builder.defineEnum("CardAnimationMode", CardAnimationMode.HOVER_ONLY);
         builder.pop();
         builder.push("Integration");
         SOPHISTICATEDBACKPACK = builder.define("SophisticatedBackpack", true);

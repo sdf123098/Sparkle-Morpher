@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "Định dạng BBModel",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Định dạng Figura",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "Định dạng glTF / V3D",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Các định dạng nhập khác"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel & Các định dạng nhập khác",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Bố cục danh sách mô hình",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Hoạt ảnh xem trước thẻ",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Chỉ khi di chuột",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Đang chọn & di chuột",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Tất cả thẻ",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Tĩnh"
 }

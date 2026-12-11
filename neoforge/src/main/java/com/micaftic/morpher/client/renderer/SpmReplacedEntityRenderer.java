@@ -152,15 +152,18 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             RenderType renderType = getRenderType(resourceLocation == null ? t.getTextureLocation() : resourceLocation, isBodyVisible(entity) && !entity.isInvisibleTo(minecraft.player), minecraft.shouldEntityAppearGlowing(entity), t.getCurrentModel().getGeoModel().isTranslucentTexture(textureIndex));
             boolean useExtraPlayer = t.isRenderLayersFirst();
             int argb = getRenderColor(t, partialTick, poseStack, multiBufferSource, null, packedLight);
+            boolean isCardPreview = t instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity preview && preview.isCardPreview();
             renderWithBone(animatedGeoModel, t, partialTick, poseStack, multiBufferSource, null, packedLight, packOverlayCoords(entity, getHurtOverlayProgress(entity, partialTick)), ((argb >>> 16) & 0xFF) / 255.0f, ((argb >>> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, ((argb >>> 24) & 0xFF) / 255.0f);
-            com.micaftic.morpher.client.animation.particle.AnimationParticleRuntime.flush(t, event, this.dispatchedMat, poseStack.last().pose());
-            if (useExtraPlayer && !entity.isSpectator()) {
+            if (!isCardPreview) {
+                com.micaftic.morpher.client.animation.particle.AnimationParticleRuntime.flush(t, event, this.dispatchedMat, poseStack.last().pose());
+            }
+            if (!isCardPreview && useExtraPlayer && !entity.isSpectator()) {
                 render(t, partialTick, poseStack, multiBufferSource, packedLight, event, modelData);
             }
             if (renderType != null) {
                 renderWithBoneAndRenderType(animatedGeoModel, t, partialTick, renderType, poseStack, multiBufferSource, textureIndex, null, packedLight, packOverlayCoords(entity, getHurtOverlayProgress(entity, partialTick)), ((argb >>> 16) & 0xFF) / 255.0f, ((argb >>> 8) & 0xFF) / 255.0f, (argb & 0xFF) / 255.0f, ((argb >>> 24) & 0xFF) / 255.0f);
             }
-            if (!useExtraPlayer && !entity.isSpectator()) {
+            if (!isCardPreview && !useExtraPlayer && !entity.isSpectator()) {
                 render(t, partialTick, poseStack, multiBufferSource, packedLight, event, modelData);
             }
             poseStack.popPose();
