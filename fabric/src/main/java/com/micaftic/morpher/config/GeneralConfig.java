@@ -30,6 +30,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.EnumValue<ModelPickerStyle> MODEL_PICKER_STYLE;
 
+    public static ModConfigSpec.EnumValue<CardAnimationMode> CARD_ANIMATION_MODE;
+
     public static ModConfigSpec.BooleanValue SOPHISTICATEDBACKPACK;
 
     public static ModConfigSpec.BooleanValue PARCOOL;
@@ -184,6 +186,20 @@ public class GeneralConfig {
         LIST
     }
 
+    /**
+     * Controls which visible 3D model list cards continuously play their preview animation.
+     * HOVER_ONLY         - Only the hovered card animates; others stay cached on their cover pose (default).
+     * SELECTED_AND_HOVER - Both the selected card and hovered card animate.
+     * ALL                - Every visible card with a preview animation animates (dynamically throttled when dense).
+     * OFF                - All cards stay static on their initial cover pose.
+     */
+    public enum CardAnimationMode {
+        HOVER_ONLY,
+        SELECTED_AND_HOVER,
+        ALL,
+        OFF
+    }
+
     public static boolean safeGet(ModConfigSpec.BooleanValue value) {
         return safeGet(value, false);
     }
@@ -252,6 +268,8 @@ public class GeneralConfig {
         SHOW_MODEL_ID_FIRST = builder.define("ShowModelIdFirst", false);
         builder.comment("Default presentation of the model selection grid. AUTO shows 3D cards when the list area is big enough and falls back to the classic icon+text grid otherwise. CARDS forces the card catalog (falls back only when not even one readable card fits). LIST forces the classic grid.");
         MODEL_PICKER_STYLE = builder.defineEnum("ModelPickerStyle", ModelPickerStyle.AUTO);
+        builder.comment("Controls which visible 3D model cards animate in the model list. HOVER_ONLY animates only the hovered card while keeping other cards cached on their cover pose (default). SELECTED_AND_HOVER also animates the selected card. ALL animates all visible cards. OFF keeps all cards static.");
+        CARD_ANIMATION_MODE = builder.defineEnum("CardAnimationMode", CardAnimationMode.HOVER_ONLY);
         builder.pop();
         builder.push("Integration");
         SOPHISTICATEDBACKPACK = builder.define("SophisticatedBackpack", true);

@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "Формат BBModel",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Формат Figura",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "Формат glTF / V3D",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel та інші імпортовані формати"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel та інші імпортовані формати",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Вигляд списку моделей",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Анімація карток попереднього перегляду",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Лише при наведенні",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Вибрана та при наведенні",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Усі картки",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично"
 }

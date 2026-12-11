@@ -6,6 +6,8 @@ import org.joml.Matrix4fc;
 public final class WorldRenderState {
     private static final Matrix4f projectionMatrix = new Matrix4f();
     private static boolean hasProjectionMatrix;
+    private static final Matrix4f previewProjectionMatrix = new Matrix4f();
+    private static boolean hasPreviewProjectionMatrix;
 
     private WorldRenderState() {
     }
@@ -23,7 +25,28 @@ public final class WorldRenderState {
         hasProjectionMatrix = false;
     }
 
+    public static void beginPreview(Matrix4fc projectionMatrix) {
+        if (projectionMatrix == null) {
+            hasPreviewProjectionMatrix = false;
+            return;
+        }
+        WorldRenderState.previewProjectionMatrix.set(projectionMatrix);
+        hasPreviewProjectionMatrix = true;
+    }
+
+    public static void endPreview() {
+        hasPreviewProjectionMatrix = false;
+    }
+
+    public static boolean isPreviewProjectionActive() {
+        return hasPreviewProjectionMatrix;
+    }
+
     public static boolean getProjectionMatrix(Matrix4f target) {
+        if (hasPreviewProjectionMatrix) {
+            target.set(previewProjectionMatrix);
+            return true;
+        }
         if (!hasProjectionMatrix) {
             return false;
         }

@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "BBModel 形式",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Figura 形式",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "glTF / V3D 形式",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel・その他インポート形式共通"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel・その他インポート形式共通",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "モデル一覧の表示形式",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "カードプレビューアニメーション",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "ホバー時のみ",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "選択中とホバー時",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "すべてのカード",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "静止"
 }

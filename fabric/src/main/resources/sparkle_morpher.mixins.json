@@ -32,6 +32,7 @@
     "client.ScreenAccessor",
     "client.ThrowableItemProjectileAccessor",
     "client.WorldRendererMixin",
+    "client.GameRendererMixin",
     "client.OptionsKeyMappingMixin",
     "client.SystemFontManagerMixin"
   ],

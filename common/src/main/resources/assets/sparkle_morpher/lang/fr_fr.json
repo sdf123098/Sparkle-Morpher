@@ -1378,5 +1378,11 @@
   "gui.sparkle_morpher.model_panel.formats.section.bbmodel": "Format BBModel",
   "gui.sparkle_morpher.model_panel.formats.section.figura": "Format Figura",
   "gui.sparkle_morpher.model_panel.formats.section.gltf_v3d": "Format glTF / V3D",
-  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel et autres formats importés"
+  "gui.sparkle_morpher.model_panel.formats.section.imported_common": "BBModel et autres formats importés",
+  "gui.sparkle_morpher.model_panel.setting.model_picker_style": "Disposition de la liste des modèles",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode": "Animation d'aperçu des cartes",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Au survol uniquement",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Sélection et survol",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Toutes les cartes",
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statique"
 }

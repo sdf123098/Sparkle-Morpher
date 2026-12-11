@@ -4,7 +4,6 @@ import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.client.entity.EntityRenderCache;
 import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.micaftic.morpher.client.renderer.WorldRenderState;
-import com.micaftic.morpher.core.gpu.VulkanBoneArena;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import net.minecraft.client.Minecraft;
@@ -22,8 +21,6 @@ public class WorldRendererMixin {
 
     @Inject(method = {"render"}, at = @At("HEAD"))
     private void renderLevelPre(GraphicsResourceAllocator allocator, boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, boolean renderBlockOutlineAgain, CallbackInfo ci) {
-        // Bone storage is frame-scoped: rotate the arena slot before anything can allocate from it.
-        VulkanBoneArena.beginFrame();
         if (YesSteveModel.isAvailable()) {
             WorldRenderState.begin(cameraState.projectionMatrix);
             ModelPreviewRenderer.setWorldRenderMode(true);
@@ -34,8 +31,6 @@ public class WorldRendererMixin {
     @Inject(method = {"render"}, at = @At("RETURN"))
     private void renderLevelPost(GraphicsResourceAllocator allocator, boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, boolean renderBlockOutlineAgain, CallbackInfo ci) {
         WorldRenderState.end();
-        // Publish this frame's single bone-storage fence; the slot is reusable once it completes.
-        VulkanBoneArena.endFrame();
         if (YesSteveModel.isAvailable()) {
             ModelPreviewRenderer.setWorldRenderMode(false);
         }

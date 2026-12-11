@@ -21,10 +21,20 @@ public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPr
     private final AnimationTracker animationStateMachine;
 
     private boolean customAnimationActive;
+    private boolean cardPreview;
 
     public PlayerPreviewEntity() {
         super(new DummyPlayer(), false, false);
         this.animationStateMachine = new AnimationTracker();
+    }
+
+    /** Marks this preview entity as a lightweight model-list card preview (skips world-only physics and layers). */
+    public boolean isCardPreview() {
+        return this.cardPreview;
+    }
+
+    public void setCardPreview(boolean cardPreview) {
+        this.cardPreview = cardPreview;
     }
 
     @Override

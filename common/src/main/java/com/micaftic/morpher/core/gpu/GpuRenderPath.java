@@ -35,6 +35,61 @@ public final class GpuRenderPath {
     private static final Vector3f light0Scratch = new Vector3f(0.2f, 1.0f, -0.7f).normalize();
     private static final Vector3f light1Scratch = new Vector3f(-0.2f, 1.0f, 0.7f).normalize();
     private static final RenderStateCache stateCache = new RenderStateCache();
+    private static final Matrix4f previewPoseScratch = new Matrix4f();
+    private static final Matrix3f previewNormalScratch = new Matrix3f();
+
+    /**
+     * Renders a model inside an already-bound PIP {@code RenderPass} on OpenGL while strictly
+     * preserving active GL program/VAO/state bindings so RenderPearl's {@code GlCommandEncoder}
+     * pipeline cache stays consistent with hardware state.
+     */
+    public static boolean tryRenderInPreviewPass(
+            BuiltModel model,
+            Matrix4f poseMatrix,
+            Matrix3f normalMatrix,
+            float[] boneParams,
+            float[] stateBuffer,
+            int renderPartMask,
+            int packedLight,
+            int packedOverlay,
+            float r, float g, float b, float a,
+            Identifier textureLocation,
+            boolean translucentTexture
+    ) {
+        if (!WorldRenderState.isPreviewProjectionActive()) {
+            return false;
+        }
+        int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean prevDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+
+        Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
+        previewPoseScratch.set(modelView).mul(poseMatrix);
+        previewNormalScratch.set(modelView).mul(normalMatrix);
+
+        PoseStack tempStack = new PoseStack();
+        tempStack.last().pose().set(previewPoseScratch);
+        tempStack.last().normal().set(previewNormalScratch);
+
+        try {
+            return tryRender(
+                    model, tempStack.last(), boneParams, stateBuffer, renderPartMask,
+                    packedLight, packedOverlay, r, g, b, a, textureLocation, translucentTexture
+            );
+        } finally {
+            GlStateManager._glUseProgram(prevProgram);
+            GlStateManager._glBindVertexArray(prevVao);
+            GlStateManager._activeTexture(prevActiveTex);
+            if (prevCull) GlStateManager._enableCull(); else GlStateManager._disableCull();
+            if (prevDepth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+            GlStateManager._depthMask(prevDepthMask);
+            if (prevBlend) GlStateManager._enableBlend(0); else GlStateManager._disableBlend(0);
+        }
+    }
 
     public static boolean tryRender(
             BuiltModel model,
