@@ -103,6 +103,24 @@ public final class HostAnimationStepBudget {
     }
 
     /**
+     * Steps to execute for a GUI preview that was last evaluated {@code elapsedNanos} of wall time ago.
+     *
+     * <p>Anchored on {@link System#nanoTime()} rather than on the mirrored animation clock: the mirror
+     * is moved by the core's own bookkeeping and by the cost policy, so a card that is evaluated twice
+     * in one window could otherwise be handed the same catch-up twice and play at double speed. Wall
+     * time only ever flows forward once, which is exactly the quantity the animation should follow.</p>
+     *
+     * @return at least {@code 1} (a preview frame always advances) and at most {@link #MAX_PREVIEW_STEPS}
+     */
+    public static int previewStepsForElapsed(long elapsedNanos) {
+        if (elapsedNanos <= 0L) {
+            return 1;
+        }
+        long required = stepsBetween(0L, elapsedNanos, 0L);
+        return (int) Math.max(1L, Math.min((long) MAX_PREVIEW_STEPS, required));
+    }
+
+    /**
      * Consecutive over-budget frames before the ceiling drops to one step.
      *
      * <p>Why adapt at all: at 30 FPS a ceiling of 2 still lets every frame catch up (the clock asks for

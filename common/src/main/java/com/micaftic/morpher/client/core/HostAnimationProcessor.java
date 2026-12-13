@@ -185,6 +185,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private boolean mirrorClockStarted;
     private long mirrorClockLastNanos;
     private long mirrorClockPhase;
+    /**
+     * Wall-clock anchor of the previous GUI-preview evaluation, or {@code <= 0} before the first one.
+     * Separate from the animation mirror on purpose: the mirror follows the core's bookkeeping, while
+     * the preview catch-up must follow real elapsed time exactly once.
+     */
+    private long lastPreviewWallNanos = -1L;
     private boolean hasAfterFrameHooks;
     private boolean hasPlayerInitScripts;
     private boolean hasSoundOverrideScripts;
@@ -524,14 +530,21 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // and dropped the other five steps: HostAnimationStepBudget moves the clock base forward to
         // target - maxSteps, so the remainder is lost, not deferred. Ten refreshes per second then
         // advanced 0.167 s of animation per real second — the 6x slow motion users reported.
-        // Fix the time base instead of the refresh rate: ask for the steps the elapsed clock requires
-        // (previewStepCeiling) and keep the measured-cost policy as the cap, so a cheap preview still
-        // tracks real time while an expensive one stays inside the frame budget.
-        int maxStepsPerFrame = isPreviewAnimatable
-                ? HostAnimationStepBudget.previewStepCeiling(
-                        this.mirrorClockStarted ? this.mirrorClockLastNanos : nowNanos,
-                        nowNanos, this.mirrorClockPhase)
-                : HostAnimatable.configuredAnimationStepBudget();
+        // Fix the time base instead of the refresh rate: ask for the steps the elapsed *wall* time
+        // requires and keep the measured-cost policy as the cap, so a cheap preview tracks real time
+        // while an expensive one stays inside the frame budget. The anchor is System.nanoTime() rather
+        // than the mirrored clock: the mirror is moved by the core and by the cost policy, so an
+        // evaluation that happens twice inside one refresh window could be handed the same catch-up
+        // twice and play at double speed — which is what a wall-clock anchor cannot do.
+        long previewWallNanos = isPreviewAnimatable ? System.nanoTime() : 0L;
+        int maxStepsPerFrame;
+        if (isPreviewAnimatable) {
+            long elapsed = this.lastPreviewWallNanos <= 0L ? 0L : previewWallNanos - this.lastPreviewWallNanos;
+            this.lastPreviewWallNanos = previewWallNanos;
+            maxStepsPerFrame = HostAnimationStepBudget.previewStepsForElapsed(elapsed);
+        } else {
+            maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        }
         if ((frameId & 63L) == 0L) {
             // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
             // few times a second so a settings change applies without a restart. The bridge resolves
