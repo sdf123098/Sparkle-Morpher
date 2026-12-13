@@ -37,7 +37,10 @@ public final class Blaze3DBoneSkinPipeline {
             ColorTargetState.DEFAULT, true);
 
     public static final net.minecraft.client.renderer.oit.OitPipelineSet OIT_PIPELINES =
-            net.minecraft.client.renderer.oit.OitPipelineSet.builder("sparkle_morpher_bone_storage",
+            // Fabric only has the String overload here, NeoForge has the Identifier one,
+            // so the two builds drifted onto different ids — invisible until OIT runs.
+            // Same value on both sides now: the namespaced form NeoForge already used.
+            net.minecraft.client.renderer.oit.OitPipelineSet.builder("sparkle_morpher:bone_storage",
                     skinningBase(SHADER, TRANSLUCENT_SHADER))
                     .withDepthBoundsModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_depth")))
                     .withTransmittanceModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_transmittance")))
