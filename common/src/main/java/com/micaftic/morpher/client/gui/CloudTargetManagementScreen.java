@@ -70,7 +70,7 @@ public final class CloudTargetManagementScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick){
         RoulettePanelStyle.applicationRail(g,width,height,3);hits.clear();
         int x=layout.contentLeft,w=layout.contentWidth,right=x+w;
-        control(g,mx,my,x,14,22,22,"",Glyph.UP,false,false,this::onClose);
+        control(g,mx,my,x,14,22,22,"",Glyph.CLOSE,false,false,this::onClose);
         draw(g,auditString("hardcoded_098"),x+32,18,RoulettePanelStyle.TEXT,w-100);
         var snap=management.snapshot();
         String instance=snap.profile()==null?"Cloud":CloudManagementScreen.displayName(snap.profile());
@@ -90,7 +90,8 @@ public final class CloudTargetManagementScreen extends Screen {
         String[] headers=showingAcl?new String[]{auditString("hardcoded_096"),auditString("hardcoded_104")}:new String[]{auditString("hardcoded_105"),auditString("hardcoded_106"),auditString("hardcoded_107"),auditString("hardcoded_108")};
         double[] columns=showingAcl?new double[]{0,.55}:new double[]{0,.23,.39,.78};
         for(int col=0;col<headers.length;col++)draw(g,headers[col],x+10+(int)(w*columns[col]),header+8,0xFFB1B1B1,(int)(w*.4));
-        int visible=Math.max(1,Math.min(3,(formY()-34-listY)/rowH));
+        // 行数由视口高度算，不再写死 3 行上限（矮窗口会留白，高窗口又会漏行）。
+        int visible=Math.max(1,(formY()-34-listY)/rowH);
         int size=showingAcl?snap.acl().size():snap.targets().size();
         var range=CloudScreenPagination.range(size,visible,listPage);listPage=range.page();
         for(int index=range.startInclusive();index<range.endExclusive();index++){
@@ -161,7 +162,7 @@ public final class CloudTargetManagementScreen extends Screen {
     private int listRowHeight(){return height<400?27:38;}
     private int listTop(){return (height<400?99:107)+25;}
     private int listSize(){var snap=management.snapshot();return showingAcl?snap.acl().size():snap.targets().size();}
-    private int listVisibleRows(){return Math.max(1,Math.min(3,(formY()-34-listTop())/listRowHeight()));}
+    private int listVisibleRows(){return Math.max(1,(formY()-34-listTop())/listRowHeight());}
     private boolean insideList(double mx,double my){return RoulettePanelStyle.inside(mx,my,layout.contentLeft,listTop(),layout.contentWidth,Math.max(1,formY()-listTop()));}
 
     /** 按下点落在可滚动的列表上时接管：返回 true 表示这次按下交给手势，不再立即执行行动作。 */
