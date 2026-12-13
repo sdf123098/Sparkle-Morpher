@@ -24,6 +24,92 @@ public final class GpuRenderPath {
     private static final Vector3f[] currentLights = new Vector3f[2];
     private static final GpuMeshRegistry<GpuMesh> MESH_REGISTRY = new GpuMeshRegistry<>();
     private static final RenderStateCache stateCache = new RenderStateCache();
+    /** Set while a preview draw owns GL state; see {@link PreviewSnapshot}. */
+    private static PreviewSnapshot activePreviewSnapshot;
+
+    /**
+     * The GL state a preview draw has to hand back to the GUI that owns the pass.
+     *
+     * <p>Restoring to "the world defaults" is only correct for the world path:
+     * the GUI/HUD expects its own blend, cull, depth and texture bindings back.
+     * A GUI model preview runs inside {@code OLD_HUD}/{@code GUI_PREVIEW} with its
+     * own framebuffer bound, and leaving the model texture, overlay and lightmap
+     * bound on units 0-2 while blend is switched off and culling forced on is
+     * what turns every later HUD quad into an opaque or back-face-culled one —
+     * the composite of the preview FBO has to disable/enable blend by hand today
+     * to work around exactly this.</p>
+     *
+     * <p>1.21.1 has no {@code RenderSystem.outputColorTextureOverride}, so unlike
+     * the 26.x path there is no separate preview-pass wrapper to snapshot in: the
+     * GUI preview calls the same {@link #tryRender} the world path calls, and the
+     * snapshot is taken there when the render context says a preview owns the
+     * state.</p>
+     */
+    private static final class PreviewSnapshot {
+        int program;
+        int vao;
+        int activeTexture;
+        boolean cull;
+        boolean depth;
+        boolean depthMask;
+        boolean blend;
+        final int[] textures = new int[3];
+        final int[] samplers = new int[3];
+        int blendSrcRgb;
+        int blendDstRgb;
+        int blendSrcAlpha;
+        int blendDstAlpha;
+
+        static PreviewSnapshot capture() {
+            PreviewSnapshot snapshot = new PreviewSnapshot();
+            snapshot.program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            snapshot.vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+            snapshot.activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            snapshot.cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            snapshot.depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+            snapshot.depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            snapshot.blend = GL11.glIsEnabled(GL11.GL_BLEND);
+            snapshot.blendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+            snapshot.blendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+            snapshot.blendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+            snapshot.blendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+            for (int unit = 0; unit < 3; unit++) {
+                GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
+                snapshot.textures[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                snapshot.samplers[unit] = GL33.glGetIntegeri(GL33.GL_SAMPLER_BINDING, unit);
+            }
+            GlStateManager._activeTexture(snapshot.activeTexture);
+            return snapshot;
+        }
+
+        void restore() {
+            GlStateManager._glUseProgram(program);
+            GlStateManager._glBindVertexArray(vao);
+            for (int unit = 0; unit < 3; unit++) {
+                GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
+                GlStateManager._bindTexture(textures[unit]);
+                GL33.glBindSampler(unit, samplers[unit]);
+            }
+            GlStateManager._activeTexture(activeTexture);
+            GlStateManager._blendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+            if (blend) {
+                GlStateManager._enableBlend();
+            } else {
+                GlStateManager._disableBlend();
+            }
+            if (cull) {
+                GlStateManager._enableCull();
+            } else {
+                GlStateManager._disableCull();
+            }
+            if (depth) {
+                GlStateManager._enableDepthTest();
+            } else {
+                GlStateManager._disableDepthTest();
+            }
+            GlStateManager._depthMask(depthMask);
+        }
+    }
 
     public static boolean tryRender(
             BuiltModel model,
@@ -40,6 +126,42 @@ public final class GpuRenderPath {
         if (!GpuCapability.isAvailable()) return false;
         if (!BoneSkinShader.ensureCompiled()) return false;
         if (model.bakedBones == null || model.bakedBones.isEmpty()) return false;
+
+        // A preview draw does not own the renderer it draws into: the GUI pass keeps running
+        // after it. Snapshot the bindings it is about to change and put them back in the
+        // finally, so the pass keeps its own blend/cull/depth/texture state.
+        PreviewSnapshot snapshot = RenderContext.isAnyPreview() ? PreviewSnapshot.capture() : null;
+        PreviewSnapshot previous = activePreviewSnapshot;
+        if (snapshot != null) activePreviewSnapshot = snapshot;
+        try {
+            return renderMesh(
+                    model, pose, boneParams, stateBuffer, renderPartMask,
+                    packedLight, packedOverlay, r, g, b, a, textureLocation, translucentTexture
+            );
+        } finally {
+            if (snapshot != null) {
+                activePreviewSnapshot = previous;
+                snapshot.restore();
+                // The cache tracks what this draw bound; after the replay GL holds the GUI's
+                // bindings again, so every cached id is stale.
+                stateCache.invalidate();
+            }
+        }
+    }
+
+    /** The draw itself; every GL binding it makes is replayed by the caller's snapshot. */
+    private static boolean renderMesh(
+            BuiltModel model,
+            PoseStack.Pose pose,
+            float[] boneParams,
+            float[] stateBuffer,
+            int renderPartMask,
+            int packedLight,
+            int packedOverlay,
+            float r, float g, float b, float a,
+            ResourceLocation textureLocation,
+            boolean translucentTexture
+    ) {
         stateCache.invalidate();
 
         if (model.gpuMeshHandle == 0) {
@@ -168,6 +290,11 @@ public final class GpuRenderPath {
     }
 
     private static void restoreRenderState() {
+        // A preview draw restores its own snapshot in the caller's finally; running the
+        // world defaults here would undo it before the GUI ever draws.
+        if (activePreviewSnapshot != null) {
+            return;
+        }
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
