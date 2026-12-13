@@ -129,7 +129,9 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
         c=scene.control(1);iconSetting(c.x(),c.y(),0,0,label("tab.cloud_models"),b->{showingFailures=false;setTab(UploadTab.CLOUD_MODELS);}).setSelected(activeTab==UploadTab.CLOUD_MODELS);
         c=scene.control(2);iconSetting(c.x(),c.y(),64,48,label("choose_files"),b->{showingFailures=false;if(activeTab==UploadTab.LOCAL_FILES)openFilePicker();else setTab(UploadTab.LOCAL_FILES);}).setSelected(activeTab==UploadTab.LOCAL_FILES);
         c=scene.control(3);setting(c.x(),c.y(),c.w(),c.h(),fit(targetLabel(),c.w()-12),b->cycleTarget());
-        c=scene.control(4);iconSetting(c.x(),c.y(),publicVisibility?96:80,publicVisibility?64:48,visibilityLabel(),b->{publicVisibility=!publicVisibility;states.replaceAll((id,state)->"waiting");failures.clear();status=Component.empty();init();});
+        // 公开/私有统一用图集里的 GLOBE / LOCK 两格（原来是裸 u,v 数字，容易和别的格位对上号）。
+        var visibilityGlyph=publicVisibility?RoulettePanelStyle.Glyph.GLOBE:RoulettePanelStyle.Glyph.LOCK;
+        c=scene.control(4);iconSetting(c.x(),c.y(),visibilityGlyph.u,visibilityGlyph.v,visibilityLabel(),b->{publicVisibility=!publicVisibility;states.replaceAll((id,state)->"waiting");failures.clear();status=Component.empty();init();});
         c=scene.control(5);iconSetting(c.x(),c.y(),0,64,label("login"),b->openAccount());
         var sr=scene.control(6);search=new EditBox(font,sr.x()+6,sr.y()+(sr.h()-12)/2,sr.w()-12,12,label("search"));search.setBordered(false);search.setTextColor(TEXT);search.setMaxLength(128);search.setHint(label("search"));search.setValue(query);search.setResponder(v->scroll=0);addRenderableWidget(search);
         c=scene.control(7);iconSetting(c.x(),c.y(),48,16,Component.translatable("gui.sparkle_morpher.upload_custom_folder.refresh"),b->refresh());

@@ -35,8 +35,12 @@ public final class CloudVehicleBindingScreen extends Screen {
     }
     private int entityY(){return height<320?64:87;}
     private int targetY(){return height<320?112:161;}
+    /** 关闭按钮的绘制矩形（render 里画的就是这一块）：命中不再靠「标题条以下都算」。 */
+    private int closeX(){return ModelPanelLayout.create(width,height).contentLeft;}
+    private int closeY(){return ModelPanelLayout.create(width,height).top+6;}
+    private boolean closeHit(double mx,double my){return RoulettePanelStyle.inside(mx,my,closeX(),closeY(),22,22);}
     private void button(GuiGraphics g,int x,int y,int w,Component text,boolean primary){RoulettePanelStyle.roundedFill(g,x,y,w,22,3,primary?RoulettePanelStyle.RED:0x18FFFFFF);g.drawCenteredString(font,text,x+w/2,y+7,RoulettePanelStyle.TEXT);}
-    @Override public boolean mouseClicked(double mouseX,double mouseY,int button){var l=ModelPanelLayout.create(width,height);int x=l.contentLeft,w=l.contentWidth,by=height-l.top-34;if(button!=0)return super.mouseClicked(mouseX,mouseY,button);if(RoulettePanelStyle.applicationRailClick(mouseX,mouseY,width,height,this::navigateFromRail))return true;if(mouseY<l.top+36&&mouseX>=x){onClose();return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x+w-100,by,100,22)){publish(false);return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x+w-184,by,76,22)){onClose();return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x,by,100,22)){publish(true);return true;}return super.mouseClicked(mouseX,mouseY,button);}
+    @Override public boolean mouseClicked(double mouseX,double mouseY,int button){var l=ModelPanelLayout.create(width,height);int x=l.contentLeft,w=l.contentWidth,by=height-l.top-34;if(button!=0)return super.mouseClicked(mouseX,mouseY,button);if(RoulettePanelStyle.applicationRailClick(mouseX,mouseY,width,height,this::navigateFromRail))return true;if(closeHit(mouseX,mouseY)){onClose();return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x+w-100,by,100,22)){publish(false);return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x+w-184,by,76,22)){onClose();return true;}if(RoulettePanelStyle.inside(mouseX,mouseY,x,by,100,22)){publish(true);return true;}return super.mouseClicked(mouseX,mouseY,button);}
     private void navigateFromRail(int page){switch(page){case 0->InputUtil.setScreen(new ModernPlayerModelScreen(ModelPanelState.Tab.MODEL));case 1->InputUtil.setScreen(ModernPlayerModelScreen.resourceStation());case 2->FakePlayerManagerScreen.open();case 3->InputUtil.setScreen(ModernPlayerModelScreen.settings());default->onClose();}}
     private void publish(boolean remove){
         try {long token=generation;status.setMessage(Component.translatable("gui.sparkle_morpher.cloud.vehicle.pending"));

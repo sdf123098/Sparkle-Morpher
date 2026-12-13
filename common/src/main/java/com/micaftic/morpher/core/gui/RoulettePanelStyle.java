@@ -45,7 +45,9 @@ public final class RoulettePanelStyle {
         MINUS(48, 48),
         INFO(96, 48),
         CHECK(112, 48), RESOURCE(16,0), USERS(0,64), LOGOUT(80,64),
-        GLOBE(96,64), MORE(16,80), EYE(64,80), FILTER(80,80), UNPLUG(96,80), EDIT(0,96);
+        // LOCK 只是给图集里已有的那格补个名字（同一格自带 IconGlyph.LOCK(80,48)），
+        // 让「公开/私有」能成对写成 GLOBE / LOCK，不是新增美术资源。
+        GLOBE(96,64), LOCK(80,48), MORE(16,80), EYE(64,80), FILTER(80,80), UNPLUG(96,80), EDIT(0,96);
 
         public final int u;
         public final int v;

@@ -192,7 +192,9 @@ public final class HudLayoutScreen extends Screen {
         boolean collapseHover = inside(mouseX, mouseY, collapseX, collapseY, 22);
         RoulettePanelStyle.roundedSurface(g, collapseX, collapseY, 22, 22, 4,
                 collapseHover ? 0x18FFFFFF : 0x0CFFFFFF, 0x22FFFFFF);
-        RoulettePanelStyle.drawIconScaled(g, RoulettePanelStyle.Glyph.MINUS, collapseX + 5, collapseY + 5, 12);
+        // MINUS 那一格实际画的是 undo-2 的回头箭头（撤销按钮在用），折叠这里直接画真正的减号：
+        // 图集里没有横线格，用字体画比再借一个语义不对的图标安全。
+        g.drawCenteredString(font, Component.literal("-"), collapseX + 11, collapseY + 7, RoulettePanelStyle.TEXT);
         g.drawString(font, Component.translatable("gui.sparkle_morpher.classic_hud_layout.title"),
                 px + 16, py + 15, 0xFFF4F4F4, false);
 
