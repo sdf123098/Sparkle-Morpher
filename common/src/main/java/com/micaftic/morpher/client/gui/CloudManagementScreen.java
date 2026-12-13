@@ -394,10 +394,26 @@ public final class CloudManagementScreen {
             if (http.errorCode() == CloudErrorCode.ACCOUNT_EXISTS) return "registration_account_exists";
             if (http.errorCode() == CloudErrorCode.IDENTITY_ALREADY_LINKED) return "identity.already_linked";
             if (http.errorCode() == CloudErrorCode.IDENTITY_PROVIDER_UNAVAILABLE) return "identity.provider_unavailable";
+            // Protocol/payload failures during discovery used to fall through to the
+            // raw English getMessage(); PROTOCOL_UNSUPPORTED in particular must read
+            // as "not this Cloud protocol", not as "the address was rejected".
+            if (http.errorCode() == CloudErrorCode.PROTOCOL_UNSUPPORTED) return "error.protocol_unsupported";
+            if (http.errorCode() == CloudErrorCode.INSTANCE_MISMATCH) return "error.instance_mismatch";
+            if (http.errorCode() == CloudErrorCode.MALFORMED_MESSAGE) return "error.malformed_response";
         }
+        // A host that does not resolve and a certificate that does not verify are
+        // the same verdict to the player: this address cannot be reached.
         if (cause instanceof java.net.ConnectException
+                || cause instanceof java.net.UnknownHostException
+                || cause instanceof javax.net.ssl.SSLException
                 || cause instanceof java.nio.channels.ClosedChannelException) {
             return "error.connection";
+        }
+        // Transport timeouts are worth a retry, so the message must not read like a
+        // dead server. The retry budget is already spent by the time this is shown.
+        if (cause instanceof java.net.http.HttpTimeoutException
+                || cause instanceof java.net.SocketTimeoutException) {
+            return "error.timeout";
         }
         return null;
     }

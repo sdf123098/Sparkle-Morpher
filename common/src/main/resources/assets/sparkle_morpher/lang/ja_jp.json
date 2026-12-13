@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "公開設定を変更中：%s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "すべてのテクスチャ",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Cloud に接続できません。ネットワークとランチャーのプロキシ設定を確認してください。詳細は latest.log を参照してください。",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud が時間内に応答しませんでした。少し待って再試行すると成功することが多いです。繰り返し失敗する場合は latest.log を確認してください。",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud モデルのダウンロードに失敗：%s",
   "gui.sparkle_morpher.import.error.local_storage": "ローカルストレージにアクセスできません。ファイルのアクセス権と空き容量を確認してください。",
   "gui.sparkle_morpher.import.state.importing": "アップロード中…",
