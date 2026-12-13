@@ -291,6 +291,8 @@ public final class CloudHttpClient {
                 String label = name == null || name.isBlank() ? probe.origin().getHost() : name.trim();
                 return new CloudInstanceRegistry.CloudInstanceProfile(info.config(), label);
             } catch (CloudHttpException failure) {
+                // 协议 / 实例不匹配必须原样上抛：UI 侧按 errorCode 转成可读文案，
+                // 折进下面的 MALFORMED_MESSAGE 会让「不是同一个 Cloud 协议」看起来像「地址填错」。
                 throw failure;
             } catch (RuntimeException failure) {
                 throw new CloudHttpException(200, CloudErrorCode.MALFORMED_MESSAGE, "Malformed Cloud instance response");
