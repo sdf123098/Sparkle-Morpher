@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "方更可見性：%s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "諸貼圖",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Cloud 未可連，請察網路與啟動器代理之設；詳見 latest.log。",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及應。稍後再試多可成；若仍不濟，請察 latest.log。",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud 模下載未果：%s",
   "gui.sparkle_morpher.import.error.local_storage": "本地存儲未可訪，請察檔權及餘地。",
   "gui.sparkle_morpher.import.state.importing": "方上傳……",

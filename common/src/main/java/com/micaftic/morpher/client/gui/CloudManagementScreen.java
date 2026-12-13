@@ -132,8 +132,19 @@ public final class CloudManagementScreen {
     private static CompletableFuture<CloudSession> connectOfficialAccount(boolean createIfMissing) {
         try {
             var context = accountContext();
-            if (CloudClientRuntime.state(context.selected().instanceId()) != null)
-                return CompletableFuture.failedFuture(new IllegalStateException(text("connected")));
+            if (CloudClientRuntime.state(context.selected().instanceId()) != null) {
+                // 已经登录。若游戏身份从未绑定——所有修复前的安装都停在这个状态——
+                // 在这里就地补绑是「一键」唯一还能做的事；回一句「已连接」只会让玩家
+                // 去找一个他根本不知道存在的按钮。已绑定的身份不动：重绑会白烧一次挑战。
+                return currentIdentityBound(context).thenCompose(bound -> {
+                    if (bound) {
+                        var runtime = context.runtime();
+                        return CompletableFuture.completedFuture(runtime.session());
+                    }
+                    return bindCurrentGameAccount(context)
+                            .thenApply(identity -> context.runtime().session());
+                });
+            }
             return loginWithLinkedGameAccount(context).exceptionallyCompose(failure -> {
                 context.check();
                 Throwable cause = unwrap(failure);
@@ -163,8 +174,19 @@ public final class CloudManagementScreen {
                         return CompletableFuture.failedFuture(cause);
                     }).thenCompose(session -> {
                         context.checkSession(session);
-                        return createIfMissing ? bindCurrentGameAccount(context).thenApply(identity -> session)
-                                : CompletableFuture.completedFuture(session);
+                        // 只登录不绑定，玩家能登入却用不了 Cloud：之后每个请求都回
+                        // IDENTITY_PROFILE_MISMATCH，直到游戏身份被绑定。绑定放在这里，
+                        // 「一键」才真是一键——包括自动路径，它以前停在 session 就结束，
+                        // 让一个全新安装永久处于未绑定状态。
+                        return bindCurrentGameAccount(context)
+                                .exceptionally(bindFailure -> {
+                                    // session 是有效的；绑定失败不能报成登录失败，否则玩家会
+                                    // 重跑整个流程并把身份预算烧光。
+                                    LOGGER.warn("Cloud signed in but the game identity could not be bound",
+                                            unwrap(bindFailure));
+                                    return null;
+                                })
+                                .thenApply(identity -> session);
                     });
                 }
             }
@@ -394,10 +416,24 @@ public final class CloudManagementScreen {
             if (http.errorCode() == CloudErrorCode.ACCOUNT_EXISTS) return "registration_account_exists";
             if (http.errorCode() == CloudErrorCode.IDENTITY_ALREADY_LINKED) return "identity.already_linked";
             if (http.errorCode() == CloudErrorCode.IDENTITY_PROVIDER_UNAVAILABLE) return "identity.provider_unavailable";
+            // 探测阶段的协议/报文错误原本会被折成英文 getMessage()：这里给出可读文案，
+            // PROTOCOL_UNSUPPORTED 必须单独区分，否则「不是同一个 Cloud 协议」看起来像「加不进去」。
+            if (http.errorCode() == CloudErrorCode.PROTOCOL_UNSUPPORTED) return "error.protocol_unsupported";
+            if (http.errorCode() == CloudErrorCode.INSTANCE_MISMATCH) return "error.instance_mismatch";
+            if (http.errorCode() == CloudErrorCode.MALFORMED_MESSAGE) return "error.malformed_response";
         }
+        // 解析不了的域名和验证不通过的证书对玩家是同一个结论：这个地址连不上。
+        // 在这里显示 JDK 的裸异常名，等于什么可操作的信息都没给。
         if (cause instanceof java.net.ConnectException
+                || cause instanceof java.net.UnknownHostException
+                || cause instanceof javax.net.ssl.SSLException
                 || cause instanceof java.nio.channels.ClosedChannelException) {
             return "error.connection";
+        }
+        // 传输超时值得重试，文案不能写得像服务器已经死了。走到这里时重试预算已经用完。
+        if (cause instanceof java.net.http.HttpTimeoutException
+                || cause instanceof java.net.SocketTimeoutException) {
+            return "error.timeout";
         }
         return null;
     }

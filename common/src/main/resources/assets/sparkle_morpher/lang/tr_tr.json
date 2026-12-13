@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Görünürlük güncelleniyor: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "Tüm dokular",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Cloud’a bağlanılamıyor. Ağ ve başlatıcı proxy ayarlarını kontrol edin; ayrıntılar için latest.log dosyasına bakın.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud zamanında yanıt vermedi. Daha sonra tekrar denemek genellikle işe yarar; sürekli başarısız olursa latest.log dosyasına bakın.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud modeli indirilemedi: %s",
   "gui.sparkle_morpher.import.error.local_storage": "Yerel depolamaya erişilemiyor. Dosya izinlerini ve boş alanı kontrol edin.",
   "gui.sparkle_morpher.import.state.importing": "Yükleniyor…",

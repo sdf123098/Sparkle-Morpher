@@ -59,6 +59,10 @@ public final class CloudAuthClient {
         return new CloudIdentityClient(unauthenticated).listProviders();
     }
 
+    /** A challenge is single-use, so a completion lost in transit has to start over. */
+    private static final int CHALLENGE_ATTEMPTS = 2;
+    private static final long CHALLENGE_RETRY_MILLIS = 300;
+
     public CompletableFuture<GameAccountSession> loginWithGameIdentity(
             String providerId,
             MinecraftSessionServiceJoiner.IdentityProfile profile,
@@ -71,6 +75,26 @@ public final class CloudAuthClient {
         body.addProperty("provider_id", providerId);
         body.addProperty("username", profile.name());
         body.addProperty("profile_uuid", profile.profileId().toString());
+        return attemptLogin(providerId, profile, joiner, body, 1);
+    }
+
+    /**
+     * One login attempt, retried only when the challenge itself was lost.
+     *
+     * <p>Challenges are single-use: a {@code /complete} that dies in transit
+     * leaves every later attempt answering {@code IDENTITY_CHALLENGE_REPLAYED},
+     * so the retry must ask for a new challenge instead of resending the old
+     * one. Any other verdict — a profile mismatch, a provider outage, a 429 —
+     * would repeat identically and only spend the per-identity budget, so it
+     * surfaces immediately.</p>
+     */
+    private CompletableFuture<GameAccountSession> attemptLogin(
+            String providerId,
+            MinecraftSessionServiceJoiner.IdentityProfile profile,
+            CloudIdentityClient.SessionJoiner joiner,
+            JsonObject body,
+            int attempt
+    ) {
         return unauthenticated.postJson("/v1/auth/login-challenges", body.toString())
                 .thenApply(CloudIdentityClient::parseChallengeForTest)
                 .thenCompose(challenge -> joiner.prove(challenge, unauthenticated.instance(), "login").thenCompose(proof -> {
@@ -89,7 +113,42 @@ public final class CloudAuthClient {
                                 com.micaftic.morpher.core.api.network.state.CloudErrorCode.MALFORMED_MESSAGE,
                                 "Malformed game identity login response");
                     }
+                })
+                .exceptionallyCompose(failure -> {
+                    Throwable cause = unwrap(failure);
+                    if (!challengeLost(cause) || attempt >= CHALLENGE_ATTEMPTS) {
+                        return CompletableFuture.failedFuture(cause);
+                    }
+                    // The transport layer does not retry a non-replayable POST, so a
+                    // timeout here reaches this recovery with a consumed challenge.
+                    return CompletableFuture
+                            .<Void>runAsync(() -> { }, CompletableFuture.delayedExecutor(
+                                    CHALLENGE_RETRY_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS))
+                            .thenCompose(ignored -> attemptLogin(providerId, profile, joiner, body, attempt + 1));
                 });
+    }
+
+    private static boolean challengeLost(Throwable failure) {
+        if (failure instanceof CloudHttpException http) {
+            var code = http.errorCode();
+            return code == com.micaftic.morpher.core.api.network.state.CloudErrorCode.IDENTITY_CHALLENGE_EXPIRED
+                    || code == com.micaftic.morpher.core.api.network.state.CloudErrorCode.IDENTITY_CHALLENGE_REPLAYED;
+        }
+        return failure instanceof java.net.http.HttpTimeoutException
+                || failure instanceof java.net.SocketTimeoutException
+                || failure instanceof java.net.SocketException
+                || failure instanceof java.nio.channels.ClosedChannelException
+                || failure instanceof java.io.EOFException;
+    }
+
+    private static Throwable unwrap(Throwable failure) {
+        Throwable current = failure;
+        while ((current instanceof java.util.concurrent.CompletionException
+                || current instanceof java.util.concurrent.ExecutionException)
+                && current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current;
     }
 
     public record GameAccountSession(String accountId, CloudSession session) { }
@@ -112,4 +171,3 @@ public final class CloudAuthClient {
         }
     }
 }
-
