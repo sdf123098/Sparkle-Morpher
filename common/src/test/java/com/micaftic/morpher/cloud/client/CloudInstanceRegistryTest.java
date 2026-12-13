@@ -27,18 +27,24 @@ class CloudInstanceRegistryTest {
     }
 
     @Test
-    void migratesPreviousOfficialDomainButPreservesCustomOfficialOrigin() throws Exception {
+    void migratesRetiredOfficialDomainsWhateverTheirInstanceId() throws Exception {
         var file = Files.createTempDirectory("spm-cloud-domain-migration").resolve("instances.json");
         Files.writeString(file, """
                 {"version":1,"selected_instance_id":"official","instances":[
                   {"instance_id":"official","origin":"https://micaftic.top","name":"Saved account"},
-                  {"instance_id":"community","origin":"https://micafic.xyz","name":"Custom instance"}]}
+                  {"instance_id":"community","origin":"https://micafic.xyz","name":"Old official domain"},
+                  {"instance_id":"workers","origin":"https://spm-cloud-official.robinson171.workers.dev","name":"Retired edge"}]}
                 """);
         var registry = new CloudInstanceRegistry(file);
         registry.load();
         assertEquals("https://api.micaftic.top", registry.selected().orElseThrow().instance().origin().toString());
         assertEquals("Saved account", registry.selected().orElseThrow().name());
-        assertEquals("https://micafic.xyz", registry.find("community").orElseThrow().instance().origin().toString());
+        // A retired origin is repaired even when the row was stored under another
+        // instance id: micafic.xyz was the official domain before the move, so a
+        // row pointing at it is the same instance, not a player's own server.
+        assertTrue(registry.profiles().stream()
+                .allMatch(profile -> "https://api.micaftic.top".equals(profile.instance().origin().toString())));
+        assertEquals(1, registry.profiles().size());
         var restored = new CloudInstanceRegistry(file);
         restored.load();
         assertEquals(registry.selected(), restored.selected());
@@ -47,6 +53,42 @@ class CloudInstanceRegistryTest {
         registry.save();
         restored.load();
         assertEquals("https://custom.example.org", restored.selected().orElseThrow().instance().origin().toString());
+    }
+
+    @Test
+    void leavesALiveLegacyApexAloneForPlayerAddedInstances() throws Exception {
+        var file = Files.createTempDirectory("spm-cloud-apex").resolve("instances.json");
+        Files.writeString(file, """
+                {"version":2,"selected_instance_id":"mine","instances":[
+                  {"instance_id":"mine","origin":"https://micaftic.top","name":"My deployment"}]}
+                """);
+        var registry = new CloudInstanceRegistry(file);
+        registry.load();
+        // micaftic.top still answers, so a non-official row pointing at it is
+        // left untouched — only the built-in official entry gets canonicalised.
+        assertEquals("https://micaftic.top", registry.selected().orElseThrow().instance().origin().toString());
+    }
+
+    @Test
+    void rewritesAnAlreadyMigratedRegistryOncePerVersion() throws Exception {
+        var file = Files.createTempDirectory("spm-cloud-version").resolve("instances.json");
+        var registry = new CloudInstanceRegistry(file);
+        registry.addOrReplace(new CloudInstanceRegistry.CloudInstanceProfile(
+                CloudInstanceConfig.v1("community", URI.create("https://micafic.xyz")), "Stale"));
+        registry.save();
+        var restored = new CloudInstanceRegistry(file);
+        restored.load();
+        // The retired row is folded into the built-in official entry, so the
+        // registry converges on exactly one instance instead of keeping a dead
+        // address alive under the id the player happened to use.
+        assertEquals(1, restored.profiles().size());
+        assertEquals("https://api.micaftic.top",
+                restored.selected().orElseThrow().instance().origin().toString());
+        assertTrue(Files.readString(file).contains("\"version\":2"));
+        // A second load is a no-op: the version field records the migration.
+        var reloaded = new CloudInstanceRegistry(file);
+        reloaded.load();
+        assertEquals(restored.selected(), reloaded.selected());
     }
 
     @Test
