@@ -551,7 +551,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             // the reflective handle once and skips an unchanged value, so this is not a per-frame cost.
             TimelineBudgetBridge.apply(HostAnimatable.configuredTimelineInstructionBudget());
         }
-        if (this.mirrorClockStarted && (maxStepsPerFrame <= 0 || isPreviewAnimatable)) {
+        // A GUI preview already knows exactly how many steps real time needs, so the measured cost may
+        // NOT cap it: capping would take steps away from a clock that is otherwise on real time, which
+        // is the "starts normal, then slows down" report (the cost estimate only settles after the
+        // first frames). If a preview is too expensive, its own refresh budget lowers how often it runs.
+        if (this.mirrorClockStarted && maxStepsPerFrame <= 0) {
             // Derive the ceiling from this animatable's measured cost per 60 Hz step. Without an explicit
             // setting this is the whole decision: a cheap model measures a small cost and keeps the full
             // catch-up, so this changes nothing for it; an expensive one (火花v1.0: ~5.7 ms/step) stops
@@ -565,7 +569,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         }
         if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
-                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId);
+                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId,
+                    !isPreviewAnimatable);
             nowNanos = clamp.nanos();
             if (clamp.report()) {
                 reportDroppedAnimationSteps(clamp.droppedSteps());

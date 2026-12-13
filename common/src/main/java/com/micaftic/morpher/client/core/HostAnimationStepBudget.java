@@ -164,6 +164,20 @@ public final class HostAnimationStepBudget {
      * @param frameId    monotonic host frame id
      */
     public Clamp clamp(long nowNanos, long clockNanos, long clockPhase, int maxSteps, long frameId) {
+        return clamp(nowNanos, clockNanos, clockPhase, maxSteps, frameId, true);
+    }
+
+    /**
+     * Clamp with an explicit choice about the adaptive floor.
+     *
+     * <p>The floor exists to protect a render thread that cannot afford its catch-up: after a few
+     * over-budget frames it collapses the ceiling to one step. A GUI preview must not use it — its
+     * ceiling is already exactly what real time requires, so engaging the floor would silently turn
+     * the animation into slow motion. A preview that costs too much should be refreshed less often
+     * (which its own budget decides), not played slowly.</p>
+     */
+    public Clamp clamp(long nowNanos, long clockNanos, long clockPhase, int maxSteps, long frameId,
+                       boolean allowAdaptiveFloor) {
         if (frameId == this.lastFrameId && this.lastClampedNanos >= 0L) {
             // Same render frame evaluated twice (HUD pass after the world pass): never hand the core
             // more clock than the first pass was allowed, otherwise the dropped steps come right back.
@@ -181,7 +195,7 @@ public final class HostAnimationStepBudget {
             return new Clamp(nowNanos, 0L, 0L, false, false);
         }
         this.configuredCeiling = maxSteps;
-        int allowed = allowedSteps(maxSteps);
+        int allowed = allowedSteps(maxSteps, allowAdaptiveFloor);
         long targetSteps = stepsBetween(clockNanos, nowNanos, clockPhase);
         this.lastTargetSteps = (int) Math.min(Integer.MAX_VALUE, targetSteps);
         if (targetSteps <= allowed) {
@@ -221,8 +235,8 @@ public final class HostAnimationStepBudget {
     }
 
     /** Steps this frame is allowed to execute: the configured ceiling, or one while the floor is engaged. */
-    private int allowedSteps(int configured) {
-        return this.adaptedDown ? 1 : configured;
+    private int allowedSteps(int configured, boolean allowAdaptiveFloor) {
+        return allowAdaptiveFloor && this.adaptedDown ? 1 : configured;
     }
 
     /** Steps the configured ceiling currently allows ({@code 1} while the adaptive floor is engaged). */
