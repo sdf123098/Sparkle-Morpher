@@ -1385,5 +1385,5 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Вибрана та при наведенні",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Усі картки",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично",
-  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud не відповів вчасно. Повторна спроба пізніше зазвичай допомагає; якщо помилка повторюється, див. latest.log.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud не відповів вчасно. Повторна спроба пізніше зазвичай допомагає; якщо помилка повторюється, див. latest.log."
 }

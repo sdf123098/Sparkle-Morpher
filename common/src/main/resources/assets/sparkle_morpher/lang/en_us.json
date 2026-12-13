@@ -1397,5 +1397,5 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Selected & hover",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "All cards",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Static",
-  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud did not respond in time. Retrying later usually works; see latest.log if it keeps failing.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud did not respond in time. Retrying later usually works; see latest.log if it keeps failing."
 }

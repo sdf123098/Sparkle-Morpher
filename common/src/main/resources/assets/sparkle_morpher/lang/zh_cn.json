@@ -1397,5 +1397,5 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "选中与悬停",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "全部卡片",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "关闭（静态）",
-  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及时响应。稍后重试通常会成功；若持续失败请查看 latest.log。",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及时响应。稍后重试通常会成功；若持续失败请查看 latest.log。"
 }

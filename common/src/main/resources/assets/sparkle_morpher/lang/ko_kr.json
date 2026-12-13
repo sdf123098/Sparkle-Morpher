@@ -1385,5 +1385,5 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "선택 및 마우스 올릴 때",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "모든 카드",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "정지",
-  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud가 제때 응답하지 않았습니다. 잠시 후 다시 시도하면 보통 성공합니다. 계속 실패하면 latest.log를 확인하세요.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud가 제때 응답하지 않았습니다. 잠시 후 다시 시도하면 보통 성공합니다. 계속 실패하면 latest.log를 확인하세요."
 }
