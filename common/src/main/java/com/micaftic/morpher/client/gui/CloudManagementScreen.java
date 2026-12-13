@@ -399,6 +399,14 @@ public final class CloudManagementScreen {
                 || cause instanceof java.nio.channels.ClosedChannelException) {
             return "error.connection";
         }
+        // Transport timeouts are retryable and must not read like a dead server:
+        // the retry loop already gave up, so tell the player to try again rather
+        // than showing the JDK's bare "request timed out".
+        if (cause instanceof java.net.http.HttpTimeoutException
+                || cause instanceof java.net.http.HttpConnectTimeoutException
+                || cause instanceof java.net.SocketTimeoutException) {
+            return "error.timeout";
+        }
         return null;
     }
 

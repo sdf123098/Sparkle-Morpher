@@ -34,13 +34,124 @@ import com.micaftic.morpher.core.api.network.upload.ModelUploadTransport;
  * destinations by this class.</p>
  */
 public final class CloudHttpClient {
+    /**
+     * Per-attempt budget for small control requests (auth, instance discovery,
+     * metadata). A login must finish well inside the proxy's 12 s
+     * response-header timeout, so the old single 15 s attempt could only ever
+     * fail after the player had already been told "timed out".
+     */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+    /**
+     * Per-attempt budget for binary transfers. A model asset can be tens of
+     * megabytes; judging that with the control-request budget would abort a
+     * healthy download. Kept separate because these two timeouts answer
+     * different questions.
+     */
+    private static final Duration TRANSFER_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(5);
+    /** Attempts per request, including the first. Total budget stays ~10 s. */
+    private static final int ATTEMPTS = 3;
+    /** Exponential backoff between attempts: 250ms, then 500ms. */
+    private static final long RETRY_BASE_MILLIS = 250;
+
     private <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
-        return com.micaftic.morpher.core.network.NetworkAccess.cloud(() -> httpClient.sendAsync(request, handler));
+        return retryingSend(request, handler, 1);
     }
 
+    /**
+     * Retry a request that failed for a transient reason.
+     *
+     * <p>Only transport failures are retried: a timeout, a refused or reset
+     * connection, or a 502/503/504 from the edge. A 4xx is the server telling
+     * the player something is wrong with the request, so repeating it would
+     * just add latency and (for the login path) burn the server's per-identity
+     * budget. Redirects are not followed either — {@code Redirect.NORMAL}
+     * skips 308, and the server answers 308 on retired hostnames, so a retry is
+     * the only thing that would ever turn that into a failure.</p>
+     *
+     * <p>The request's body publisher must be replayable. Every caller here
+     * uses a byte-array or file publisher that can produce the body more than
+     * once; that is why the retry lives at this single choke point instead of
+     * at each call site.</p>
+     */
+    private <T> CompletableFuture<HttpResponse<T>> retryingSend(
+            HttpRequest request, HttpResponse.BodyHandler<T> handler, int attempt) {
+        CompletableFuture<HttpResponse<T>> call = com.micaftic.morpher.core.network.NetworkAccess
+                .cloud(() -> httpClient.sendAsync(request, handler));
+        return call.handle((response, failure) -> {
+            if (failure == null) {
+                if (isTransientStatus(response.statusCode()) && attempt < ATTEMPTS) {
+                    // A retryable status is the gateway talking, not the origin answering.
+                    return retryAfterDelay(request, handler, attempt);
+                }
+                return CompletableFuture.completedFuture(response);
+            }
+            Throwable cause = unwrapTransport(failure);
+            // NetworkAccess cancels in-flight requests when the player changes the
+            // network preset or enables privacy mode. That is a deliberate stop,
+            // not a transient fault, so retrying would fight the user's choice.
+            if (cause instanceof com.micaftic.morpher.core.network.NetworkAccess.Disabled
+                    || cause instanceof java.util.concurrent.CancellationException
+                    || !isTransientFailure(cause)
+                    || attempt >= ATTEMPTS) {
+                return CompletableFuture.<HttpResponse<T>>failedFuture(cause);
+            }
+            return retryAfterDelay(request, handler, attempt);
+        }).thenCompose(next -> next);
+    }
 
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
-    private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(5);
+    private <T> CompletableFuture<HttpResponse<T>> retryAfterDelay(
+            HttpRequest request, HttpResponse.BodyHandler<T> handler, int attempt) {
+        return backoff(attempt).thenCompose(ignored -> retryingSend(request, handler, attempt + 1));
+    }
+
+    private static CompletableFuture<Void> backoff(int attempt) {
+        long delay = RETRY_BASE_MILLIS << (attempt - 1);
+        return CompletableFuture.runAsync(() -> {
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }, DELAY_EXECUTOR);
+    }
+
+    /** Single daemon thread: retries must not compete with the game's worker pools. */
+    private static final java.util.concurrent.Executor DELAY_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "SPM-Cloud-Retry");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    /** Gateway-shaped answers are the edge failing to reach the origin, not a verdict on the request. */
+    private static boolean isTransientStatus(int status) {
+        return status == 502 || status == 503 || status == 504;
+    }
+
+    private static boolean isTransientFailure(Throwable failure) {
+        // Ordered broadest-last so an IOException does not swallow the specific cases
+        // that carry a different meaning (a missing local file is not a network fault).
+        return failure instanceof java.net.http.HttpTimeoutException
+                || failure instanceof java.net.http.HttpConnectTimeoutException
+                || failure instanceof java.net.ConnectException
+                || failure instanceof java.net.SocketTimeoutException
+                || failure instanceof java.nio.channels.ClosedChannelException
+                || (failure instanceof java.io.IOException
+                    && !(failure instanceof java.io.FileNotFoundException));
+    }
+
+    /** Peel the CompletionException wrappers the JDK adds so the cause can be classified. */
+    private static Throwable unwrapTransport(Throwable failure) {
+        Throwable current = failure;
+        while ((current instanceof CompletionException
+                || current instanceof java.util.concurrent.ExecutionException)
+                && current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
     public static final String CLIENT_VERSION_HEADER = "X-SPM-Client-Version";
     public static final String FALLBACK_CLIENT_VERSION = "2.4.0";
 
@@ -363,7 +474,7 @@ public final class CloudHttpClient {
     }
 
     public CompletableFuture<HttpResponse<byte[]>> getBytes(String path, String range, String ifNoneMatch) {
-        HttpRequest.Builder builder = requestBuilder(path).timeout(REQUEST_TIMEOUT).header("Accept", "application/octet-stream");
+        HttpRequest.Builder builder = requestBuilder(path).timeout(TRANSFER_TIMEOUT).header("Accept", "application/octet-stream");
         if (range != null && !range.isBlank()) {
             builder.header("Range", range);
         }
@@ -378,7 +489,7 @@ public final class CloudHttpClient {
     /** Binary download with a hard memory budget; the declared length is checked before the body is read. */
     public CompletableFuture<HttpResponse<byte[]>> getBoundedBytes(String path, long maximumBytes) {
         long generation = CloudClientRuntime.displayGeneration();
-        return displayResponse(sendAsync(requestBuilder(path).timeout(REQUEST_TIMEOUT)
+        return displayResponse(sendAsync(requestBuilder(path).timeout(TRANSFER_TIMEOUT)
                 .header("Accept", "application/octet-stream").GET().build(), boundedBinaryHandler(maximumBytes)), generation);
     }
 
@@ -396,7 +507,7 @@ public final class CloudHttpClient {
             throw new IllegalArgumentException("Invalid public thumbnail path");
         }
         HttpRequest request = HttpRequest.newBuilder(instance.apiUri(path))
-                .timeout(REQUEST_TIMEOUT)
+                .timeout(TRANSFER_TIMEOUT)
                 .header("Accept", "image/png")
                 .GET()
                 .build();
@@ -459,7 +570,9 @@ public final class CloudHttpClient {
     /** Rechecks ACL before accepting a resident resource; never buffers model bytes. */
     public CompletableFuture<Boolean> authorizeAsset(String path, String sha256) {
         String etag = "\"" + sha256 + "\"";
-        var request = requestBuilder(path).timeout(REQUEST_TIMEOUT)
+        // A 304 is the normal answer here, so the body is empty; but a 200 path
+        // streams the model, which makes this a transfer, not a control request.
+        var request = requestBuilder(path).timeout(TRANSFER_TIMEOUT)
                 .header("If-None-Match", etag).GET().build();
         long policyEpoch = com.micaftic.morpher.core.network.NetworkAccess.state().epoch();
         return trackDisplay(sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())).thenApply(response -> {

@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Оновлення видимості: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "Усі текстури",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Не вдалося підключитися до Cloud. Перевірте мережу й проксі лаунчера; подробиці в latest.log.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud не відповів вчасно. Повторна спроба пізніше зазвичай допомагає; якщо помилка повторюється, див. latest.log.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Помилка завантаження моделі Cloud: %s",
   "gui.sparkle_morpher.import.error.local_storage": "Немає доступу до локального сховища. Перевірте права на файли й вільне місце.",
   "gui.sparkle_morpher.import.state.importing": "Завантаження…",

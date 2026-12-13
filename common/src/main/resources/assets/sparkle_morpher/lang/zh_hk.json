@@ -746,6 +746,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "正在修改可見性：%s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "全部貼圖",
   "gui.sparkle_morpher.cloud.manage.error.connection": "無法連接 Cloud，請檢查網絡及啓動器代理設置；詳細原因見 latest.log。",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及時回應。稍後重試通常會成功；若持續失敗請查看 latest.log。",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud 模型下載失敗：%s",
   "gui.sparkle_morpher.import.error.local_storage": "無法訪問本地存儲，請檢查文件權限和可用空間。",
   "gui.sparkle_morpher.import.state.importing": "正在上傳……",

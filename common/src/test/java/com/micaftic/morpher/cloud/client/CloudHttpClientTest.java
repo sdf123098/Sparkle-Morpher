@@ -247,6 +247,113 @@ class CloudHttpClientTest {
             "local-dev", URI.create("https://cloud.example.test"));
 
     @Test
+    void retriesAGameIdentityLoginWithAFreshChallenge() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicLong created = new AtomicLong();
+        AtomicLong completed = new AtomicLong();
+        server.createContext("/v1/auth/login-challenges", exchange -> {
+            long id = created.incrementAndGet();
+            byte[] json = ("{\"challenge_id\":\"challenge_" + id + "\",\"provider_id\":\"official\","
+                    + "\"server_id\":\"nonce_" + id + "\",\"expires_in_seconds\":120}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/v1/auth/login-challenges/", exchange -> {
+            long attempt = completed.incrementAndGet();
+            if (attempt == 1) {
+                // The first challenge was consumed but the answer never arrived,
+                // which is exactly the state a network hiccup leaves behind. The
+                // body carries the code the retry classifier keys on.
+                byte[] body = "{\"code\":\"IDENTITY_CHALLENGE_REPLAYED\",\"message\":\"replayed\"}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(401, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+                return;
+            }
+            byte[] json = "{\"account_id\":\"spm_test\",\"access_token\":\"a\",\"refresh_token\":\"r\","
+                    .concat("\"access_expires_in_seconds\":900,\"refresh_expires_in_seconds\":2592000}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            HttpClient local = new LoopbackClient(delegate, URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            CloudAuthClient auth = new CloudAuthClient(new CloudHttpClient(INSTANCE, local));
+            var profile = new MinecraftSessionServiceJoiner.IdentityProfile(
+                    java.util.UUID.fromString("11111111-1111-1111-1111-111111111111"), "Tester");
+            var session = auth.loginWithGameIdentity("official", profile,
+                    new CloudIdentityClient.SessionJoiner() {
+                        @Override
+                        public CompletableFuture<Void> join(CloudIdentityClient.CloudIdentityChallenge challenge) {
+                            return CompletableFuture.completedFuture(null);
+                        }
+                    }).get(15, TimeUnit.SECONDS);
+            assertEquals("spm_test", session.accountId());
+            // A fresh challenge per attempt is the whole point: reusing the
+            // consumed one would answer REPLAYED for ever.
+            assertEquals(2, created.get());
+            assertEquals(2, completed.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void retriesTransientGatewayFailuresButNotClientErrors() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicLong attempts = new AtomicLong();
+        server.createContext("/v1/instance", exchange -> {
+            long attempt = attempts.incrementAndGet();
+            if (attempt == 1) {
+                // The edge could not reach the origin: retrying is the only cure.
+                exchange.sendResponseHeaders(503, -1);
+                exchange.close();
+                return;
+            }
+            byte[] json = ("{\"instance_id\":\"local-dev\",\"origin\":\"https://cloud.example.test\","
+                    + "\"protocol\":\"spm.cloud.v1\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            HttpClient local = new LoopbackClient(delegate, URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, local);
+            CloudInstanceInfo info = client.discoverInstance().get(10, TimeUnit.SECONDS);
+            assertEquals(INSTANCE, info.config());
+            assertEquals(2, attempts.get(), "a 503 from the gateway must be retried exactly once");
+        } finally {
+            server.stop(0);
+        }
+
+        // A 4xx is a verdict on the request, not a transient fault: it must not
+        // be retried, or the login path would burn the server's identity budget.
+        HttpServer reject = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicLong rejected = new AtomicLong();
+        reject.createContext("/v1/instance", exchange -> {
+            rejected.incrementAndGet();
+            exchange.sendResponseHeaders(401, -1);
+            exchange.close();
+        });
+        reject.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            HttpClient local = new LoopbackClient(delegate, URI.create("http://127.0.0.1:" + reject.getAddress().getPort()));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, local);
+            assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> client.discoverInstance().get(10, TimeUnit.SECONDS));
+            assertEquals(1, rejected.get(), "a 401 must be surfaced without a retry");
+        } finally {
+            reject.stop(0);
+        }
+    }
+
+    @Test
     void acceptsOnlyMatchingTrustedInstanceAndLimits() {
         CloudInstanceInfo info = CloudHttpClient.parseInstanceResponse(INSTANCE, """
                 {"instance_id":"local-dev","origin":"https://cloud.example.test","protocol":"spm.cloud.v1",

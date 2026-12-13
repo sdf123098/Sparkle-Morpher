@@ -59,6 +59,14 @@ public final class CloudAuthClient {
         return new CloudIdentityClient(unauthenticated).listProviders();
     }
 
+    /**
+     * Challenges are single-use and short-lived, so a completion that dies in
+     * transit must be retried with a brand-new challenge. Reusing the consumed
+     * one answers {@code IDENTITY_CHALLENGE_REPLAYED} (401) forever, which is
+     * what left players stuck after a single network hiccup.
+     */
+    private static final int CHALLENGE_ATTEMPTS = 3;
+
     public CompletableFuture<GameAccountSession> loginWithGameIdentity(
             String providerId,
             MinecraftSessionServiceJoiner.IdentityProfile profile,
@@ -71,6 +79,16 @@ public final class CloudAuthClient {
         body.addProperty("provider_id", providerId);
         body.addProperty("username", profile.name());
         body.addProperty("profile_uuid", profile.profileId().toString());
+        return attemptLogin(providerId, profile, joiner, body, 1);
+    }
+
+    private CompletableFuture<GameAccountSession> attemptLogin(
+            String providerId,
+            MinecraftSessionServiceJoiner.IdentityProfile profile,
+            CloudIdentityClient.SessionJoiner joiner,
+            JsonObject body,
+            int attempt
+    ) {
         return unauthenticated.postJson("/v1/auth/login-challenges", body.toString())
                 .thenApply(CloudIdentityClient::parseChallengeForTest)
                 .thenCompose(challenge -> joiner.prove(challenge, unauthenticated.instance(), "login").thenCompose(proof -> {
@@ -89,7 +107,35 @@ public final class CloudAuthClient {
                                 com.micaftic.morpher.core.api.network.state.CloudErrorCode.MALFORMED_MESSAGE,
                                 "Malformed game identity login response");
                     }
+                })
+                .exceptionallyCompose(failure -> {
+                    Throwable cause = unwrap(failure);
+                    // Only a lost challenge is worth a fresh one. Any other verdict —
+                    // a mismatched profile, a provider outage, a 429 — would repeat
+                    // identically and only burn the per-identity budget.
+                    boolean challengeLost = (cause instanceof CloudHttpException http
+                                && (http.errorCode() == com.micaftic.morpher.core.api.network.state.CloudErrorCode.IDENTITY_CHALLENGE_EXPIRED
+                                    || http.errorCode() == com.micaftic.morpher.core.api.network.state.CloudErrorCode.IDENTITY_CHALLENGE_REPLAYED))
+                            || cause instanceof java.net.http.HttpTimeoutException
+                            || cause instanceof java.net.http.HttpConnectTimeoutException
+                            || cause instanceof java.net.SocketTimeoutException
+                            || cause instanceof java.net.ConnectException
+                            || cause instanceof java.nio.channels.ClosedChannelException;
+                    if (!challengeLost || attempt >= CHALLENGE_ATTEMPTS) {
+                        return CompletableFuture.failedFuture(cause);
+                    }
+                    return attemptLogin(providerId, profile, joiner, body, attempt + 1);
                 });
+    }
+
+    private static Throwable unwrap(Throwable failure) {
+        Throwable current = failure;
+        while ((current instanceof java.util.concurrent.CompletionException
+                || current instanceof java.util.concurrent.ExecutionException)
+                && current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current;
     }
 
     public record GameAccountSession(String accountId, CloudSession session) { }
