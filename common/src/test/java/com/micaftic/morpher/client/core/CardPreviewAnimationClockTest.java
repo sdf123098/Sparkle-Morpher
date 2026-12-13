@@ -1,0 +1,105 @@
+package com.micaftic.morpher.client.core;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Regression for the model-card "slow motion" bug.
+ *
+ * <p>Evidence chain this pins down:</p>
+ * <ul>
+ *   <li>{@code CardPreviewRefreshBudget.ANIMATION_INTERVAL} = 100 ms, so a card texture (and therefore
+ *       the only animation evaluation of that card entity) is refreshed at ~10 Hz;</li>
+ *   <li>{@code HostAnimationProcessor} clamped preview animatables to {@code maxStepsPerFrame = 1}
+ *       (commit 1c094804, "lighten card previews"), and {@link HostAnimationStepBudget#clamp} advances
+ *       the mirrored clock to {@code target - maxSteps}, i.e. the remaining animation interval is
+ *       <b>dropped</b>, not deferred;</li>
+ *   <li>so one card refresh advanced the 60 Hz clock by 1/60 s instead of 1/10 s — a 6x slow motion that
+ *       the refresh-frequency budget cannot fix by construction.</li>
+ * </ul>
+ *
+ * <p>The fix asks for the steps the elapsed clock requires
+ * ({@link HostAnimationStepBudget#previewStepCeiling}) instead of a constant one.</p>
+ */
+class CardPreviewAnimationClockTest {
+
+    /** {@code CardPreviewRefreshBudget.ANIMATION_INTERVAL}. */
+    private static final long CARD_REFRESH_NANOS = 100_000_000L;
+
+    /** One 60 Hz animation step. */
+    private static final long STEP_NANOS = 1_000_000_000L / HostAnimationStepBudget.STEPS_PER_SECOND;
+
+    @Test
+    void aCardRefreshCoversSixAnimationSteps() {
+        // 100 ms of animation time == six 1/60 s steps; this is the number the old constant ceiling hid.
+        assertEquals(6L, HostAnimationStepBudget.stepsBetween(0L, CARD_REFRESH_NANOS, 0L));
+        assertEquals(6, HostAnimationStepBudget.previewStepCeiling(0L, CARD_REFRESH_NANOS, 0L));
+    }
+
+    @Test
+    void aSteadySixtyHertzPreviewStillAsksForOneStep() {
+        // The detail pane evaluates every render frame; at 60 Hz the new rule is identical to the old one.
+        assertEquals(1, HostAnimationStepBudget.previewStepCeiling(0L, STEP_NANOS, 0L));
+        assertEquals(1, HostAnimationStepBudget.previewStepCeiling(0L, STEP_NANOS / 2L, 0L));
+        assertEquals(1, HostAnimationStepBudget.previewStepCeiling(0L, 0L, 0L));
+    }
+
+    @Test
+    void aConstantOneStepCeilingLosesFiveSixthsOfTheAnimationTime() {
+        HostAnimationStepBudget budget = new HostAnimationStepBudget();
+        long clock = 0L;
+        for (int refresh = 1; refresh <= 10; refresh++) {
+            long now = refresh * CARD_REFRESH_NANOS;
+            HostAnimationStepBudget.Clamp clamp = budget.clamp(now, clock, 0L, 1, refresh);
+            assertTrue(clamp.droppedSteps() >= 5L,
+                    "at least five of the six elapsed steps are dropped, got " + clamp.droppedSteps());
+            assertTrue(clamp.overBudget(), "the old ceiling was permanently over budget at 10 Hz");
+            clock = clamp.nanos();
+        }
+        // Ten 100 ms refreshes == 1.0 s of real time, but only 10 * 1/60 s reached the core.
+        assertEquals(10L * STEP_NANOS, clock, 1_000L);
+        assertEquals(1.0 / 6.0,
+                clock / (double) (10 * CARD_REFRESH_NANOS),
+                0.01,
+                "the card clock advanced ~6x slower than real time");
+    }
+
+    @Test
+    void thePreviewCeilingKeepsTheCardClockOnRealTime() {
+        HostAnimationStepBudget budget = new HostAnimationStepBudget();
+        long clock = 0L;
+        for (int refresh = 1; refresh <= 10; refresh++) {
+            long now = refresh * CARD_REFRESH_NANOS;
+            int ceiling = HostAnimationStepBudget.previewStepCeiling(clock, now, 0L);
+            HostAnimationStepBudget.Clamp clamp = budget.clamp(now, clock, 0L, ceiling, refresh);
+            assertFalse(clamp.overBudget(), "real-time step demand must fit the ceiling");
+            assertEquals(0L, clamp.droppedSteps());
+            assertEquals(now, clamp.nanos(), "the clock must land exactly on the live time");
+            clock = clamp.nanos();
+        }
+        // One second of refreshing advances one second of animation, independent of the refresh count.
+        assertEquals(10 * CARD_REFRESH_NANOS, clock);
+    }
+
+    @Test
+    void aSlowOrStalledCardCadenceIsCappedInsteadOfExploding() {
+        // A 20 card page stretches the interval (dynamicAnimationInterval) and a stalled frame can be
+        // arbitrarily long: the ceiling must stay at spm-core's own catch-up limit.
+        assertEquals(HostAnimationStepBudget.MAX_PREVIEW_STEPS,
+                HostAnimationStepBudget.previewStepCeiling(0L, CARD_REFRESH_NANOS * 4L, 0L));
+        assertEquals(HostAnimationStepBudget.MAX_PREVIEW_STEPS,
+                HostAnimationStepBudget.previewStepCeiling(0L, 5_000_000_000L, 0L));
+        assertTrue(HostAnimationStepBudget.MAX_PREVIEW_STEPS
+                <= AnimationFrameCostPolicy.MAX_STEPS_PER_FRAME, "never above spm-core's maximumCatchUp");
+    }
+
+    @Test
+    void aClockThatWentBackwardsStillAdvancesOneStep() {
+        // Card switches / model reloads re-anchor the clock; the ceiling must never go to zero, or the
+        // preview would stop animating entirely.
+        assertEquals(1, HostAnimationStepBudget.previewStepCeiling(CARD_REFRESH_NANOS, 0L, 0L));
+    }
+}

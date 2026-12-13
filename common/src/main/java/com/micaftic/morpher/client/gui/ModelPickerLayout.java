@@ -56,11 +56,20 @@ final class ModelPickerLayout {
      *
      * <p>取值来自右侧详情栏长期验证过的比例（原 {@code Math.min(54, h * 0.43f)}）：
      * 系数偏大会让模型超出卡片上沿被裁掉（表现为「头部被遮挡」），偏小则填不满卡面。</p>
+     *
+     * <p>26.3 起这只是一个<b>回退值</b>：量不出模型包围盒（GLTF / 未烘焙）时才用它。正常路径走
+     * {@link ModelFigureFit#fit}，按模型真实包围盒等比适配；这个常数假设模型 ≤ 2.33 格高，
+     * 而内置 default 模型的渲染范围到 2.62 格，正是它被卡片上沿裁掉的原因。</p>
      */
     static final float CARD_FIGURE_SCALE = 0.43f;
     /** 小人缩放的下限（像素）。仅作为偏好下限，实际还会被封面高夹住。 */
     static final int CARD_FIGURE_MIN = 16;
     static final int CARD_FIGURE_MAX = 64;
+    /**
+     * 卡片人像的安全边距比例（上下左右各留）：{@link ModelFigureFit} 用它把模型等比装进卡面，
+     * 既不裁切也不贴边。8% 是按「头顶发饰 + 摆臂」的余量定的。
+     */
+    static final float CARD_FIGURE_MARGIN = 0.08f;
 
     /**
      * 卡片内小人缩放（像素）。恒 ≤ 封面高：否则模型会超出卡面上沿被裁（头部被遮挡）。
