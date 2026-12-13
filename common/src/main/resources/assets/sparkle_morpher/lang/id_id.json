@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Memperbarui visibilitas: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "Semua tekstur",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Tidak dapat terhubung ke Cloud. Periksa jaringan dan proksi peluncur; lihat latest.log untuk rincian.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud tidak merespons tepat waktu. Mencoba lagi nanti biasanya berhasil; lihat latest.log jika terus gagal.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Unduhan model Cloud gagal: %s",
   "gui.sparkle_morpher.import.error.local_storage": "Tidak dapat mengakses penyimpanan lokal. Periksa izin file dan ruang kosong.",
   "gui.sparkle_morpher.import.state.importing": "Mengunggah…",
