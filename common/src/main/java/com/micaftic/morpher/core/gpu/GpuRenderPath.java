@@ -37,6 +37,73 @@ public final class GpuRenderPath {
     private static final RenderStateCache stateCache = new RenderStateCache();
     private static final Matrix4f previewPoseScratch = new Matrix4f();
     private static final Matrix3f previewNormalScratch = new Matrix3f();
+    /** Set while a preview draw owns GL state; see {@link PreviewSnapshot}. */
+    private static PreviewSnapshot activePreviewSnapshot;
+
+    /**
+     * The GL state a preview draw has to hand back to the GUI that owns the pass.
+     *
+     * <p>Restoring to "the world defaults" is only correct for the world path:
+     * the GUI/HUD expects its own blend, depth and texture bindings back. Leaving
+     * the model texture, overlay and lightmap bound on units 0-2 while blend is
+     * switched off is what turns every later HUD quad into an opaque black one —
+     * transparency becomes a solid block, so the hotbar, chat and crosshair all
+     * read as black, while world geometry (which resets its pipeline per batch)
+     * looks fine.</p>
+     */
+    private static final class PreviewSnapshot {
+        int program;
+        int vao;
+        int activeTexture;
+        boolean cull;
+        boolean depth;
+        boolean depthMask;
+        boolean blend;
+        final int[] textures = new int[3];
+        final int[] samplers = new int[3];
+        int blendSrcRgb;
+        int blendDstRgb;
+        int blendSrcAlpha;
+        int blendDstAlpha;
+
+        static PreviewSnapshot capture() {
+            PreviewSnapshot snapshot = new PreviewSnapshot();
+            snapshot.program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            snapshot.vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+            snapshot.activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            snapshot.cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            snapshot.depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+            snapshot.depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            snapshot.blend = GL11.glIsEnabled(GL11.GL_BLEND);
+            snapshot.blendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+            snapshot.blendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+            snapshot.blendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+            snapshot.blendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+            for (int unit = 0; unit < 3; unit++) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+                snapshot.textures[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                snapshot.samplers[unit] = GL33.glGetIntegeri(GL33.GL_SAMPLER_BINDING, unit);
+            }
+            GL13.glActiveTexture(snapshot.activeTexture);
+            return snapshot;
+        }
+
+        void restore() {
+            GlStateManager._glUseProgram(program);
+            GlStateManager._glBindVertexArray(vao);
+            for (int unit = 0; unit < 3; unit++) {
+                GlStateManager._activeTexture(GL13.GL_TEXTURE0 + unit);
+                GlStateManager._bindTexture(textures[unit]);
+                GL33.glBindSampler(unit, samplers[unit]);
+            }
+            GlStateManager._activeTexture(activeTexture);
+            GlStateManager._blendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+            if (blend) GlStateManager._enableBlend(0); else GlStateManager._disableBlend(0);
+            if (cull) GlStateManager._enableCull(); else GlStateManager._disableCull();
+            if (depth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
+            GlStateManager._depthMask(depthMask);
+        }
+    }
 
     /**
      * Renders a model inside an already-bound PIP {@code RenderPass} on OpenGL while strictly
@@ -59,13 +126,9 @@ public final class GpuRenderPath {
         if (!WorldRenderState.isPreviewProjectionActive()) {
             return false;
         }
-        int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
-        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        boolean prevDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
-        boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        PreviewSnapshot previous = activePreviewSnapshot;
+        PreviewSnapshot snapshot = PreviewSnapshot.capture();
+        activePreviewSnapshot = snapshot;
 
         Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
         previewPoseScratch.set(modelView).mul(poseMatrix);
@@ -81,13 +144,12 @@ public final class GpuRenderPath {
                     packedLight, packedOverlay, r, g, b, a, textureLocation, translucentTexture
             );
         } finally {
-            GlStateManager._glUseProgram(prevProgram);
-            GlStateManager._glBindVertexArray(prevVao);
-            GlStateManager._activeTexture(prevActiveTex);
-            if (prevCull) GlStateManager._enableCull(); else GlStateManager._disableCull();
-            if (prevDepth) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
-            GlStateManager._depthMask(prevDepthMask);
-            if (prevBlend) GlStateManager._enableBlend(0); else GlStateManager._disableBlend(0);
+            activePreviewSnapshot = previous;
+            // Every binding this draw touched goes back where the GUI left it,
+            // including the three texture units, their samplers and the blend
+            // function the translucent sub-pass changes.
+            snapshot.restore();
+            stateCache.invalidate();
         }
     }
 
@@ -272,6 +334,11 @@ public final class GpuRenderPath {
 
     private static void restoreRenderState() {
         stateCache.restoreTextureParameters();
+        // A preview draw restores its own snapshot in the caller's finally; running
+        // the world defaults here would undo it before the GUI ever draws.
+        if (activePreviewSnapshot != null) {
+            return;
+        }
         GL33.glBindSampler(0, 0);
         GL33.glBindSampler(1, 0);
         GL33.glBindSampler(2, 0);
