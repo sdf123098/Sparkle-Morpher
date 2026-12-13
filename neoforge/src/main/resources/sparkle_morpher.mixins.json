@@ -15,6 +15,7 @@
     "client.VulkanFeatureRendererMixin",
     "client.PeerRenderFrameMixin",
     "client.GpuDeviceAccessor",
+    "client.CommandEncoderAccessor",
     "client.ArrowEntityAccessor",
     "client.ProjectileFiringInputMixin",
     "client.ProjectileSpawnObservationMixin",
@@ -35,9 +36,7 @@
     "client.GameRendererMixin",
     "client.SystemFontManagerMixin",
     "client.PictureInPictureRendererMixin",
-    "client.VulkanSpriteAnimationUniformMixin",
-    "client.GameRendererGlobalsAccessor",
-    "client.VulkanAtlasUploadUniformMixin"
+    "client.RenderSystemGlobalsMixin"
   ],
   "mixins": [
     "AbstractArrowEntityMixin",
