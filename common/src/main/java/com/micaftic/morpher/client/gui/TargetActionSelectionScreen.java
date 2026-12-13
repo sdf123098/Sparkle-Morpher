@@ -174,8 +174,10 @@ public final class TargetActionSelectionScreen extends Screen {
         if (rows.isEmpty()) g.text(font, Component.translatable("gui.sparkle_morpher.target_action.empty").getString(), x + 10, rowTop() + 20, 0xFFB1B1B1, false);
         if (!failure.isBlank()) g.text(font, RoulettePanelStyle.trim(font, failure, w - 130), x, c.footerY() + 7, 0xFFDC5159, false);
         if (rows.size() > pageSize()) {
-            IndependentPanelChrome.icon(g, mx, my, x, c.footerY() - 30, RoulettePanelStyle.Glyph.CANCEL);
-            IndependentPanelChrome.icon(g, mx, my, x + 80, c.footerY() - 30, RoulettePanelStyle.Glyph.APPLY);
+            // 上一页/下一页不再借 CANCEL(x) 与 APPLY(✓)：本图集没有 PREVIOUS/NEXT 格，
+            // 这里改用左右尖括号文字按钮，与 SettingsPanel 的紧凑分页同一风格。
+            g.text(font, "‹", x + 7, c.footerY() - 25, RoulettePanelStyle.TEXT, false);
+            g.text(font, "›", x + 87, c.footerY() - 25, RoulettePanelStyle.TEXT, false);
             g.text(font, (page + 1) + " / " + Math.max(1, (rows.size() + pageSize() - 1) / pageSize()), x + 30, c.footerY() - 23, 0xFFB1B1B1, false);
         }
         IndependentPanelChrome.button(g, font, mx, my, right - 100, c.footerY(), 100, Component.translatable("gui.sparkle_morpher.target_action.open_wheel"), true);

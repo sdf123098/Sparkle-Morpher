@@ -312,6 +312,29 @@ public class ModernPlayerModelScreen extends Screen {
         }
     }
 
+    /**
+     * 资源站工具栏图标。图集里 {@code REFRESH} 与 {@code RELOAD} 画的是同一个环形箭头，
+     * 二者曾并排出现在同一排按钮上（刷新 / 重试缩略图）。重试改用 {@code TEXTURE}（叠层缩略图），
+     * 刷新保留环形箭头：同屏只有一个「环」。
+     */
+    private static final IconGlyph RESOURCE_REFRESH_ICON = IconGlyph.REFRESH;
+    private static final IconGlyph RESOURCE_PREVIEWS_ICON = IconGlyph.TEXTURE;
+    private static boolean resourceToolIconsVerified;
+
+    /**
+     * 图标分配断言式自检（无新增美术资源，只校验既有格位）：第一次画资源站工具栏前跑一次，
+     * 若「刷新」与「重试缩略图」又被指回同一格就直接失败，免得同形图标再被塞回同一排。
+     */
+    static void verifyResourceToolIcons() {
+        if (resourceToolIconsVerified) return;
+        resourceToolIconsVerified = true;
+        if (RESOURCE_REFRESH_ICON == RESOURCE_PREVIEWS_ICON
+                || (RESOURCE_REFRESH_ICON.u == RESOURCE_PREVIEWS_ICON.u && RESOURCE_REFRESH_ICON.v == RESOURCE_PREVIEWS_ICON.v)) {
+            throw new AssertionError("Resource toolbar would draw two identical ring arrows: "
+                    + RESOURCE_REFRESH_ICON + " vs " + RESOURCE_PREVIEWS_ICON);
+        }
+    }
+
     public ModernPlayerModelScreen() {
         this((Screen) null, null, "self");
     }
@@ -599,6 +622,11 @@ public class ModernPlayerModelScreen extends Screen {
     private void closeCloudForm() {
         cloudFormGeneration++;
         cloudFormBusy = false;
+        // 表单草稿跟着表单一起关：否则下次「添加社区实例」会带出上一条地址，
+        // 而 editingCloudInstance 残留还会把新地址当成编辑覆盖已有条目。
+        cloudAddressDraft = "";
+        cloudNameDraft = "";
+        editingCloudInstance = false;
         if (cloudPasswordBox != null) cloudPasswordBox.setValue("");
         STATE.secondaryPanel = ModelPanelState.SecondaryPanel.NONE;
     }
@@ -1949,6 +1977,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void renderResourceCatalogueTools(GuiGraphicsExtractor g, int mx, int my, ResourceStationLayout.Catalog page,
                                                List<ModelRepoEntry> visible) {
+        verifyResourceToolIcons();
         boolean mainland = isMainlandResourceMode();
         for (var tool : page.tools()) {
             var bounds = tool.bounds();
@@ -1961,9 +1990,9 @@ public class ModernPlayerModelScreen extends Screen {
                         true, false, () -> resourceRoute = ResourceRoute.QUEUE);
                 case SOURCES -> resourceButton(g, mx, my, bounds, IconGlyph.SITES, Component.literal(resourceString("tool.sources")),
                         true, false, this::openSitesPanel);
-                case REFRESH -> resourceButton(g, mx, my, bounds, IconGlyph.REFRESH, Component.literal(resourceString("tool.refresh")),
+                case REFRESH -> resourceButton(g, mx, my, bounds, RESOURCE_REFRESH_ICON, Component.literal(resourceString("tool.refresh")),
                         !STATE.resourceLoading, false, () -> refreshResources(true));
-                case PREVIEWS -> resourceButton(g, mx, my, bounds, IconGlyph.RELOAD, Component.literal(resourceString("tool.retry_previews")),
+                case PREVIEWS -> resourceButton(g, mx, my, bounds, RESOURCE_PREVIEWS_ICON, Component.literal(resourceString("tool.retry_previews")),
                         !visible.isEmpty() && !STATE.resourceLoading, false, () -> this.controller.previewVisibleResources(visible));
                 case OPTIONS -> resourceButton(g, mx, my, bounds, IconGlyph.SETTINGS, Component.literal(resourceString("tool.settings")),
                         true, false, () -> selectSettingsPage("resources"));
@@ -2020,7 +2049,8 @@ public class ModernPlayerModelScreen extends Screen {
             });
         }
         if (assembly == null && this.controller.resourcePreviewFailed(entry)) {
-            drawIconScaled(g, IconGlyph.RELOAD, x + 4, y + 4, 10);
+            // 卡片上的「重试缩略图」也不再借环形箭头：与工具栏的重试保持同一格（叠层缩略图）。
+            drawIconScaled(g, RESOURCE_PREVIEWS_ICON, x + 4, y + 4, 10);
             hit(x + 1, y + 1, 16, 16, Component.literal(resourceString("card.retry_preview")), () -> this.controller.previewVisibleResources(List.of(entry)));
         }
     }
@@ -2239,7 +2269,9 @@ public class ModernPlayerModelScreen extends Screen {
         g.enableScissor(x,top,x+w,bottom);g.pose().pushMatrix();g.pose().translate(0,-offset);
         try{render.accept(offset);}finally{g.pose().popMatrix();g.disableScissor();settingsDrawingBody=false;}
         var logical=new ArrayList<>(hits.subList(first,hits.size()));hits.subList(first,hits.size()).clear();
-        for(var hit:logical){int yy=hit.y()-offset;if(yy>=top&&yy+hit.h()<=bottom)hits.add(new Hit(hit.x(),yy,hit.w(),hit.h(),hit.tooltip(),hit.action()));}
+        // 只要与视口有交集就登记，纵向夹进 [top,bottom]：半露的按钮也必须点得到。
+        // x/w 原样保留 —— 有些控件的 action 只按横向区间命中，纵向夹取不影响它们。
+        for(var hit:logical){int yy=hit.y()-offset,y0=Math.max(yy,top),y1=Math.min(yy+hit.h(),bottom);if(y1>y0)hits.add(new Hit(hit.x(),y0,hit.w(),y1-y0,hit.tooltip(),hit.action()));}
         for(var field:settingsViewportFields)if(field.getY()<top||field.getY()+field.getHeight()>bottom){field.visible=false;field.active=false;}
         view.measure(top,bottom,settingsContentBottom+4);
         if(view.maxOffset()>0)renderScrollbar(g,mx,my,x+w-4,top,4,bottom-top,view.maxOffset()+bottom-top,bottom-top,offset);
@@ -2519,30 +2551,157 @@ public class ModernPlayerModelScreen extends Screen {
         if (cloudFormBusy || cloudOriginBox == null || cloudInstanceNameBox == null) return;
         cloudAddressDraft = cloudOriginBox.getValue().trim();
         cloudNameDraft = cloudInstanceNameBox.getValue().trim();
-        if (cloudAddressDraft.isBlank()) { cloudPanelStatus = cloudText("address_required"); return; }
+        // 提交前先在本地按情形给出可读原因：CloudInstanceConfig 只认裸 HTTPS origin，
+        // 直接吐它的英文异常对玩家没有任何可操作性。
+        String addressErrorKey = cloudAddressErrorKey(cloudAddressDraft);
+        if (addressErrorKey != null) { cloudPanelStatus = cloudText(addressErrorKey); return; }
         cloudFormBusy = true;
         long generation = ++cloudFormGeneration;
         cloudPanelStatus = cloudText("checking_instance");
         try {
             com.micaftic.morpher.cloud.client.CloudHttpClient.discoverProfile(cloudAddressDraft, cloudNameDraft)
                     .whenComplete((profile, failure) -> Minecraft.getInstance().execute(() -> {
-                        if (generation != cloudFormGeneration || STATE.secondaryPanel != ModelPanelState.SecondaryPanel.CLOUD_INSTANCE) return;
-                        cloudFormBusy = false;
-                        if (failure != null) { cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(failure)); return; }
-                        var registry = CloudManagementScreen.management().registry();
-                        var existing = registry.find(profile.instanceId());
-                        if (existing.isPresent() && !existing.get().instance().origin().equals(profile.instance().origin())) {
-                            cloudPanelStatus = cloudText("instance_conflict");
-                            return;
-                        }
+                        // B：先复位再走 guard —— 任何提前 return 都不能把整页按钮永久留在灰态。
+                        boolean current = generation == cloudFormGeneration;
+                        if (current) cloudFormBusy = false;
                         try {
-                            if (existing.isEmpty() || editingCloudInstance) registry.addOrReplace(profile);
+                            if (!current || STATE.secondaryPanel != ModelPanelState.SecondaryPanel.CLOUD_INSTANCE) return;
+                            if (failure != null) { cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(failure)); return; }
+                            applyDiscoveredCloudInstance(profile);
+                        } finally {
+                            if (current) cloudFormBusy = false;
+                        }
+                    }));
+        } catch (RuntimeException failure) {
+            cloudFormBusy = false;
+            cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(failure));
+        }
+    }
+
+    /**
+     * 提交前的本地地址校验。返回 null 表示可以提交，否则返回 cloud.manage.* 的 key 后缀，
+     * 与 {@code CloudInstanceConfig#normalizeOrigin} 的拒收条件一一对应。
+     */
+    private String cloudAddressErrorKey(String address) {
+        String value = address == null ? "" : address.trim();
+        if (value.isBlank()) return "address_required";
+        String normalized = value.contains("://") ? value : "https://" + value;
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(normalized);
+        } catch (IllegalArgumentException malformed) {
+            return "address_error.malformed";
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) return "address_error.https";
+        if (uri.getHost() == null || uri.getHost().isBlank()) return "address_error.host";
+        if (uri.getUserInfo() != null) return "address_error.credentials";
+        if (uri.getRawQuery() != null) return "address_error.query";
+        if (uri.getRawFragment() != null) return "address_error.fragment";
+        String path = uri.getRawPath();
+        if (path != null && !path.isBlank() && !"/".equals(path)) return "address_error.path";
+        return null;
+    }
+
+    /**
+     * 把探测成功的实例落进注册表。三条规则：
+     * 同 id 不同 origin 是冲突；同 origin 不同 id 说明该地址换了 id，覆盖那一行而不是新增；
+     * 只有在真的写入（新条目或被编辑的条目）时才报「已添加」。
+     */
+    private void applyDiscoveredCloudInstance(CloudInstanceRegistry.CloudInstanceProfile profile) {
+        var registry = CloudManagementScreen.management().registry();
+        try {
+            var sameId = registry.find(profile.instanceId());
+            if (sameId.isPresent() && !sameId.get().instance().origin().equals(profile.instance().origin())) {
+                cloudPanelStatus = cloudText("instance_conflict");
+                return;
+            }
+            var sameOrigin = registry.profiles().stream()
+                    .filter(existing -> !existing.instanceId().equals(profile.instanceId()))
+                    .filter(existing -> existing.instance().origin().equals(profile.instance().origin()))
+                    .findFirst();
+            boolean written;
+            if (sameOrigin.isPresent()) {
+                // 同一地址换了 id：保留一行，删掉旧 id 那条。
+                registry.remove(sameOrigin.get().instanceId());
+                registry.addOrReplace(profile);
+                written = true;
+            } else {
+                written = sameId.isEmpty() || editingCloudInstance;
+                if (written) registry.addOrReplace(profile);
+            }
+            CloudManagementScreen.management().saveInstances();
+            var stored = registry.find(profile.instanceId()).orElse(profile);
+            inspectedInstanceId = stored.instanceId();
+            scrollCloudInstanceIntoView(stored.instanceId());
+            if (written) {
+                returnFromCloud();
+                selectCloudInstance(stored);
+                cloudPanelStatus = cloudText("instance_added");
+            } else {
+                // 地址已经存过：不新增、不假装成功，把选中切到那一条。
+                closeCloudForm();
+                sameId.ifPresent(this::selectCloudInstance);
+                cloudPanelStatus = cloudText("instance_already_added");
+            }
+        } catch (java.io.IOException | RuntimeException error) {
+            cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(error));
+        }
+    }
+
+    /** 实例列表每一屏能看到几行（渲染与「滚到该行」共用同一份算法）。 */
+    private int cloudInstanceVisibleRows() {
+        var lr = cloudSceneRect(FinalUiLayout.scene("instances", this.width, this.height), "listRect");
+        return cloudInstanceVisibleRows(lr.y());
+    }
+
+    /** 新增/覆盖成功后把列表滚到该行，否则玩家看到的是第一屏，误以为没加进去。 */
+    private void scrollCloudInstanceIntoView(String instanceId) {
+        var profiles = CloudManagementScreen.management().registry().profiles();
+        int index = -1;
+        for (int i = 0; i < profiles.size(); i++) {
+            if (profiles.get(i).instanceId().equals(instanceId)) { index = i; break; }
+        }
+        if (index < 0) return;
+        int visible = cloudInstanceVisibleRows();
+        if (index < cloudAccountScroll) cloudAccountScroll = index;
+        else if (index >= cloudAccountScroll + visible) cloudAccountScroll = index - visible + 1;
+        cloudAccountScroll = clamp(cloudAccountScroll, 0, Math.max(0, profiles.size() - visible));
+    }
+
+    /**
+     * 「刷新实例信息」：真的重新探测该实例（{@code /v1/instance}），成功后覆盖注册表那一行，
+     * 失败把错误写到 cloudPanelStatus —— 不再退化成「选中该实例」。
+     */
+    private void refreshCloudInstance(CloudInstanceRegistry.CloudInstanceProfile profile) {
+        if (profile == null || cloudFormBusy) return;
+        long generation = ++cloudFormGeneration;
+        cloudFormBusy = true;
+        cloudPanelStatus = cloudText("checking_instance");
+        try {
+            com.micaftic.morpher.cloud.client.CloudHttpClient
+                    .discoverProfile(profile.instance().origin().toString(), CloudManagementScreen.displayName(profile))
+                    .whenComplete((fresh, failure) -> Minecraft.getInstance().execute(() -> {
+                        boolean current = generation == cloudFormGeneration;
+                        if (current) cloudFormBusy = false;
+                        try {
+                            if (!current || fresh == null) {
+                                if (failure != null) cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(failure));
+                                return;
+                            }
+                            var registry = CloudManagementScreen.management().registry();
+                            // 同一 origin 换了 id 时不留两行：先清掉旧 id 的那条再写入。
+                            registry.profiles().stream()
+                                    .filter(existing -> !existing.instanceId().equals(fresh.instanceId()))
+                                    .filter(existing -> existing.instance().origin().equals(fresh.instance().origin()))
+                                    .forEach(existing -> registry.remove(existing.instanceId()));
+                            registry.addOrReplace(fresh);
                             CloudManagementScreen.management().saveInstances();
-                            returnFromCloud();
-                            selectCloudInstance(profile);
-                            cloudPanelStatus = cloudText("instance_added");
+                            inspectedInstanceId = fresh.instanceId();
+                            cloudPanelStatus = cloudText("instance_refreshed");
                         } catch (java.io.IOException | RuntimeException error) {
                             cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(error));
+                        } finally {
+                            if (current) cloudFormBusy = false;
                         }
                     }));
         } catch (RuntimeException failure) {
@@ -2652,9 +2811,11 @@ public class ModernPlayerModelScreen extends Screen {
         cloudFormBusy = true;
         cloudPanelStatus = Component.translatable("gui.sparkle_morpher.cloud.manage.working");
         request.whenComplete((ignored, failure) -> Minecraft.getInstance().execute(() -> {
+            // B：先复位，再走「会话已过期 / 换代」两条提前 return 的路径。
+            boolean current = generation == cloudFormGeneration;
+            if (current) cloudFormBusy = false;
             try { context.check(); } catch (java.util.concurrent.CancellationException stale) { return; }
-            if (generation != cloudFormGeneration) return;
-            cloudFormBusy = false;
+            if (!current) return;
             if (failure != null) {
                 cloudPanelStatus = Component.literal(CloudManagementScreen.errorText(failure));
             } else {
@@ -5014,7 +5175,9 @@ public class ModernPlayerModelScreen extends Screen {
         networkAction(g,mx,my,x+w-controlW,y+(rh-bh)/2,controlW,Component.literal(auditString("hardcoded_059")),connected&&!cloudFormBusy,()->bindCloudIdentity(null));y+=rh;
         String[] labels={"identity_panel.title","scopes","identity_panel.admin_title","targets_acl","performance","offline.title"};
         Runnable[] actions={()->openCloudIdentityPage(CloudAccountPage.IDENTITY),()->{setCloudAccountPage(CloudAccountPage.SCOPES);refreshCloudScopes();},()->openCloudIdentityPage(CloudAccountPage.APPROVAL),()->InputUtil.setScreen(new CloudTargetManagementScreen(this,CloudManagementScreen.management())),()->setCloudAccountPage(CloudAccountPage.PERFORMANCE),this::openOfflineIdentityPage};
-        for(int i=0;i<labels.length;i++){drawText(g,Component.literal(trim(cloudText(labels[i]).getString(),w-controlW-20)),x+8,UiElementLayout.centeredY(y,rh,font.lineHeight));renderTextButton(g,mx,my,x+w-controlW,y+(rh-bh)/2,controlW,bh,Component.literal(i==0?auditString("hardcoded_090"):auditString("hardcoded_082")),connected?actions[i]:()->openCloudLoginForm(false));y+=rh;}
+        // 按 action 给 enabled：「性能」是本地预设，「离线身份」读本地状态，这两项不该被没登录劫持成登录按钮。
+        boolean[] reachable={connected,connected,connected,connected,true,true};
+        for(int i=0;i<labels.length;i++){drawText(g,Component.literal(trim(cloudText(labels[i]).getString(),w-controlW-20)),x+8,UiElementLayout.centeredY(y,rh,font.lineHeight));networkAction(g,mx,my,x+w-controlW,y+(rh-bh)/2,controlW,Component.literal(i==0?auditString("hardcoded_090"):auditString("hardcoded_082")),reachable[i],actions[i]);y+=rh;}
         networkAction(g,mx,my,x+8,y+6,Math.min(144,w-16),cloudText("logout"),connected&&!cloudFormBusy,()->{CloudManagementScreen.management().logout();resetCloudPage();init();});
         if(sourceTabMenu){int menuW=switchW,yy=menuY;roundedSurface(g,x,yy,menuW,registry.profiles().size()*24+4,3,0xFF292929,0x44FFFFFF);for(var profile:registry.profiles()){var p=profile;renderTextButton(g,mx,my,x+2,yy+2,menuW-4,22,Component.literal(CloudManagementScreen.displayName(profile)),()->{sourceTabMenu=false;selectCloudInstance(p);init();});yy+=24;}}
     }
@@ -5037,9 +5200,11 @@ public class ModernPlayerModelScreen extends Screen {
         try{
             var request=providerId==null?CloudManagementScreen.bindCurrentGameAccount():CloudManagementScreen.bindProvider(providerId);
             request.whenComplete((result,failure)->Minecraft.getInstance().execute(()->{
+                // B：先复位再 guard —— 会话过期与「表单已换代」都会提前 return。
+                boolean current=generation==cloudFormGeneration;
+                if(current)cloudFormBusy=false;
                 try{context.check();}catch(java.util.concurrent.CancellationException stale){return;}
-                if(generation!=cloudFormGeneration)return;
-                cloudFormBusy=false;
+                if(!current)return;
                 cloudPanelStatus=failure==null?Component.literal(auditString("hardcoded_091")):Component.literal(CloudManagementScreen.errorText(failure));
                 if(failure==null&&cloudIdentityFlow!=null)cloudIdentityFlow.refresh();
                 init();
@@ -5048,7 +5213,13 @@ public class ModernPlayerModelScreen extends Screen {
     }
     /** Authored scene rect moved into the Cloud body container (0 shift outside the settings frame). */
     private FinalUiLayout.Rect cloudSceneRect(FinalUiLayout.Scene scene,String key){
-        var r=scene.area(key);return new FinalUiLayout.Rect(r.x()+cloudBodyShiftX(),r.y()+cloudBodyShiftY(),r.w(),r.h());
+        var r=scene.area(key);
+        int x=r.x()+cloudBodyShiftX(),y=r.y()+cloudBodyShiftY();
+        // 作者坐标是按 960 宽画的：容器比它窄时只平移会把右半边推出可视区，
+        // 详情面板因此恒右溢。这里把宽高夹进 Cloud 正文容器（留 8px 内边距）。
+        int right=Math.max(x+48,cloudBodyX()+cloudBodyWidth()-8);
+        int bottom=Math.max(y+24,cloudBodyBottom()-4);
+        return new FinalUiLayout.Rect(x,y,Math.max(48,Math.min(r.w(),right-x)),Math.max(24,Math.min(r.h(),bottom-y)));
     }
     private FinalUiLayout.Rect cloudSceneControl(FinalUiLayout.Scene scene,int index){
         var r=scene.control(index);return new FinalUiLayout.Rect(r.x()+cloudBodyShiftX(),r.y()+cloudBodyShiftY(),r.w(),r.h());
@@ -5059,12 +5230,68 @@ public class ModernPlayerModelScreen extends Screen {
         var registry=CloudManagementScreen.management().registry();var profiles=registry.profiles().stream().filter(p->(CloudManagementScreen.displayName(p)+" "+p.instance().origin()).toLowerCase(Locale.ROOT).contains(instanceSearchDraft.toLowerCase(Locale.ROOT))).toList();
         var inspected=registry.find(inspectedInstanceId).orElseGet(()->registry.selected().orElse(null));
         IconGlyph[] icons={IconGlyph.PLUS,IconGlyph.REFRESH,IconGlyph.EDIT,IconGlyph.DELETE,IconGlyph.CHECK,IconGlyph.SITES,IconGlyph.USER,IconGlyph.GLOBE};
-        Runnable[] actions={this::openCloudInstanceForm,()->{if(inspected!=null)selectCloudInstance(inspected);init();},()->{if(inspected!=null){openCloudInstanceForm();editingCloudInstance=true;cloudAddressDraft=inspected.instance().origin().toString();cloudNameDraft=CloudManagementScreen.displayName(inspected);init();}},()->{if(inspected!=null&&!CloudInstanceRegistry.isBuiltinOfficial(inspected)){selectCloudInstance(inspected);removeCloudInstance();}},()->{if(inspected!=null){selectCloudInstance(inspected);init();}},()->{if(inspected!=null){STATE.closedCloudTabs.remove(inspected.instanceId());switchCloudInstance(inspected);STATE.activeTab=ModelPanelState.Tab.MODEL;init();}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.ACCOUNT);}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.SCOPES);refreshCloudScopes();}}};
+        // 「刷新实例信息」必须是重新探测，不能和「选择当前实例」共用同一段回调。
+        Runnable[] actions={this::openCloudInstanceForm,()->refreshCloudInstance(inspected),()->{if(inspected!=null){openCloudInstanceForm();editingCloudInstance=true;cloudAddressDraft=inspected.instance().origin().toString();cloudNameDraft=CloudManagementScreen.displayName(inspected);init();}},()->{if(inspected!=null&&!CloudInstanceRegistry.isBuiltinOfficial(inspected)){selectCloudInstance(inspected);removeCloudInstance();}},()->{if(inspected!=null){selectCloudInstance(inspected);init();}},()->openInspectedCloudModel(inspected),()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.ACCOUNT);}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.SCOPES);refreshCloudScopes();}}};
         String[] keys={"add_instance","refresh_scopes","instance_management","remove_instance","selected","instances","account","scopes"};
-        for(int i=0;i<8;i++){var b=cloudSceneControl(a,i+1);toolbarButton(g,mx,my,b.x(),b.y(),icons[i],cloudText(keys[i]),false,actions[i]);}
-        var lr=cloudSceneRect(a,"listRect");int rowH=this.width<560?43:66,visible=Math.max(1,(this.height-lr.y()-45)/(rowH+6));cloudAccountScroll=clamp(cloudAccountScroll,0,Math.max(0,profiles.size()-visible));
-        for(int i=cloudAccountScroll;i<Math.min(profiles.size(),cloudAccountScroll+visible);i++){var profile=profiles.get(i);int yy=lr.y()+(i-cloudAccountScroll)*(rowH+6);boolean chosen=profile.equals(inspected),active=registry.selected().map(p->p.instanceId().equals(profile.instanceId())).orElse(false);roundedSurface(g,lr.x(),yy,lr.w(),rowH,4,chosen?0x18FFFFFF:0x08FFFFFF,chosen?0x88DC4F5D:0x16FFFFFF);drawText(g,Component.literal((active?"◉ ":"○ ")+trim(CloudManagementScreen.displayName(profile),lr.w()-24)),lr.x()+8,yy+9);drawMuted(g,Component.literal(trim(CloudManagementScreen.management().accountId(profile.instanceId())+" · "+cloudText(CloudClientRuntime.state(profile.instanceId())!=null?"connected":"disconnected").getString(),lr.w()-24)),lr.x()+14,yy+rowH-17);hit(lr.x(),yy,lr.w(),rowH,Component.literal(profile.instance().origin().toString()),()->inspectedInstanceId=profile.instanceId());}
-        if(inspected!=null){var dr=cloudSceneRect(a,"detailRect");roundedSurface(g,dr.x(),dr.y(),dr.w(),dr.h(),4,0x0CFFFFFF,0x20FFFFFF);int dx=dr.x()+12,yy=dr.y()+14;drawTitle(g,Component.literal(CloudManagementScreen.displayName(inspected)),dx,yy);drawMuted(g,Component.literal(trim(inspected.instance().origin().toString(),dr.w()-24)),dx,yy+30);String[] values={inspected.instanceId(),registry.selected().map(CloudManagementScreen::displayName).orElse(""),cloudText(CloudClientRuntime.state(inspected.instanceId())==null?"disconnected":"connected").getString(),STATE.closedCloudTabs.contains(inspected.instanceId())?auditString("hardcoded_050"):resourceString("queue.action.open")};String[] labels={auditString("hardcoded_092"),auditString("hardcoded_093"),auditString("hardcoded_094"),auditString("hardcoded_095")};for(int i=0;i<4;i++){drawMuted(g,Component.literal(labels[i]),dx,yy+(this.width<560?52:64)+i*(this.width<560?22:36));drawText(g,Component.literal(trim(values[i],dr.w()/2)),dx+dr.w()/3,yy+(this.width<560?52:64)+i*(this.width<560?22:36));}}
+        for(int i=0;i<8;i++){
+            var b=cloudSceneControl(a,i+1);
+            // 内置官方实例不可删除：给 disabled 态（灰、不登记 hit），而不是点了没反应。
+            boolean enabled=i!=3||(inspected!=null&&!CloudInstanceRegistry.isBuiltinOfficial(inspected));
+            if(i==1)enabled=inspected!=null;
+            cloudToolbarButton(g,mx,my,b.x(),b.y(),icons[i],cloudText(keys[i]),enabled,actions[i]);
+        }
+        var lr=cloudSceneRect(a,"listRect");int rowH=this.width<560?43:66,visible=cloudInstanceVisibleRows(lr.y());cloudAccountScroll=clamp(cloudAccountScroll,0,Math.max(0,profiles.size()-visible));
+        for(int i=cloudAccountScroll;i<Math.min(profiles.size(),cloudAccountScroll+visible);i++){
+            var profile=profiles.get(i);int yy=lr.y()+(i-cloudAccountScroll)*(rowH+6);
+            boolean chosen=profile.equals(inspected),active=registry.selected().map(p->p.instanceId().equals(profile.instanceId())).orElse(false);
+            roundedSurface(g,lr.x(),yy,lr.w(),rowH,4,chosen?0x18FFFFFF:0x08FFFFFF,chosen?0x88DC4F5D:0x16FFFFFF);
+            drawText(g,Component.literal((active?"◉ ":"○ ")+trim(CloudManagementScreen.displayName(profile),lr.w()-24)),lr.x()+8,yy+9);
+            // 第二行只放「状态 · 短 ID」：完整 spm_<32hex> 有 36 字符，会把状态挤出卡片。
+            String account=CloudManagementScreen.management().accountId(profile.instanceId());
+            if(account==null)account="";
+            String shortId=account.length()>8?account.substring(0,8)+"…":account;
+            String state=cloudText(CloudClientRuntime.state(profile.instanceId())!=null?"connected":"disconnected").getString();
+            drawMuted(g,Component.literal(trim(shortId.isBlank()?state:state+" · "+shortId,lr.w()-28)),lr.x()+14,yy+rowH-17);
+            hit(lr.x(),yy,lr.w(),rowH,Component.literal(profile.instance().origin().toString()),()->inspectedInstanceId=profile.instanceId());
+        }
+        if(inspected!=null){
+            var dr=cloudSceneRect(a,"detailRect");roundedSurface(g,dr.x(),dr.y(),dr.w(),dr.h(),4,0x0CFFFFFF,0x20FFFFFF);
+            int dx=dr.x()+12,right=dr.x()+dr.w()-12,yy=dr.y()+12;
+            drawTitle(g,Component.literal(trim(CloudManagementScreen.displayName(inspected),right-dx)),dx,yy);
+            yy+=Math.max(12,font.lineHeight+4);
+            drawMuted(g,Component.literal(trim(inspected.instance().origin().toString(),right-dx)),dx,yy);
+            // 两列固定：标签列 96px，剩下全给值列，值按剩余宽裁剪 —— 不再用 dr.w()/3 让值列漂移。
+            int labelW=Math.min(96,Math.max(48,(dr.w()-24)/2)),valueX=dx+labelW,valueW=Math.max(24,right-valueX);
+            int rowStep=Math.max(font.lineHeight+6,this.width<560?20:28);
+            int buttonH=Math.max(14,Math.min(rowStep-2,font.lineHeight+8));
+            int rowY=yy+Math.max(14,font.lineHeight+8);
+            String[] values={inspected.instanceId(),registry.selected().map(CloudManagementScreen::displayName).orElse(""),cloudText(CloudClientRuntime.state(inspected.instanceId())==null?"disconnected":"connected").getString(),STATE.closedCloudTabs.contains(inspected.instanceId())?auditString("hardcoded_050"):resourceString("queue.action.open")};
+            String[] labels={auditString("hardcoded_092"),auditString("hardcoded_093"),auditString("hardcoded_094"),auditString("hardcoded_095")};
+            for(int i=0;i<4;i++){
+                if(rowY+buttonH>dr.y()+dr.h()-4)break;
+                drawMuted(g,Component.literal(trim(labels[i],labelW-6)),dx,rowY+(buttonH-font.lineHeight)/2);
+                if(i==3)renderTextButton(g,mx,my,valueX,rowY,valueW,buttonH,Component.literal(trim(values[i],valueW-8)),()->openInspectedCloudModel(inspected));
+                else drawText(g,Component.literal(trim(values[i],valueW)),valueX,rowY+(buttonH-font.lineHeight)/2);
+                rowY+=rowStep;
+            }
+        }
+    }
+
+    /** 「打开模型标签」= 切换实例 + 打开模型页：工具条与详情区第 4 行共用这一条路径。 */
+    private void openInspectedCloudModel(CloudInstanceRegistry.CloudInstanceProfile profile){
+        if(profile==null)return;
+        STATE.closedCloudTabs.remove(profile.instanceId());
+        switchCloudInstance(profile);
+        STATE.activeTab=ModelPanelState.Tab.MODEL;
+        init();
+    }
+
+    /** 工具条按钮的 disabled 变体：灰掉且不登记 hit，避免「点了完全没反应」的静默。 */
+    private void cloudToolbarButton(GuiGraphicsExtractor g,int mx,int my,int x,int y,IconGlyph icon,Component label,boolean enabled,Runnable action){
+        if(enabled){toolbarButton(g,mx,my,x,y,icon,label,false,action);return;}
+        int h=uiButtonHeight(),size=this.width<560?11:this.width<800?12:14;
+        roundedSurface(g,x,y,h,h,3,0x06202020,0x12FFFFFF);
+        drawIconScaled(g,icon,x+(h-size)/2,y+(h-size)/2,size);
     }
     private void renderCloudPerformanceReference(GuiGraphicsExtractor g,int mx,int my){
         pageHeader(g,mx,my,settingsText("cloud.performance"),cloudText("account_intro"),this::backFromCloud);

@@ -422,6 +422,11 @@ public final class CloudManagementScreen {
             if (http.errorCode() == CloudErrorCode.ACCOUNT_EXISTS) return "registration_account_exists";
             if (http.errorCode() == CloudErrorCode.IDENTITY_ALREADY_LINKED) return "identity.already_linked";
             if (http.errorCode() == CloudErrorCode.IDENTITY_PROVIDER_UNAVAILABLE) return "identity.provider_unavailable";
+            // 探测阶段的协议/报文错误原本会被折成英文 getMessage()：这里给出可读文案，
+            // PROTOCOL_UNSUPPORTED 必须单独区分，否则「不是同一个 Cloud 协议」看起来像「加不进去」。
+            if (http.errorCode() == CloudErrorCode.PROTOCOL_UNSUPPORTED) return "error.protocol_unsupported";
+            if (http.errorCode() == CloudErrorCode.INSTANCE_MISMATCH) return "error.instance_mismatch";
+            if (http.errorCode() == CloudErrorCode.MALFORMED_MESSAGE) return "error.malformed_response";
         }
         // A host that does not resolve and a certificate that does not verify are
         // the same verdict to the player: this address cannot be reached. Showing
