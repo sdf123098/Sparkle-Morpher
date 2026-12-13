@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Apenas ao passar o mouse",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Selecionado e sob o mouse",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Todos os cartões",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Estático"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Estático",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "O Cloud não respondeu a tempo. Tentar novamente mais tarde costuma funcionar; consulte latest.log se continuar falhando.",
 }

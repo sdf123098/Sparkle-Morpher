@@ -27,11 +27,39 @@ import java.util.Optional;
  * format.</p>
  */
 public final class CloudInstanceRegistry {
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger("SparkleMorpher/Cloud");
+    /** Registry format version; bumped so an already-loaded file is rewritten once. */
+    private static final int REGISTRY_VERSION = 2;
     private static final CloudInstanceProfile BUILTIN_OFFICIAL = new CloudInstanceProfile(
             CloudInstanceConfig.v1("official", URI.create("https://api.micaftic.top")),
             "Official Cloud");
+    /** Apex that still answers; only the built-in official entry is rewritten onto the canonical API host. */
     private static final CloudInstanceConfig PREVIOUS_OFFICIAL = CloudInstanceConfig.v1("official",
             URI.create("https://micaftic.top"));
+    /**
+     * Hosts that used to be this instance and cannot serve a client any more.
+     *
+     * <p>{@code micafic.xyz} was the official domain before the move to
+     * api.micaftic.top; DNS still answers there but the edge never delivers a
+     * response, so every request ends as a client-side timeout.
+     * {@code micaftic.xyz} is the domain before that one and no longer resolves
+     * at all — two letters apart from its successor, so a player who copied it
+     * from an old announcement, or read it wrong once, keeps a dead row forever.
+     * The workers.dev address is a retired Cloudflare deployment. A registry
+     * still carrying any of them can never sign in, so they are rewritten
+     * whatever {@code instance_id} they were stored under.</p>
+     *
+     * <p>Matched by host, not by the whole URI: a trailing port, a trailing
+     * root slash, an upper-case host or a trailing dot are all the same server
+     * and must not escape the repair.</p>
+     */
+    private static final java.util.Set<String> RETIRED_HOSTS = java.util.Set.of(
+            "micafic.xyz",
+            "www.micafic.xyz",
+            "micaftic.xyz",
+            "www.micaftic.xyz",
+            "spm-cloud-official.robinson171.workers.dev");
 
     private final Path file;
     private List<CloudInstanceProfile> profiles = List.of();
@@ -55,8 +83,9 @@ public final class CloudInstanceRegistry {
             if (entries != null && entries.isJsonArray()) {
                 for (JsonElement entry : entries.getAsJsonArray()) {
                     CloudInstanceProfile profile = parseProfile(entry.getAsJsonObject());
-                    if (PREVIOUS_OFFICIAL.equals(profile.instance())) {
-                        profile = new CloudInstanceProfile(BUILTIN_OFFICIAL.instance(), profile.name());
+                    CloudInstanceConfig canonical = canonicalize(profile.instance());
+                    if (!canonical.equals(profile.instance())) {
+                        profile = new CloudInstanceProfile(canonical, profile.name());
                         migrated = true;
                     }
                     loaded.add(profile);
@@ -64,18 +93,60 @@ public final class CloudInstanceRegistry {
             }
             profiles = deduplicate(loaded);
             selectedInstanceId = nullableText(root, "selected_instance_id");
-            if (selectedInstanceId != null && find(selectedInstanceId).isEmpty()) selectedInstanceId = null;
-            if (migrated) save();
+            if (selectedInstanceId != null && find(selectedInstanceId).isEmpty()) {
+                // The selected row was itself a retired origin, so it collapsed into
+                // the built-in official entry. Follow the repair instead of dropping
+                // the selection, otherwise the client starts with no instance at all.
+                selectedInstanceId = migrated && find(BUILTIN_OFFICIAL.instanceId()).isPresent()
+                        ? BUILTIN_OFFICIAL.instanceId()
+                        : null;
+            }
+            // A version bump rewrites the file even when no row needed repair, so the
+            // registry records which migration it has already been through.
+            if (migrated || rootVersion(root) != REGISTRY_VERSION) {
+                try {
+                    save();
+                } catch (IOException | RuntimeException failure) {
+                    // The repaired rows are already in memory. A disk that refuses this
+                    // one rewrite (read-only install, file held by another process) must
+                    // not cost the player the whole registry and the session with it.
+                    LOGGER.warn("Cloud instance registry could not be rewritten after migration: {}", file, failure);
+                }
+            }
         } catch (RuntimeException failure) {
             throw new IOException("Malformed Cloud instance registry: " + file, failure);
         }
+    }
+
+    /**
+     * Map a stored instance onto the origin this client must talk to.
+     *
+     * <p>Two different repairs live here. A retired origin is replaced whatever
+     * its {@code instance_id} is, because it can no longer serve anyone. A live
+     * legacy official origin (the apex) is only rewritten for the built-in
+     * official entry: the same host may legitimately be a player's own
+     * deployment, and that row must keep pointing at whatever the player chose.
+     * </p>
+     */
+    private static CloudInstanceConfig canonicalize(CloudInstanceConfig instance) {
+        if (isRetiredHost(instance.origin())) return BUILTIN_OFFICIAL.instance();
+        if (PREVIOUS_OFFICIAL.equals(instance)) return BUILTIN_OFFICIAL.instance();
+        return instance;
+    }
+
+    private static boolean isRetiredHost(URI origin) {
+        String host = origin.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase(java.util.Locale.ROOT);
+        if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        return RETIRED_HOSTS.contains(host);
     }
 
     public synchronized void save() throws IOException {
         Path parent = file.getParent();
         if (parent != null) Files.createDirectories(parent);
         JsonObject root = new JsonObject();
-        root.addProperty("version", 1);
+        root.addProperty("version", REGISTRY_VERSION);
         if (selectedInstanceId == null) root.add("selected_instance_id", com.google.gson.JsonNull.INSTANCE);
         else root.addProperty("selected_instance_id", selectedInstanceId);
         JsonArray entries = new JsonArray();
@@ -130,9 +201,25 @@ public final class CloudInstanceRegistry {
         return profiles.stream().filter(profile -> profile.instanceId().equals(instanceId)).findFirst();
     }
 
+    /**
+     * Collapse rows that ended up with the same instance id.
+     *
+     * <p>Order matters: migration can turn a retired origin into the canonical
+     * one, leaving two rows keyed {@code official}. The built-in entry must win,
+     * otherwise a stale row written later in the file would undo the repair.</p>
+     */
     private static List<CloudInstanceProfile> deduplicate(List<CloudInstanceProfile> entries) {
         java.util.LinkedHashMap<String, CloudInstanceProfile> unique = new java.util.LinkedHashMap<>();
-        for (CloudInstanceProfile entry : entries) unique.put(entry.instanceId(), entry);
+        for (CloudInstanceProfile entry : entries) {
+            CloudInstanceProfile existing = unique.get(entry.instanceId());
+            if (existing == null) {
+                unique.put(entry.instanceId(), entry);
+            } else if (!isBuiltinOfficial(existing)) {
+                // A repair that produced the canonical entry outranks the stale row
+                // it replaced; two ordinary rows keep the later one, as before.
+                unique.put(entry.instanceId(), entry);
+            }
+        }
         return List.copyOf(unique.values());
     }
 
@@ -161,6 +248,17 @@ public final class CloudInstanceRegistry {
         return object.has(name) && !object.get(name).isJsonNull() && !object.get(name).getAsString().isBlank()
                 ? object.get(name).getAsString()
                 : null;
+    }
+
+    /** Absent or unparsable version means "written before migrations were versioned". */
+    private static int rootVersion(JsonObject root) {
+        try {
+            return root.has("version") && !root.get("version").isJsonNull()
+                    ? root.get("version").getAsInt()
+                    : 0;
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
     }
 
     public record CloudInstanceProfile(CloudInstanceConfig instance, String name) {

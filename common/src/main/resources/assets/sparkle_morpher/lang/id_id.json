@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Saat diarahkan saja",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Dipilih & diarahkan",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Semua kartu",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statis"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statis",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud tidak merespons tepat waktu. Mencoba lagi nanti biasanya berhasil; lihat latest.log jika terus gagal.",
 }

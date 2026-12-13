@@ -132,8 +132,22 @@ public final class CloudManagementScreen {
     private static CompletableFuture<CloudSession> connectOfficialAccount(boolean createIfMissing) {
         try {
             var context = accountContext();
-            if (CloudClientRuntime.state(context.selected().instanceId()) != null)
-                return CompletableFuture.failedFuture(new IllegalStateException(text("connected")));
+            if (CloudClientRuntime.state(context.selected().instanceId()) != null) {
+                // Already signed in. If the game identity was never bound — the state
+                // every pre-fix install is left in — repairing it here is the only
+                // thing "one click" can usefully do; refusing with "connected" tells
+                // the player to go find a separate button they do not know about.
+                // An already-bound identity is left alone: re-binding would spend a
+                // challenge for nothing.
+                return currentIdentityBound(context).thenCompose(bound -> {
+                    if (bound) {
+                        var runtime = context.runtime();
+                        return CompletableFuture.completedFuture(runtime.session());
+                    }
+                    return bindCurrentGameAccount(context)
+                            .thenApply(identity -> context.runtime().session());
+                });
+            }
             return loginWithLinkedGameAccount(context).exceptionallyCompose(failure -> {
                 context.check();
                 Throwable cause = unwrap(failure);
@@ -163,8 +177,22 @@ public final class CloudManagementScreen {
                         return CompletableFuture.failedFuture(cause);
                     }).thenCompose(session -> {
                         context.checkSession(session);
-                        return createIfMissing ? bindCurrentGameAccount(context).thenApply(identity -> session)
-                                : CompletableFuture.completedFuture(session);
+                        // Sign-in alone leaves a player able to log in but unable to
+                        // use the Cloud: every later request answers
+                        // IDENTITY_PROFILE_MISMATCH until the game identity is bound.
+                        // Binding here is what makes "one click" mean one click —
+                        // including the automatic path, which previously stopped at
+                        // the session and left a fresh install permanently unbound.
+                        return bindCurrentGameAccount(context)
+                                .exceptionally(bindFailure -> {
+                                    // The session is valid; a failed bind must not be
+                                    // reported as a failed login, or the player retries
+                                    // the whole flow and burns the identity budget.
+                                    LOGGER.warn("Cloud signed in but the game identity could not be bound",
+                                            unwrap(bindFailure));
+                                    return null;
+                                })
+                                .thenApply(identity -> session);
                     });
                 }
             }
@@ -394,10 +422,26 @@ public final class CloudManagementScreen {
             if (http.errorCode() == CloudErrorCode.ACCOUNT_EXISTS) return "registration_account_exists";
             if (http.errorCode() == CloudErrorCode.IDENTITY_ALREADY_LINKED) return "identity.already_linked";
             if (http.errorCode() == CloudErrorCode.IDENTITY_PROVIDER_UNAVAILABLE) return "identity.provider_unavailable";
+            // 探测阶段的协议/报文错误原本会被折成英文 getMessage()：这里给出可读文案，
+            // PROTOCOL_UNSUPPORTED 必须单独区分，否则「不是同一个 Cloud 协议」看起来像「加不进去」。
+            if (http.errorCode() == CloudErrorCode.PROTOCOL_UNSUPPORTED) return "error.protocol_unsupported";
+            if (http.errorCode() == CloudErrorCode.INSTANCE_MISMATCH) return "error.instance_mismatch";
+            if (http.errorCode() == CloudErrorCode.MALFORMED_MESSAGE) return "error.malformed_response";
         }
+        // A host that does not resolve and a certificate that does not verify are
+        // the same verdict to the player: this address cannot be reached. Showing
+        // the JDK's bare exception name there says nothing they can act on.
         if (cause instanceof java.net.ConnectException
+                || cause instanceof java.net.UnknownHostException
+                || cause instanceof javax.net.ssl.SSLException
                 || cause instanceof java.nio.channels.ClosedChannelException) {
             return "error.connection";
+        }
+        // Transport timeouts are worth a retry, so the message must not read like a
+        // dead server. The retry budget is already spent by the time this is shown.
+        if (cause instanceof java.net.http.HttpTimeoutException
+                || cause instanceof java.net.SocketTimeoutException) {
+            return "error.timeout";
         }
         return null;
     }

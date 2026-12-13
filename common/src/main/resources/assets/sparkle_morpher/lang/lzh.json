@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "唯指所及",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "既選並指",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "盡皆動之",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "靜止不移"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "靜止不移",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及應。稍後再試多可成；若仍不濟，請察 latest.log。",
 }

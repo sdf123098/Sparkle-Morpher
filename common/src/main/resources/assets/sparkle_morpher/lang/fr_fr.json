@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Au survol uniquement",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Sélection et survol",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Toutes les cartes",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statique"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statique",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud n'a pas répondu à temps. Réessayer plus tard fonctionne généralement ; consultez latest.log en cas d'échec persistant.",
 }

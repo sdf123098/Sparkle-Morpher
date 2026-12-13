@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Yalnızca üzerine gelince",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Seçili ve üzerine gelince",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Tüm kartlar",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Sabit"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Sabit",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud zamanında yanıt vermedi. Daha sonra tekrar denemek genellikle işe yarar; sürekli başarısız olursa latest.log dosyasına bakın.",
 }

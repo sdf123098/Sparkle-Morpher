@@ -34,13 +34,152 @@ import com.micaftic.morpher.core.api.network.upload.ModelUploadTransport;
  * destinations by this class.</p>
  */
 public final class CloudHttpClient {
+    /**
+     * Per-attempt budget for small control requests: auth, discovery, metadata.
+     *
+     * <p>Two attempts plus backoff must finish inside the edge's ~12 s window
+     * before it answers a stalled origin, and a healthy origin answers in about
+     * 2.5 s from a consumer line, so this leaves room for a slow one.</p>
+     */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(6);
+    /**
+     * Per-attempt budget for binary payloads. A model asset can be tens of
+     * megabytes, so it must not be judged with the control-request budget.
+     */
+    private static final Duration TRANSFER_TIMEOUT = Duration.ofMinutes(5);
+    private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(5);
+    /** Attempts per request, including the first: 6 s + 300 ms + 6 s ≈ 12.3 s worst case. */
+    private static final int ATTEMPTS = 2;
+    private static final long RETRY_BASE_MILLIS = 300;
+
+    /** Scheduling only: a retry never blocks a thread while it waits. */
+    private static final java.util.concurrent.ScheduledExecutorService RETRY_SCHEDULER =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "SPM-Cloud-Retry");
+                thread.setDaemon(true);
+                return thread;
+            });
+
     private <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
-        return com.micaftic.morpher.core.network.NetworkAccess.cloud(() -> httpClient.sendAsync(request, handler));
+        var chain = new RetryingResponse<T>();
+        send(chain, request, handler, 1);
+        return chain;
     }
 
+    /**
+     * Send one attempt and decide whether the request may be sent again.
+     *
+     * <p>Only a lost request is retried: a timeout, a refused or reset
+     * connection, a closed channel. An HTTP status is never retried, even a
+     * 502/503/504 — a status is an answer, and the layers that own recovery
+     * (catalog cold start, the download queue) already re-schedule with their
+     * own budget. Retrying here would multiply their backoff.</p>
+     */
+    private <T> void send(RetryingResponse<T> chain, HttpRequest request,
+                          HttpResponse.BodyHandler<T> handler, int attempt) {
+        if (chain.stopped()) return;
+        CompletableFuture<HttpResponse<T>> call =
+                com.micaftic.morpher.core.network.NetworkAccess.cloud(() -> httpClient.sendAsync(request, handler));
+        chain.attempt(call);
+        call.whenComplete((response, failure) -> {
+            chain.finished();
+            // Cancellation already settled the chain; a late completion must not revive it.
+            if (chain.stopped()) return;
+            if (failure == null) {
+                chain.complete(response);
+                return;
+            }
+            Throwable cause = unwrapTransport(failure);
+            // A preset change or privacy switch cancels in-flight work on purpose.
+            // A verdict from the origin, a permanent fault, a body that cannot be
+            // produced twice, or the last attempt all surface immediately.
+            if (cause instanceof com.micaftic.morpher.core.network.NetworkAccess.Disabled
+                    || cause instanceof java.util.concurrent.CancellationException
+                    || attempt >= ATTEMPTS
+                    || !replayable(request)
+                    || !isTransientFailure(cause)) {
+                chain.completeExceptionally(cause);
+                return;
+            }
+            RETRY_SCHEDULER.schedule(() -> send(chain, request, handler, attempt + 1),
+                    RETRY_BASE_MILLIS << (attempt - 1), java.util.concurrent.TimeUnit.MILLISECONDS);
+        });
+    }
 
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
-    private static final Duration UPLOAD_TIMEOUT = Duration.ofMinutes(5);
+    /**
+     * Retry chain that forwards cancellation to the attempt in flight.
+     *
+     * <p>A display download is cancelled when the account, world or screen goes
+     * away, and that cancel has to reach the HTTP exchange or the body keeps
+     * streaming. A plain {@code thenCompose} chain swallows it, so the chain
+     * holds the current attempt and cancels it directly.</p>
+     */
+    private static final class RetryingResponse<T> extends CompletableFuture<HttpResponse<T>> {
+        private volatile CompletableFuture<?> inFlight;
+        private volatile boolean stopped;
+
+        void attempt(CompletableFuture<?> next) {
+            inFlight = next;
+            if (stopped || isCancelled()) next.cancel(true);
+        }
+
+        void finished() { inFlight = null; }
+
+        boolean stopped() { return stopped || isCancelled(); }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            stopped = true;
+            CompletableFuture<?> current = inFlight;
+            if (current != null) current.cancel(mayInterruptIfRunning);
+            return super.cancel(mayInterruptIfRunning);
+        }
+    }
+
+    /**
+     * Only a request that can be produced twice is retried.
+     *
+     * <p>GET and HEAD carry no state, PUT and DELETE are idempotent by
+     * definition, and a POST is retried only when the caller supplied an
+     * {@code Idempotency-Key}. Registration and session creation carry neither,
+     * so a timeout there surfaces instead of creating a duplicate or answering
+     * "account exists" about the account the player just made.</p>
+     */
+    private static boolean replayable(HttpRequest request) {
+        String method = request.method().toUpperCase(java.util.Locale.ROOT);
+        return "GET".equals(method) || "HEAD".equals(method) || "PUT".equals(method) || "DELETE".equals(method)
+                || request.headers().firstValue("Idempotency-Key").isPresent();
+    }
+
+    /**
+     * Failures that mean "the request was lost", never "the answer is no".
+     *
+     * <p>{@code UnknownHostException} is excluded on purpose: a host that does
+     * not resolve will not resolve on a second attempt, and retrying it only
+     * multiplies the DNS miss. {@code SSLException} is excluded for the same
+     * reason — a certificate verdict does not change because it was asked
+     * twice, and retrying it would hide a real problem behind a timeout
+     * message.</p>
+     */
+    private static boolean isTransientFailure(Throwable failure) {
+        return failure instanceof java.net.http.HttpTimeoutException
+                || failure instanceof java.net.SocketTimeoutException
+                || failure instanceof java.net.SocketException
+                || failure instanceof java.nio.channels.ClosedChannelException
+                || failure instanceof java.io.EOFException;
+    }
+
+    /** Peel the wrappers the JDK and CompletableFuture add so the cause can be classified. */
+    private static Throwable unwrapTransport(Throwable failure) {
+        Throwable current = failure;
+        while ((current instanceof CompletionException
+                || current instanceof java.util.concurrent.ExecutionException)
+                && current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
     public static final String CLIENT_VERSION_HEADER = "X-SPM-Client-Version";
     public static final String FALLBACK_CLIENT_VERSION = "2.4.0";
 
@@ -152,6 +291,8 @@ public final class CloudHttpClient {
                 String label = name == null || name.isBlank() ? probe.origin().getHost() : name.trim();
                 return new CloudInstanceRegistry.CloudInstanceProfile(info.config(), label);
             } catch (CloudHttpException failure) {
+                // 协议 / 实例不匹配必须原样上抛：UI 侧按 errorCode 转成可读文案，
+                // 折进下面的 MALFORMED_MESSAGE 会让「不是同一个 Cloud 协议」看起来像「地址填错」。
                 throw failure;
             } catch (RuntimeException failure) {
                 throw new CloudHttpException(200, CloudErrorCode.MALFORMED_MESSAGE, "Malformed Cloud instance response");
@@ -188,7 +329,9 @@ public final class CloudHttpClient {
     }
 
     public CompletableFuture<String> getJson(String path) {
-        return getBytes(path, null, null).thenCompose(response -> {
+        // Metadata, not a payload: it must be judged with the control budget, or a
+        // stalled directory query would hold the UI for the transfer timeout.
+        return getBytes(path, null, null, REQUEST_TIMEOUT).thenCompose(response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return CompletableFuture.failedFuture(httpFailure(response));
             }
@@ -363,7 +506,11 @@ public final class CloudHttpClient {
     }
 
     public CompletableFuture<HttpResponse<byte[]>> getBytes(String path, String range, String ifNoneMatch) {
-        HttpRequest.Builder builder = requestBuilder(path).timeout(REQUEST_TIMEOUT).header("Accept", "application/octet-stream");
+        return getBytes(path, range, ifNoneMatch, TRANSFER_TIMEOUT);
+    }
+
+    private CompletableFuture<HttpResponse<byte[]>> getBytes(String path, String range, String ifNoneMatch, Duration budget) {
+        HttpRequest.Builder builder = requestBuilder(path).timeout(budget).header("Accept", "application/octet-stream");
         if (range != null && !range.isBlank()) {
             builder.header("Range", range);
         }
@@ -378,7 +525,7 @@ public final class CloudHttpClient {
     /** Binary download with a hard memory budget; the declared length is checked before the body is read. */
     public CompletableFuture<HttpResponse<byte[]>> getBoundedBytes(String path, long maximumBytes) {
         long generation = CloudClientRuntime.displayGeneration();
-        return displayResponse(sendAsync(requestBuilder(path).timeout(REQUEST_TIMEOUT)
+        return displayResponse(sendAsync(requestBuilder(path).timeout(TRANSFER_TIMEOUT)
                 .header("Accept", "application/octet-stream").GET().build(), boundedBinaryHandler(maximumBytes)), generation);
     }
 
@@ -396,7 +543,7 @@ public final class CloudHttpClient {
             throw new IllegalArgumentException("Invalid public thumbnail path");
         }
         HttpRequest request = HttpRequest.newBuilder(instance.apiUri(path))
-                .timeout(REQUEST_TIMEOUT)
+                .timeout(TRANSFER_TIMEOUT)
                 .header("Accept", "image/png")
                 .GET()
                 .build();
@@ -459,7 +606,9 @@ public final class CloudHttpClient {
     /** Rechecks ACL before accepting a resident resource; never buffers model bytes. */
     public CompletableFuture<Boolean> authorizeAsset(String path, String sha256) {
         String etag = "\"" + sha256 + "\"";
-        var request = requestBuilder(path).timeout(REQUEST_TIMEOUT)
+        // The usual answer is an empty 304, but a 200 streams the model, which makes
+        // this a transfer rather than a control request.
+        var request = requestBuilder(path).timeout(TRANSFER_TIMEOUT)
                 .header("If-None-Match", etag).GET().build();
         long policyEpoch = com.micaftic.morpher.core.network.NetworkAccess.state().epoch();
         return trackDisplay(sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())).thenApply(response -> {

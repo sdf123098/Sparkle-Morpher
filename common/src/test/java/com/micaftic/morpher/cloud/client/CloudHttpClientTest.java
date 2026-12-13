@@ -319,4 +319,151 @@ class CloudHttpClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void retriesOneLostGetAndDeliversTheSecondAnswer() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/scopes", exchange -> {
+            byte[] json = "{\"scopes\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            var probe = new ProbeClient(delegate, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                    1, () -> new java.net.http.HttpTimeoutException("request timed out"));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, probe);
+            assertEquals("{\"scopes\":[]}", client.getJson("/v1/scopes").get(10, TimeUnit.SECONDS));
+            assertEquals(2, probe.attempts.get(), "a lost GET must be sent twice, not once and not three times");
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void doesNotRetryAGatewayFailureBecauseTheCallerOwnsRecovery() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicLong requests = new AtomicLong();
+        server.createContext("/v1/scopes", exchange -> {
+            requests.incrementAndGet();
+            if (requests.get() == 1) { exchange.sendResponseHeaders(503, -1); exchange.close(); return; }
+            byte[] json = "{\"scopes\":[]}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            HttpClient local = new LoopbackClient(delegate, URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, local);
+            assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> client.getJson("/v1/scopes").get(10, TimeUnit.SECONDS));
+            // A status is an answer, not a lost request: catalog cold start and the
+            // download queue re-schedule with their own budget. Retrying here would
+            // multiply their backoff and hide which layer recovered.
+            assertEquals(1, requests.get(), "a 503 must reach the caller, not be retried in transport");
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void doesNotRetryAPostThatCannotBeReplayed() throws Exception {
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            var probe = new ProbeClient(delegate, URI.create("http://127.0.0.1:1"),
+                    1, () -> new java.net.http.HttpTimeoutException("request timed out"));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, probe);
+            // Session creation carries no Idempotency-Key; a second attempt could create
+            // a duplicate session or answer "account exists" about a fresh registration.
+            assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> client.postJson("/v1/sessions", "{}").get(10, TimeUnit.SECONDS));
+            assertEquals(1, probe.attempts.get(), "a non-replayable POST must not be sent twice");
+        }
+    }
+
+    @Test
+    void doesNotRetryANameThatDoesNotResolve() throws Exception {
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            var probe = new ProbeClient(delegate, URI.create("http://127.0.0.1:1"),
+                    9, () -> new java.net.UnknownHostException("micafic.xyz"));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, probe);
+            assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> client.getJson("/v1/scopes").get(10, TimeUnit.SECONDS));
+            // Retrying a DNS miss repeats the miss; the address migration is what fixes it.
+            assertEquals(1, probe.attempts.get(), "an unresolvable host must fail on the first attempt");
+        }
+    }
+
+    @Test
+    void metadataKeepsTheControlBudgetWhileBinaryContentKeepsTheTransferBudget() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/scopes", exchange -> {
+            byte[] json = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/v1/blob", exchange -> {
+            byte[] bytes = new byte[]{1, 2, 3};
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try (HttpClient delegate = HttpClient.newHttpClient()) {
+            var probe = new ProbeClient(delegate, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
+                    0, () -> new AssertionError("no failure expected"));
+            CloudHttpClient client = new CloudHttpClient(INSTANCE, probe);
+            client.getJson("/v1/scopes").get(10, TimeUnit.SECONDS);
+            assertTrue(probe.lastTimeout.compareTo(Duration.ofSeconds(10)) <= 0,
+                    "a metadata request must not inherit the transfer budget");
+            client.getBytes("/v1/blob", null, null).get(10, TimeUnit.SECONDS);
+            assertTrue(probe.lastTimeout.compareTo(Duration.ofMinutes(1)) >= 0,
+                    "a payload must not be judged with the control budget");
+        } finally { server.stop(0); }
+    }
+
+    /**
+     * Fails the first {@code failures} exchanges with a supplied transport error,
+     * then behaves like {@link LoopbackClient}. Records every attempt and the
+     * timeout the client asked for, so a test can assert both.
+     */
+    private static final class ProbeClient extends HttpClient {
+        private final HttpClient delegate;
+        private final URI origin;
+        private final int failures;
+        private final java.util.function.Supplier<Throwable> failure;
+        final java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        volatile Duration lastTimeout;
+
+        ProbeClient(HttpClient delegate, URI origin, int failures, java.util.function.Supplier<Throwable> failure) {
+            this.delegate = delegate;
+            this.origin = origin;
+            this.failures = failures;
+            this.failure = failure;
+        }
+
+        @Override public Optional<CookieHandler> cookieHandler() { return delegate.cookieHandler(); }
+        @Override public Optional<Duration> connectTimeout() { return delegate.connectTimeout(); }
+        @Override public Redirect followRedirects() { return delegate.followRedirects(); }
+        @Override public Optional<ProxySelector> proxy() { return delegate.proxy(); }
+        @Override public SSLContext sslContext() { return delegate.sslContext(); }
+        @Override public SSLParameters sslParameters() { return delegate.sslParameters(); }
+        @Override public Optional<Authenticator> authenticator() { return delegate.authenticator(); }
+        @Override public Version version() { return delegate.version(); }
+        @Override public Optional<Executor> executor() { return delegate.executor(); }
+        @Override public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+                HttpRequest request, HttpResponse.BodyHandler<T> handler) {
+            lastTimeout = request.timeout().orElse(Duration.ofMinutes(30));
+            if (attempts.incrementAndGet() <= failures) return CompletableFuture.failedFuture(failure.get());
+            HttpRequest.Builder builder = HttpRequest.newBuilder(origin.resolve(request.uri().getRawPath()));
+            request.headers().map().forEach((key, values) -> values.forEach(value -> builder.header(key, value)));
+            builder.method(request.method(), request.bodyPublisher().orElse(HttpRequest.BodyPublishers.noBody()));
+            return delegate.sendAsync(builder.build(), handler);
+        }
+        @Override public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+                HttpRequest request, HttpResponse.BodyHandler<T> handler, HttpResponse.PushPromiseHandler<T> push) {
+            return sendAsync(request, handler);
+        }
+    }
 }

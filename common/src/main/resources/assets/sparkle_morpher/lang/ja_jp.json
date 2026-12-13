@@ -1384,5 +1384,6 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "ホバー時のみ",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "選択中とホバー時",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "すべてのカード",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "静止"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "静止",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud が時間内に応答しませんでした。少し待って再試行すると成功することが多いです。繰り返し失敗する場合は latest.log を確認してください。",
 }
