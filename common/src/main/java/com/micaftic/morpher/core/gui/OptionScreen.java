@@ -159,7 +159,9 @@ public abstract class OptionScreen extends Screen {
             cancelBtn = new FooterButton(panelRight - btnW, footerY, btnW, btnH, Component.translatable("gui.sparkle_morpher.config.cancel"), this::onCancel, RoulettePanelStyle.Glyph.CANCEL);
             saveBtn = new FooterButton(cancelBtn.getX() - btnW - gap, footerY, btnW, btnH, Component.translatable("gui.sparkle_morpher.config.save"), this::onSave, RoulettePanelStyle.Glyph.SAVE);
             applyBtn = new FooterButton(saveBtn.getX() - btnW - gap, footerY, btnW, btnH, Component.translatable("gui.sparkle_morpher.config.apply"), this::onApply, RoulettePanelStyle.Glyph.APPLY);
-            undoBtn = new FooterButton(panelLeft, footerY, btnW, btnH, Component.translatable("gui.sparkle_morpher.config.undo"), this::onUndo, RoulettePanelStyle.Glyph.RELOAD);
+            // 撤销用图集里真正画着回头箭头的那一格（历史命名叫 MINUS），
+            // 环形箭头留给刷新：两者同屏时不能再混。
+            undoBtn = new FooterButton(panelLeft, footerY, btnW, btnH, Component.translatable("gui.sparkle_morpher.config.undo"), this::onUndo, RoulettePanelStyle.Glyph.MINUS);
             addRenderableWidget(undoBtn);
             addRenderableWidget(applyBtn);
             addRenderableWidget(saveBtn);
