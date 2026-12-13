@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Mise à jour de la visibilité : %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "Toutes les textures",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Impossible de se connecter à Cloud. Vérifiez le réseau et le proxy du lanceur ; consultez latest.log pour les détails.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud n'a pas répondu à temps. Réessayer plus tard fonctionne généralement ; consultez latest.log en cas d'échec persistant.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Échec du téléchargement du modèle Cloud : %s",
   "gui.sparkle_morpher.import.error.local_storage": "Impossible d’accéder au stockage local. Vérifiez les permissions et l’espace libre.",
   "gui.sparkle_morpher.import.state.importing": "Envoi en cours…",

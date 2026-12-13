@@ -759,6 +759,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Updating visibility: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "All textures",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Cannot connect to Cloud. Check your network and launcher proxy settings; see latest.log for details.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud did not respond in time. Retrying later usually works; see latest.log if it keeps failing.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud model download failed: %s",
   "gui.sparkle_morpher.import.error.local_storage": "Cannot access local storage. Check file permissions and free space.",
   "gui.sparkle_morpher.import.state.importing": "Uploading…",

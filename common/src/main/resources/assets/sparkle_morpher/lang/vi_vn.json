@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "Đang cập nhật chế độ hiển thị: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "Tất cả kết cấu",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Không thể kết nối Cloud. Kiểm tra mạng và proxy của trình khởi chạy; xem latest.log để biết chi tiết.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud không phản hồi kịp. Thử lại sau thường sẽ thành công; xem latest.log nếu vẫn tiếp tục lỗi.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Tải xuống mô hình Cloud thất bại: %s",
   "gui.sparkle_morpher.import.error.local_storage": "Không thể truy cập bộ nhớ cục bộ. Kiểm tra quyền tệp và dung lượng trống.",
   "gui.sparkle_morpher.import.state.importing": "Đang tải lên…",

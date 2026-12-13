@@ -732,6 +732,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "공개 설정 변경 중: %s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "모든 텍스처",
   "gui.sparkle_morpher.cloud.manage.error.connection": "Cloud에 연결할 수 없습니다. 네트워크와 런처 프록시 설정을 확인하세요. 자세한 내용은 latest.log를 확인하세요.",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud가 제때 응답하지 않았습니다. 잠시 후 다시 시도하면 보통 성공합니다. 계속 실패하면 latest.log를 확인하세요.",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud 모델 다운로드 실패: %s",
   "gui.sparkle_morpher.import.error.local_storage": "로컬 저장소에 접근할 수 없습니다. 파일 권한과 여유 공간을 확인하세요.",
   "gui.sparkle_morpher.import.state.importing": "업로드 중…",
