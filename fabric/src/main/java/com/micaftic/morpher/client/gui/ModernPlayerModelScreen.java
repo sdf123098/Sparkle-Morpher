@@ -319,6 +319,13 @@ public class ModernPlayerModelScreen extends Screen {
      */
     private static final IconGlyph RESOURCE_REFRESH_ICON = IconGlyph.REFRESH;
     private static final IconGlyph RESOURCE_PREVIEWS_ICON = IconGlyph.TEXTURE;
+    /**
+     * Cloud 实例页工具条。{@code SITES} 与 {@code GLOBE} 画的是同一颗地球，这一排曾经同时
+     * 出现两颗（打开模型标签 / 世界与访问范围）；模型标签改用 {@code MODEL}，同排不再有同形图标。
+     */
+    private static final IconGlyph[] CLOUD_INSTANCE_TOOL_ICONS = {
+            IconGlyph.PLUS, IconGlyph.REFRESH, IconGlyph.EDIT, IconGlyph.DELETE,
+            IconGlyph.CHECK, IconGlyph.MODEL, IconGlyph.USER, IconGlyph.GLOBE};
     private static boolean resourceToolIconsVerified;
 
     /**
@@ -332,6 +339,15 @@ public class ModernPlayerModelScreen extends Screen {
                 || (RESOURCE_REFRESH_ICON.u == RESOURCE_PREVIEWS_ICON.u && RESOURCE_REFRESH_ICON.v == RESOURCE_PREVIEWS_ICON.v)) {
             throw new AssertionError("Resource toolbar would draw two identical ring arrows: "
                     + RESOURCE_REFRESH_ICON + " vs " + RESOURCE_PREVIEWS_ICON);
+        }
+        // 同一排里出现两格相同的图标，玩家只会认错；这条把实例工具条也锁住。
+        for (int first = 0; first < CLOUD_INSTANCE_TOOL_ICONS.length; first++) {
+            for (int second = first + 1; second < CLOUD_INSTANCE_TOOL_ICONS.length; second++) {
+                if (CLOUD_INSTANCE_TOOL_ICONS[first] == CLOUD_INSTANCE_TOOL_ICONS[second]) {
+                    throw new AssertionError("Cloud instance toolbar repeats "
+                            + CLOUD_INSTANCE_TOOL_ICONS[first] + " at " + first + " and " + second);
+                }
+            }
         }
     }
 
@@ -1657,7 +1673,9 @@ public class ModernPlayerModelScreen extends Screen {
      *
      * <p>缩放取「封面高 × {@link ModelPickerLayout#CARD_FIGURE_SCALE}」——与右侧详情栏同一比例，
      * 保证整只模型落进卡面而不被上沿裁掉；预览盒用整块封面（而非居中正方形），
-     * 竖卡才不会在上下留出空档。</p>
+     * 竖卡才不会在上下留出空档。内置 default 模型比常规模型高约 12%，只有它用更小的比例
+     * （{@link ModelPickerLayout#figureScale(int, float)}）；不按包围盒自动适配，因为同一只模型的
+     * 裸包围盒会把发光特效骨和刀光拖尾算进去，那样缩出来其它模型全都变小。</p>
      */
     private boolean renderCardFigure(GuiGraphicsExtractor g, int slot, String modelId, ModelAssembly asm, int cx, int cy, int cw, int coverH, boolean hover, boolean selected) {
         try {
@@ -1691,7 +1709,9 @@ public class ModernPlayerModelScreen extends Screen {
                 this.controller.markModelUsed(modelId);
                 entity.getAnimationStateMachine().setQueuedAnimation(animation);
             }
-            float scale=ModelPickerLayout.figureScale(coverH);
+            // 只有内置 default 模型用更小的比例：它比常规模型高约 12%（头顶发饰 + 角），
+            // 通用比例会让它顶出卡片上沿。其余模型维持原比例，避免「为了一个模型把大家缩一圈」。
+            float scale=ModelPickerLayout.figureScale(coverH,ModelPickerLayout.cardFigureScaleFor(modelId));
             boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,cx+cw/2.0f,cy+coverH-3.0f,
                     scale,shouldAnimate?cardPartialTick:0.0f,entity,RendererManager.getPlayerRenderer(),
                     disableRotation,true,disableRotation?180.0f:176.0f,0.0f,false,GuiModelRenderer.DollOptions.GUI_PREVIEW,key,revision,refresh);
@@ -5225,14 +5245,15 @@ public class ModernPlayerModelScreen extends Screen {
         var r=scene.control(index);return new FinalUiLayout.Rect(r.x()+cloudBodyShiftX(),r.y()+cloudBodyShiftY(),r.w(),r.h());
     }
     private void renderInstancesReference(GuiGraphicsExtractor g,int mx,int my,float pt){
+        verifyResourceToolIcons();
         var a=FinalUiLayout.scene("instances",this.width,this.height);
         pageHeader(g,mx,my,cloudText("instances"),Component.empty(),this::backFromCloud);var sr=cloudSceneControl(a,0);renderReferenceField(g,mx,my,pt,instanceSearchBox,sr.x(),sr.y(),sr.w(),sr.h());
         var registry=CloudManagementScreen.management().registry();var profiles=registry.profiles().stream().filter(p->(CloudManagementScreen.displayName(p)+" "+p.instance().origin()).toLowerCase(Locale.ROOT).contains(instanceSearchDraft.toLowerCase(Locale.ROOT))).toList();
         var inspected=registry.find(inspectedInstanceId).orElseGet(()->registry.selected().orElse(null));
-        IconGlyph[] icons={IconGlyph.PLUS,IconGlyph.REFRESH,IconGlyph.EDIT,IconGlyph.DELETE,IconGlyph.CHECK,IconGlyph.SITES,IconGlyph.USER,IconGlyph.GLOBE};
+        IconGlyph[] icons=CLOUD_INSTANCE_TOOL_ICONS;
         // 「刷新实例信息」必须是重新探测，不能和「选择当前实例」共用同一段回调。
         Runnable[] actions={this::openCloudInstanceForm,()->refreshCloudInstance(inspected),()->{if(inspected!=null){openCloudInstanceForm();editingCloudInstance=true;cloudAddressDraft=inspected.instance().origin().toString();cloudNameDraft=CloudManagementScreen.displayName(inspected);init();}},()->{if(inspected!=null&&!CloudInstanceRegistry.isBuiltinOfficial(inspected)){selectCloudInstance(inspected);removeCloudInstance();}},()->{if(inspected!=null){selectCloudInstance(inspected);init();}},()->openInspectedCloudModel(inspected),()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.ACCOUNT);}},()->{if(inspected!=null){selectCloudInstance(inspected);setCloudAccountPage(CloudAccountPage.SCOPES);refreshCloudScopes();}}};
-        String[] keys={"add_instance","refresh_scopes","instance_management","remove_instance","selected","instances","account","scopes"};
+        String[] keys={"add_instance","refresh_instance","edit_instance","remove_instance","select_instance","open_models","account","scopes"};
         for(int i=0;i<8;i++){
             var b=cloudSceneControl(a,i+1);
             // 内置官方实例不可删除：给 disabled 态（灰、不登记 hit），而不是点了没反应。

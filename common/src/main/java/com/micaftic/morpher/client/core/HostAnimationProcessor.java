@@ -185,6 +185,12 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private boolean mirrorClockStarted;
     private long mirrorClockLastNanos;
     private long mirrorClockPhase;
+    /**
+     * Wall-clock anchor of the previous GUI-preview evaluation, or {@code <= 0} before the first one.
+     * Separate from the animation mirror on purpose: the mirror follows the core's bookkeeping, while
+     * the preview catch-up must follow real elapsed time exactly once.
+     */
+    private long lastPreviewWallNanos = -1L;
     private boolean hasAfterFrameHooks;
     private boolean hasPlayerInitScripts;
     private boolean hasSoundOverrideScripts;
@@ -517,25 +523,54 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
         boolean isPreviewAnimatable = this.animatable instanceof com.micaftic.morpher.client.entity.IPreviewAnimatable;
         boolean cardPreview = isCardPreview();
-        int maxStepsPerFrame = isPreviewAnimatable ? 1 : HostAnimatable.configuredAnimationStepBudget();
+        // GUI previews do NOT re-evaluate once per render frame: the detail pane does, but a model-list
+        // card only re-renders its cached texture when CardPreviewRefreshBudget admits it — the animation
+        // revision is `now / ANIMATION_INTERVAL` (100 ms, i.e. ~10 Hz). A constant one-step ceiling
+        // (1c094804 "lighten card previews") therefore advanced the 60 Hz clock by 1/60 s per *refresh*
+        // and dropped the other five steps: HostAnimationStepBudget moves the clock base forward to
+        // target - maxSteps, so the remainder is lost, not deferred. Ten refreshes per second then
+        // advanced 0.167 s of animation per real second — the 6x slow motion users reported.
+        // Fix the time base instead of the refresh rate: ask for the steps the elapsed *wall* time
+        // requires and keep the measured-cost policy as the cap, so a cheap preview tracks real time
+        // while an expensive one stays inside the frame budget. The anchor is System.nanoTime() rather
+        // than the mirrored clock: the mirror is moved by the core and by the cost policy, so an
+        // evaluation that happens twice inside one refresh window could be handed the same catch-up
+        // twice and play at double speed — which is what a wall-clock anchor cannot do.
+        long previewWallNanos = isPreviewAnimatable ? System.nanoTime() : 0L;
+        int maxStepsPerFrame;
+        if (isPreviewAnimatable) {
+            long elapsed = this.lastPreviewWallNanos <= 0L ? 0L : previewWallNanos - this.lastPreviewWallNanos;
+            this.lastPreviewWallNanos = previewWallNanos;
+            maxStepsPerFrame = HostAnimationStepBudget.previewStepsForElapsed(elapsed);
+        } else {
+            maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+        }
         if ((frameId & 63L) == 0L) {
             // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
             // few times a second so a settings change applies without a restart. The bridge resolves
             // the reflective handle once and skips an unchanged value, so this is not a per-frame cost.
             TimelineBudgetBridge.apply(HostAnimatable.configuredTimelineInstructionBudget());
         }
-        if (maxStepsPerFrame <= 0 && this.mirrorClockStarted) {
-            // No explicit setting: derive the ceiling from this animatable's measured cost per 60 Hz
-            // step. A cheap model measures a small cost and keeps the full catch-up, so this changes
-            // nothing for it; an expensive one (火花v1.0: ~5.7 ms/step) stops asking for 12 steps it
-            // cannot afford, which is what produced the 70–203 ms frames and the STEPS budget failure.
+        // A GUI preview already knows exactly how many steps real time needs, so the measured cost may
+        // NOT cap it: capping would take steps away from a clock that is otherwise on real time, which
+        // is the "starts normal, then slows down" report (the cost estimate only settles after the
+        // first frames). If a preview is too expensive, its own refresh budget lowers how often it runs.
+        if (this.mirrorClockStarted && maxStepsPerFrame <= 0) {
+            // Derive the ceiling from this animatable's measured cost per 60 Hz step. Without an explicit
+            // setting this is the whole decision: a cheap model measures a small cost and keeps the full
+            // catch-up, so this changes nothing for it; an expensive one (火花v1.0: ~5.7 ms/step) stops
+            // asking for 12 steps it cannot afford, which is what produced the 70–203 ms frames and the
+            // STEPS budget failure. A GUI preview already knows how many steps real time requires, so the
+            // measured cost only caps that number — it never raises it.
             long interval = Math.max(0L, nowNanos - this.mirrorClockLastNanos);
-            maxStepsPerFrame = this.frameCost.ceilingFor(interval, this.lastFrameCoreNanos,
+            int affordable = this.frameCost.ceilingFor(interval, this.lastFrameCoreNanos,
                     this.lastFrameExecutedSteps, this.lastFrameBudgetUsed, FRAME_BUDGET_STEPS, 0);
+            maxStepsPerFrame = maxStepsPerFrame <= 0 ? affordable : Math.min(maxStepsPerFrame, affordable);
         }
         if (maxStepsPerFrame > 0 && this.mirrorClockStarted) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
-                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId);
+                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId,
+                    !isPreviewAnimatable);
             nowNanos = clamp.nanos();
             if (clamp.report()) {
                 reportDroppedAnimationSteps(clamp.droppedSteps());
