@@ -56,8 +56,17 @@ final class ModelPickerLayout {
      *
      * <p>取值来自右侧详情栏长期验证过的比例（原 {@code Math.min(54, h * 0.43f)}）：
      * 系数偏大会让模型超出卡片上沿被裁掉（表现为「头部被遮挡」），偏小则填不满卡面。</p>
+     *
+     * <p>这个常数假设模型 ≤ 2.33 格高。内置 default 模型到 2.62 格，会顶出卡片上沿，因此它单独
+     * 用 {@link #CARD_FIGURE_SCALE_TALL_BUILTIN}；其它模型一律用这个值，不为个别模型把大家缩一圈。</p>
      */
     static final float CARD_FIGURE_SCALE = 0.43f;
+    /**
+     * 内置 default 模型（以及同几何的 Steve/Alex）专用的比例。
+     *
+     * <p>2.62 格 × 0.35 ≈ 0.92 个封面高，留出约 8% 头顶余量；再大就会被卡片上沿裁掉发饰。</p>
+     */
+    static final float CARD_FIGURE_SCALE_TALL_BUILTIN = 0.35f;
     /** 小人缩放的下限（像素）。仅作为偏好下限，实际还会被封面高夹住。 */
     static final int CARD_FIGURE_MIN = 16;
     static final int CARD_FIGURE_MAX = 64;
@@ -66,8 +75,30 @@ final class ModelPickerLayout {
      * 卡片内小人缩放（像素）。恒 ≤ 封面高：否则模型会超出卡面上沿被裁（头部被遮挡）。
      */
     static int figureScale(int coverH) {
-        int preferred = clamp(Math.round(coverH * CARD_FIGURE_SCALE), CARD_FIGURE_MIN, CARD_FIGURE_MAX);
+        return figureScale(coverH, CARD_FIGURE_SCALE);
+    }
+
+    /** Same fit with an explicit ratio: only the built-in tall models need a different one. */
+    static int figureScale(int coverH, float ratio) {
+        int preferred = clamp(Math.round(coverH * ratio), CARD_FIGURE_MIN, CARD_FIGURE_MAX);
         return Math.max(1, Math.min(preferred, coverH));
+    }
+
+    /**
+     * Per-model ratio for the card figure.
+     *
+     * <p>The built-in default model (and the Steve/Alex models that share its geometry) reaches
+     * 2.62 blocks at the ahoge and horns, while every other pack stays under 2.33 — the height
+     * {@link #CARD_FIGURE_SCALE} assumes. Only those get the smaller ratio; measuring a bounding
+     * box instead was tried and made every other card smaller, because the same models carry
+     * glow bones and slash trails far outside the body.</p>
+     */
+    static float cardFigureScaleFor(String modelId) {
+        if (modelId == null) return CARD_FIGURE_SCALE;
+        String id = modelId.toLowerCase(java.util.Locale.ROOT);
+        return id.equals("default") || id.equals("misc/2_steve") || id.equals("misc/1_alex")
+                ? CARD_FIGURE_SCALE_TALL_BUILTIN
+                : CARD_FIGURE_SCALE;
     }
     /** AUTO 判定：进入卡片模式所需的最小列表区尺寸。 */
     static final int CARDS_MIN_W = 150;

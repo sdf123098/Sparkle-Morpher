@@ -69,6 +69,58 @@ public final class HostAnimationStepBudget {
     private int dropEvents;
 
     /**
+     * Steps one GUI preview evaluation may execute: spm-core's own catch-up ceiling
+     * ({@code AnimationFrameCostPolicy.MAX_STEPS_PER_FRAME}, i.e. {@code maximumCatchUp}).
+     */
+    public static final int MAX_PREVIEW_STEPS = 12;
+
+    /**
+     * Step ceiling for one GUI preview evaluation that keeps the animation clock on real time.
+     *
+     * <p>Why a GUI preview needs its own rule: a preview is not evaluated once per render frame. The
+     * model-list card re-renders its cached texture only when {@code CardPreviewRefreshBudget} admits
+     * it, and its animation revision is {@code now / ANIMATION_INTERVAL} — 100 ms, i.e. ~10 Hz. A
+     * constant one-step ceiling then advances the 60 Hz clock by {@code 1/60 s} per <em>refresh</em>
+     * and {@link #clamp} discards the rest (the base moves to {@code target - maxSteps}, so the
+     * dropped interval is never replayed): 10 refreshes per second only advance 0.167 s of animation,
+     * which is exactly the reported 6x slow motion. Asking for {@code stepsBetween(clock, now)} makes
+     * the clock advance by the elapsed time regardless of how often the card is refreshed.</p>
+     *
+     * @param clockNanos mirror of the clock the core is currently positioned at
+     *                   ({@code HostAnimationProcessor#mirrorClockLastNanos}); pass the live clock when
+     *                   the mirror has not started yet
+     * @param nowNanos   live animation clock of this evaluation ({@code seekTime / 20 s} in nanos)
+     * @param clockPhase mirror of the core clock's sub-step phase in nanos ({@code 0..1 s})
+     * @return at least {@code 1} (a preview frame always advances) and at most
+     *         {@link #MAX_PREVIEW_STEPS}; the caller caps it further with the measured step cost
+     */
+    public static int previewStepCeiling(long clockNanos, long nowNanos, long clockPhase) {
+        long required = stepsBetween(clockNanos, nowNanos, clockPhase);
+        if (required <= 1L) {
+            return 1;
+        }
+        return (int) Math.min((long) MAX_PREVIEW_STEPS, required);
+    }
+
+    /**
+     * Steps to execute for a GUI preview that was last evaluated {@code elapsedNanos} of wall time ago.
+     *
+     * <p>Anchored on {@link System#nanoTime()} rather than on the mirrored animation clock: the mirror
+     * is moved by the core's own bookkeeping and by the cost policy, so a card that is evaluated twice
+     * in one window could otherwise be handed the same catch-up twice and play at double speed. Wall
+     * time only ever flows forward once, which is exactly the quantity the animation should follow.</p>
+     *
+     * @return at least {@code 1} (a preview frame always advances) and at most {@link #MAX_PREVIEW_STEPS}
+     */
+    public static int previewStepsForElapsed(long elapsedNanos) {
+        if (elapsedNanos <= 0L) {
+            return 1;
+        }
+        long required = stepsBetween(0L, elapsedNanos, 0L);
+        return (int) Math.max(1L, Math.min((long) MAX_PREVIEW_STEPS, required));
+    }
+
+    /**
      * Consecutive over-budget frames before the ceiling drops to one step.
      *
      * <p>Why adapt at all: at 30 FPS a ceiling of 2 still lets every frame catch up (the clock asks for
@@ -112,6 +164,20 @@ public final class HostAnimationStepBudget {
      * @param frameId    monotonic host frame id
      */
     public Clamp clamp(long nowNanos, long clockNanos, long clockPhase, int maxSteps, long frameId) {
+        return clamp(nowNanos, clockNanos, clockPhase, maxSteps, frameId, true);
+    }
+
+    /**
+     * Clamp with an explicit choice about the adaptive floor.
+     *
+     * <p>The floor exists to protect a render thread that cannot afford its catch-up: after a few
+     * over-budget frames it collapses the ceiling to one step. A GUI preview must not use it — its
+     * ceiling is already exactly what real time requires, so engaging the floor would silently turn
+     * the animation into slow motion. A preview that costs too much should be refreshed less often
+     * (which its own budget decides), not played slowly.</p>
+     */
+    public Clamp clamp(long nowNanos, long clockNanos, long clockPhase, int maxSteps, long frameId,
+                       boolean allowAdaptiveFloor) {
         if (frameId == this.lastFrameId && this.lastClampedNanos >= 0L) {
             // Same render frame evaluated twice (HUD pass after the world pass): never hand the core
             // more clock than the first pass was allowed, otherwise the dropped steps come right back.
@@ -129,7 +195,7 @@ public final class HostAnimationStepBudget {
             return new Clamp(nowNanos, 0L, 0L, false, false);
         }
         this.configuredCeiling = maxSteps;
-        int allowed = allowedSteps(maxSteps);
+        int allowed = allowedSteps(maxSteps, allowAdaptiveFloor);
         long targetSteps = stepsBetween(clockNanos, nowNanos, clockPhase);
         this.lastTargetSteps = (int) Math.min(Integer.MAX_VALUE, targetSteps);
         if (targetSteps <= allowed) {
@@ -169,8 +235,8 @@ public final class HostAnimationStepBudget {
     }
 
     /** Steps this frame is allowed to execute: the configured ceiling, or one while the floor is engaged. */
-    private int allowedSteps(int configured) {
-        return this.adaptedDown ? 1 : configured;
+    private int allowedSteps(int configured, boolean allowAdaptiveFloor) {
+        return allowAdaptiveFloor && this.adaptedDown ? 1 : configured;
     }
 
     /** Steps the configured ceiling currently allows ({@code 1} while the adaptive floor is engaged). */
