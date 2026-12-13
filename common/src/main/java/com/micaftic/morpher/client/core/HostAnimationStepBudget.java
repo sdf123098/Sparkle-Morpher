@@ -69,6 +69,40 @@ public final class HostAnimationStepBudget {
     private int dropEvents;
 
     /**
+     * Steps one GUI preview evaluation may execute: spm-core's own catch-up ceiling
+     * ({@code AnimationFrameCostPolicy.MAX_STEPS_PER_FRAME}, i.e. {@code maximumCatchUp}).
+     */
+    public static final int MAX_PREVIEW_STEPS = 12;
+
+    /**
+     * Step ceiling for one GUI preview evaluation that keeps the animation clock on real time.
+     *
+     * <p>Why a GUI preview needs its own rule: a preview is not evaluated once per render frame. The
+     * model-list card re-renders its cached texture only when {@code CardPreviewRefreshBudget} admits
+     * it, and its animation revision is {@code now / ANIMATION_INTERVAL} — 100 ms, i.e. ~10 Hz. A
+     * constant one-step ceiling then advances the 60 Hz clock by {@code 1/60 s} per <em>refresh</em>
+     * and {@link #clamp} discards the rest (the base moves to {@code target - maxSteps}, so the
+     * dropped interval is never replayed): 10 refreshes per second only advance 0.167 s of animation,
+     * which is exactly the reported 6x slow motion. Asking for {@code stepsBetween(clock, now)} makes
+     * the clock advance by the elapsed time regardless of how often the card is refreshed.</p>
+     *
+     * @param clockNanos mirror of the clock the core is currently positioned at
+     *                   ({@code HostAnimationProcessor#mirrorClockLastNanos}); pass the live clock when
+     *                   the mirror has not started yet
+     * @param nowNanos   live animation clock of this evaluation ({@code seekTime / 20 s} in nanos)
+     * @param clockPhase mirror of the core clock's sub-step phase in nanos ({@code 0..1 s})
+     * @return at least {@code 1} (a preview frame always advances) and at most
+     *         {@link #MAX_PREVIEW_STEPS}; the caller caps it further with the measured step cost
+     */
+    public static int previewStepCeiling(long clockNanos, long nowNanos, long clockPhase) {
+        long required = stepsBetween(clockNanos, nowNanos, clockPhase);
+        if (required <= 1L) {
+            return 1;
+        }
+        return (int) Math.min((long) MAX_PREVIEW_STEPS, required);
+    }
+
+    /**
      * Consecutive over-budget frames before the ceiling drops to one step.
      *
      * <p>Why adapt at all: at 30 FPS a ceiling of 2 still lets every frame catch up (the clock asks for

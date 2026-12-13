@@ -1671,9 +1671,10 @@ public class ModernPlayerModelScreen extends Screen {
     /**
      * 卡片内的实时小人。返回是否真的排了渲染。
      *
-     * <p>缩放取「封面高 × {@link ModelPickerLayout#CARD_FIGURE_SCALE}」——与右侧详情栏同一比例，
-     * 保证整只模型落进卡面而不被上沿裁掉；预览盒用整块封面（而非居中正方形），
-     * 竖卡才不会在上下留出空档。</p>
+     * <p>取景由 {@link ModelFigureFit} 给出：按模型真实包围盒（bind pose 立方体，已排除 ysmGlow
+     * 特效骨与身体中柱之外的拖尾、并夹掉脚平面以下的部分）等比缩放进「卡面可用区域 - 8% 边距」，
+     * 再把包围盒下沿贴到底部边距线上。旧的「封面高 × {@link ModelPickerLayout#CARD_FIGURE_SCALE}」
+     * 只在量不出包围盒时作为回退。预览盒仍是整块封面（而非居中正方形），竖卡才不会上下留空档。</p>
      */
     private boolean renderCardFigure(GuiGraphicsExtractor g, int slot, String modelId, ModelAssembly asm, int cx, int cy, int cw, int coverH, boolean hover, boolean selected) {
         try {
@@ -1707,8 +1708,15 @@ public class ModernPlayerModelScreen extends Screen {
                 this.controller.markModelUsed(modelId);
                 entity.getAnimationStateMachine().setQueuedAnimation(animation);
             }
-            float scale=ModelPickerLayout.figureScale(coverH);
-            boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,cx+cw/2.0f,cy+coverH-3.0f,
+            // 取景：按模型真实包围盒等比装进「卡面可用区域 - 8% 边距」，而不是「封面高 × 0.43」。
+            // 后者等价于假设模型 ≤2.33 格高，内置 default 模型的渲染范围到 2.62 格，于是头顶发饰
+            // 被卡片上沿裁掉。FBO 仍是整块卡面（vanilla PIP 固定正交取景），自适应只体现在
+            // scale 与原点位置上，绘制端不再做第二段缩放。
+            ModelFigureFit.View fit=ModelFigureFit.fit(left,top,right,bottom,ModelFigureFit.bounds(asm));
+            float scale=fit!=null?fit.scale():ModelPickerLayout.figureScale(coverH);
+            float originX=fit!=null?fit.originX():cx+cw/2.0f;
+            float originY=fit!=null?fit.originY():cy+coverH-3.0f;
+            boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,originX,originY,
                     scale,shouldAnimate?cardPartialTick:0.0f,entity,RendererManager.getPlayerRenderer(),
                     disableRotation,true,disableRotation?180.0f:176.0f,0.0f,false,GuiModelRenderer.DollOptions.GUI_PREVIEW,key,revision,refresh);
             if(refresh)cardRefreshBudget.recordRefresh(slot,System.nanoTime()-started);
