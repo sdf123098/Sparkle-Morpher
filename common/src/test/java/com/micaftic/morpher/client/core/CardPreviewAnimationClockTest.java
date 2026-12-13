@@ -135,4 +135,30 @@ class CardPreviewAnimationClockTest {
         }
         assertEquals(10 * CARD_REFRESH_NANOS, clock, "one second of refreshing == one second of animation");
     }
+
+    /**
+     * The adaptive floor must never engage for a preview.
+     *
+     * <p>That floor collapses the ceiling to one step after a few over-budget frames, which is right
+     * for a render thread that cannot afford catch-up but wrong for a preview whose ceiling is already
+     * exactly real time — it is the "plays fine for a moment, then slows down" report.</p>
+     */
+    @Test
+    void theAdaptiveFloorDoesNotSlowAPreviewDown() {
+        HostAnimationStepBudget budget = new HostAnimationStepBudget();
+        long clock = 0L;
+        for (int refresh = 1; refresh <= 40; refresh++) {
+            long now = refresh * CARD_REFRESH_NANOS;
+            // Pretend every frame was over budget for a while: the non-preview path would have
+            // engaged the floor by now.
+            budget.clamp(now, now - CARD_REFRESH_NANOS, 0L, 1, 10_000L + refresh, true);
+            int ceiling = HostAnimationStepBudget.previewStepsForElapsed(CARD_REFRESH_NANOS);
+            HostAnimationStepBudget.Clamp clamp = budget.clamp(now, clock, 0L, ceiling, refresh, false);
+            assertEquals(0L, clamp.droppedSteps(), "a preview must keep its whole catch-up");
+            assertFalse(clamp.overBudget());
+            clock = clamp.nanos();
+        }
+        assertEquals(40 * CARD_REFRESH_NANOS, clock,
+                "four seconds of refreshing must be four seconds of animation, floor or not");
+    }
 }
