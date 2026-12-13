@@ -27,6 +27,8 @@ import java.util.Optional;
  * format.</p>
  */
 public final class CloudInstanceRegistry {
+    private static final org.slf4j.Logger LOGGER =
+            org.slf4j.LoggerFactory.getLogger("SparkleMorpher/Cloud");
     /** Registry format version; bumped so an already-loaded file is rewritten once. */
     private static final int REGISTRY_VERSION = 2;
     private static final CloudInstanceProfile BUILTIN_OFFICIAL = new CloudInstanceProfile(
@@ -36,21 +38,28 @@ public final class CloudInstanceRegistry {
     private static final CloudInstanceConfig PREVIOUS_OFFICIAL = CloudInstanceConfig.v1("official",
             URI.create("https://micaftic.top"));
     /**
-     * Origins that used to be this instance and cannot serve a client any more.
+     * Hosts that used to be this instance and cannot serve a client any more.
      *
-     * <p>micafic.xyz was the official domain before the move to
+     * <p>{@code micafic.xyz} was the official domain before the move to
      * api.micaftic.top; DNS still answers there but the edge never delivers a
-     * response, so every request ends as a client-side timeout. The
-     * workers.dev address is a retired Cloudflare deployment. A registry still
-     * carrying either one can never sign in, so they are rewritten whatever
-     * {@code instance_id} they were stored under — players did add the old
-     * official domain by hand, and leaving those rows alone is exactly what
-     * keeps them stuck.</p>
+     * response, so every request ends as a client-side timeout.
+     * {@code micaftic.xyz} is the domain before that one and no longer resolves
+     * at all — two letters apart from its successor, so a player who copied it
+     * from an old announcement, or read it wrong once, keeps a dead row forever.
+     * The workers.dev address is a retired Cloudflare deployment. A registry
+     * still carrying any of them can never sign in, so they are rewritten
+     * whatever {@code instance_id} they were stored under.</p>
+     *
+     * <p>Matched by host, not by the whole URI: a trailing port, a trailing
+     * root slash, an upper-case host or a trailing dot are all the same server
+     * and must not escape the repair.</p>
      */
-    private static final java.util.Set<String> RETIRED_ORIGINS = java.util.Set.of(
-            "https://micafic.xyz",
-            "https://www.micafic.xyz",
-            "https://spm-cloud-official.robinson171.workers.dev");
+    private static final java.util.Set<String> RETIRED_HOSTS = java.util.Set.of(
+            "micafic.xyz",
+            "www.micafic.xyz",
+            "micaftic.xyz",
+            "www.micaftic.xyz",
+            "spm-cloud-official.robinson171.workers.dev");
 
     private final Path file;
     private List<CloudInstanceProfile> profiles = List.of();
@@ -94,7 +103,16 @@ public final class CloudInstanceRegistry {
             }
             // A version bump rewrites the file even when no row needed repair, so the
             // registry records which migration it has already been through.
-            if (migrated || rootVersion(root) != REGISTRY_VERSION) save();
+            if (migrated || rootVersion(root) != REGISTRY_VERSION) {
+                try {
+                    save();
+                } catch (IOException | RuntimeException failure) {
+                    // The repaired rows are already in memory. A disk that refuses this
+                    // one rewrite (read-only install, file held by another process) must
+                    // not cost the player the whole registry and the session with it.
+                    LOGGER.warn("Cloud instance registry could not be rewritten after migration: {}", file, failure);
+                }
+            }
         } catch (RuntimeException failure) {
             throw new IOException("Malformed Cloud instance registry: " + file, failure);
         }
@@ -111,9 +129,17 @@ public final class CloudInstanceRegistry {
      * </p>
      */
     private static CloudInstanceConfig canonicalize(CloudInstanceConfig instance) {
-        if (RETIRED_ORIGINS.contains(instance.origin().toString())) return BUILTIN_OFFICIAL.instance();
+        if (isRetiredHost(instance.origin())) return BUILTIN_OFFICIAL.instance();
         if (PREVIOUS_OFFICIAL.equals(instance)) return BUILTIN_OFFICIAL.instance();
         return instance;
+    }
+
+    private static boolean isRetiredHost(URI origin) {
+        String host = origin.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase(java.util.Locale.ROOT);
+        if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        return RETIRED_HOSTS.contains(host);
     }
 
     public synchronized void save() throws IOException {

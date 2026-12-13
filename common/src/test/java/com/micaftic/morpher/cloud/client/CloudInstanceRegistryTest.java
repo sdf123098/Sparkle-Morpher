@@ -70,6 +70,30 @@ class CloudInstanceRegistryTest {
     }
 
     @Test
+    void recognisesRetiredHostsInEveryShapeAPlayerCanStoreThem() throws Exception {
+        var file = Files.createTempDirectory("spm-cloud-host-shapes").resolve("instances.json");
+        // Two letters apart from each other, and each can be typed by hand, pasted
+        // from an old announcement, or normalised differently by the URI parser.
+        Files.writeString(file, """
+                {"version":2,"selected_instance_id":"short","instances":[
+                  {"instance_id":"short","origin":"https://micaftic.xyz","name":"Old announcement"},
+                  {"instance_id":"pasted","origin":"https://Micafic.xyz:443","name":"Pasted"},
+                  {"instance_id":"dotted","origin":"https://micafic.xyz.","name":"Trailing dot"},
+                  {"instance_id":"mine","origin":"https://custom.example.org","name":"Not ours"}]}
+                """);
+        var registry = new CloudInstanceRegistry(file);
+        registry.load();
+        // Every retired shape collapses onto the built-in official entry, so the
+        // registry converges on two rows: the canonical one and the player's own.
+        assertEquals(2, registry.profiles().size());
+        assertEquals("https://api.micaftic.top",
+                registry.find("official").orElseThrow().instance().origin().toString());
+        // A host we never shipped stays exactly where the player put it.
+        assertEquals("https://custom.example.org",
+                registry.find("mine").orElseThrow().instance().origin().toString());
+    }
+
+    @Test
     void rewritesAnAlreadyMigratedRegistryOncePerVersion() throws Exception {
         var file = Files.createTempDirectory("spm-cloud-version").resolve("instances.json");
         var registry = new CloudInstanceRegistry(file);
