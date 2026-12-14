@@ -164,18 +164,26 @@ public final class SpmCoreBoneMatrixWriter {
             if (hidden) {
                 continue;
             }
-            if (hasOverride) {
-                int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
-                if (floatTail) {
-                    out.putFloat(tailPos, (float) light);
-                } else {
-                    out.putInt(tailPos, light);
-                }
+            // The native evaluator writes the full-bright light itself for glow bones, but writing
+            // the resolved light here as well costs one store per glowing bone and removes any
+            // dependence on the native side's glow semantics: a glowing bone is always full bright,
+            // a dynamic override (ysm.bone_glow) scales it, everything else keeps its ambient light.
+            int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
+            if (floatTail) {
+                out.putFloat(tailPos, (float) light);
+            } else {
+                out.putInt(tailPos, light);
             }
             if (floatTail) {
                 out.putFloat(tailPos + 8, glowing ? 1.0f : 0.0f);
+                // meta.w: the explicit per-bone glow flag the shaders read.
+                out.putFloat(tailPos + 12, glowing ? 1.0f : 0.0f);
             } else {
                 out.putInt(tailPos + 8, glowing ? 1 : 0);
+                // The raw GL bone_skin.vsh reads pad1 (the 4th tail slot). Writing only the 3rd
+                // slot left v_boneGlow permanently 0, so glow bones fell back to strict cutout
+                // (alpha < 0.99 discarded) and Trissy's soft-edged halo vanished.
+                out.putInt(tailPos + 12, glowing ? 1 : 0);
             }
         }
     }
@@ -469,7 +477,7 @@ public final class SpmCoreBoneMatrixWriter {
             BuiltModel.BakedBone bone = bakedBones.get(i);
             boolean glowing = isBoneGlowing(bone, i, stateBuffer);
             int light = resolveBonePackedLight(bone, i, stateBuffer, packedLight, false);
-            writeTail(out, light, false, glowing, floatTail);
+            writeTail(out, light, false, glowing, glowing, floatTail);
         }
 
         out.flip();
@@ -541,10 +549,7 @@ public final class SpmCoreBoneMatrixWriter {
         // Locators are only requested when the caller wants them, and the native side writes them
         // into a direct buffer that is then copied back for exactly the bones that asked.
         ByteBuffer state = stateBuffer == null ? null : cache.packedState(boneCount);
-        int flags = (floatTail
-                ? dev.spm.core.nativejni.NativePackedBoneEvaluator.FLOAT_TAIL
-                : dev.spm.core.nativejni.NativePackedBoneEvaluator.INT_TAIL)
-                | (dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL << 1);
+        int flags = nativePackedFlags(floatTail);
         try {
             evaluator.evaluate(root, boneParams, out, state, flags,
                     dev.spm.core.acceleration.Isa.AUTO, true, packedLight);
@@ -556,6 +561,19 @@ public final class SpmCoreBoneMatrixWriter {
             copyLocators(state, boneParams, stateBuffer, boneCount);
         }
         return true;
+    }
+
+    /**
+     * Flags for {@code NativePackedBoneEvaluator.evaluate}: bit 0 selects the float tail
+     * ({@code FLOAT_TAIL=1}); bits 1..2 are the pass filter. The int-tail layout is encoded as
+     * bit 0 = 0, NOT by OR-ing {@code INT_TAIL=2} — that value lands in the pass bits and
+     * decodes as {@code PASS_NON_GLOW}, which silently marks every {@code ysmGlow*}/halo bone
+     * hidden (Trissy's halo vanished in world and HUD on 1.21.1 while Blaze3D float-tail
+     * versions were fine).
+     */
+    static int nativePackedFlags(boolean floatTail) {
+        return (floatTail ? dev.spm.core.nativejni.NativePackedBoneEvaluator.FLOAT_TAIL : 0)
+                | (dev.spm.core.nativejni.NativePackedBoneEvaluator.PASS_ALL << 1);
     }
 
     /**
@@ -822,20 +840,21 @@ public final class SpmCoreBoneMatrixWriter {
     private static void writeHiddenBoneFallback(ByteBuffer out, boolean floatTail) {
         writeIdentity4(out);
         writeIdentity4(out);
-        writeTail(out, 0, true, false, floatTail);
+        writeTail(out, 0, true, false, false, floatTail);
     }
 
-    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean emissive, boolean floatTail) {
+    private static void writeTail(ByteBuffer out, int light, boolean hidden, boolean emissive,
+                                  boolean glow, boolean floatTail) {
         if (floatTail) {
             out.putFloat((float) light);
             out.putFloat(hidden ? 1.0f : 0.0f);
             out.putFloat(emissive ? 1.0f : 0.0f);
-            out.putFloat(0.0f);
+            out.putFloat(glow ? 1.0f : 0.0f);
         } else {
             out.putInt(light);
             out.putInt(hidden ? 1 : 0);
             out.putInt(emissive ? 1 : 0);
-            out.putInt(0);
+            out.putInt(glow ? 1 : 0);
         }
     }
 

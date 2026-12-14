@@ -96,12 +96,13 @@ final class SpmCoreBoneMatrixWriterTest {
         for (int i = 0; i < 16; i++) {
             assertEquals(expRootArr[i], readRoot[i], 1e-4f, "root matrix element " + i);
         }
-        // root tail (float): non-glow -> meta.z = 0.0
+        // root tail (float): non-glow -> meta.z = 0.0, meta.w = 0.0
         assertEquals((float) 0x00F0, outFloat.getFloat(128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(132), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(136), 1e-4f);
+        assertEquals(0.0f, outFloat.getFloat(140), 1e-4f);
 
-        // child matrix & glow light + hidden=0 + emissive(meta.z)=1.0
+        // child matrix & glow light + hidden=0 + emissive(meta.z)=1.0 + glow flag(meta.w)=1.0
         float[] readChild = new float[16];
         for (int i = 0; i < 16; i++) {
             readChild[i] = outFloat.getFloat(144 + i * 4);
@@ -114,6 +115,7 @@ final class SpmCoreBoneMatrixWriterTest {
         assertEquals((float) SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outFloat.getFloat(144 + 128), 1e-4f);
         assertEquals(0.0f, outFloat.getFloat(144 + 132), 1e-4f);
         assertEquals(1.0f, outFloat.getFloat(144 + 136), 1e-4f);
+        assertEquals(1.0f, outFloat.getFloat(144 + 140), 1e-4f);
 
         // hidden_child hidden=1.0, emissive=0.0
         assertEquals(1.0f, outFloat.getFloat(2 * 144 + 132), 1e-4f);
@@ -125,6 +127,7 @@ final class SpmCoreBoneMatrixWriterTest {
                 SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outFullBright, true));
         assertEquals(0.0f, outFullBright.getFloat(136), 1e-4f, "non-glow bone must keep meta.z=0 at FULL_BRIGHT_LIGHT");
         assertEquals(1.0f, outFullBright.getFloat(144 + 136), 1e-4f, "glow bone must set meta.z=1 at FULL_BRIGHT_LIGHT");
+        assertEquals(1.0f, outFullBright.getFloat(144 + 140), 1e-4f, "glow bone must set meta.w=1 for the raw GL shader");
 
         // locator for root: the anchor is the bone pivot in its parent frame, so the animated +8px
         // translation is deliberately NOT part of it (a follower loop closing over its own pivot must not
@@ -142,8 +145,11 @@ final class SpmCoreBoneMatrixWriterTest {
         assertEquals(0, outInt.getInt(136));
         assertEquals(SpmCoreBoneMatrixWriter.FULL_BRIGHT_LIGHT, outInt.getInt(144 + 128));
         assertEquals(1, outInt.getInt(144 + 136));
+        assertEquals(1, outInt.getInt(144 + 140), "raw GL bone_skin.vsh reads its glow flag from the 4th tail slot (pad1)");
+        assertEquals(0, outInt.getInt(128 + 12));
         assertEquals(1, outInt.getInt(2 * 144 + 132));
         assertEquals(0, outInt.getInt(2 * 144 + 136));
+        assertEquals(0, outInt.getInt(2 * 144 + 140));
 
         Matrix4f[] localMats = new Matrix4f[3];
         boolean[] visible = new boolean[3];
@@ -161,6 +167,15 @@ final class SpmCoreBoneMatrixWriterTest {
         }
         // Same anchor semantics as the stateBuffer path: pivot only, own animation excluded.
         assertEquals(16.0f, fallbackState[1], 1e-3f);
+    }
+
+    @Test
+    void nativePackedFlagsKeepIntTailOutOfThePassBits() {
+        // ABI: bit0 = float tail; bits1..2 = pass filter. INT_TAIL(=2) must never be passed raw:
+        // it decodes as pass 1 (NON_GLOW) and hides every glowing bone (Trissy halo on 1.21.1).
+        assertEquals(0, SpmCoreBoneMatrixWriter.nativePackedFlags(false), "int tail + PASS_ALL encodes as 0");
+        assertEquals(1, SpmCoreBoneMatrixWriter.nativePackedFlags(true), "float tail + PASS_ALL encodes as 1");
+        assertEquals(0, (SpmCoreBoneMatrixWriter.nativePackedFlags(false) >> 1) & 3, "int tail must use PASS_ALL");
     }
 
     /**
