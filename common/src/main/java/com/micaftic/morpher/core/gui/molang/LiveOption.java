@@ -36,6 +36,8 @@ final class LiveOption<T> extends Option<T> {
     @Override
     public void setPending(T value) {
         super.setPending(value);
-        apply();
+        // 用户点了就写，不看 dirty：读值是异步缓存（见 MolangOption#evaluate 的注释），
+        // 暂停时缓存可能与模型实际值不一致，用 dirty 判定会把这一次点击吞掉。
+        applyNow();
     }
 }

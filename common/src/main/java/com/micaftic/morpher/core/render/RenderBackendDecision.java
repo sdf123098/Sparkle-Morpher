@@ -160,9 +160,11 @@ public final class RenderBackendDecision {
      * {@code backend == VULKAN} 判断想表达的语义，但不依赖后端名字。</p>
      */
     static boolean supportsBlaze3DPortablePath(SmGraphicsCapabilities capabilities, boolean blaze3dVersionSupported) {
-        return blaze3dVersionSupported
-                && capabilities.supportsPortablePipeline()
-                && !capabilities.supportsRawOpenGl();
+        // 2026-12-14：不再要求「当前后端没有 raw OpenGL」。OpenGL 后端同样走 Blaze3D——
+        // raw GpuRenderPath 在 26.x 上本来就是死路径（hasSubmitContext 恒真，见 :117），
+        // 而 Blaze3D 的骨髅数据通道换成 uniform texel buffer 后两端通用，
+        // 这条路让 OpenGL 与 Vulkan 共用同一份 blaze3d_bone_skin 着色器（发光语义随之一致）。
+        return blaze3dVersionSupported && capabilities.supportsPortablePipeline();
     }
 
     private static RenderBackendDecision nativeOrJava(

@@ -10,7 +10,10 @@ import com.micaftic.morpher.client.input.PlayerModelToggleKey;
 import com.micaftic.morpher.client.input.TargetActionWheelKey;
 import com.micaftic.morpher.core.architectury.event.events.client.ClientLifecycleEvent;
 import com.micaftic.morpher.core.architectury.registry.client.keymappings.KeyMappingRegistry;
+import com.micaftic.morpher.core.config.ConfigPolicies;
+import com.micaftic.morpher.core.render.Blaze3D26_2Capability;
 import com.micaftic.morpher.core.render.SmGraphicsBackendDetector;
+import com.micaftic.morpher.core.vulkanexp.VulkanExperimentalCapability;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
@@ -31,10 +34,27 @@ public final class ClientSetupEvent {
             if (!YesSteveModel.isAvailable()) {
                 return;
             }
+            maybeProbeVulkanCapability();
             checkNativeInitialization();
             ClientModelManager.loadDefaultModel();
             ClientModelManager.reloadLocalModels(null, false);
         });
+    }
+
+    /**
+     * The same diagnostic Fabric already runs. Without it a NeoForge player cannot
+     * produce the Vulkan report a rendering bug needs, so the two loaders disagreed
+     * on what they could tell us rather than on what they render.
+     */
+    private static void maybeProbeVulkanCapability() {
+        if (!Boolean.getBoolean("sparkle_morpher.vulkanProbe")
+                && !ConfigPolicies.features().vulkanExperimentalCapabilityProbe()) {
+            return;
+        }
+        Blaze3D26_2Capability.Report blaze3DReport = Blaze3D26_2Capability.report();
+        YesSteveModel.LOGGER.info("[SM-VulkanExp] Blaze3D 26.2 capability: {}", blaze3DReport.summary());
+        VulkanExperimentalCapability.Report report = VulkanExperimentalCapability.probe();
+        YesSteveModel.LOGGER.info("[SM-VulkanExp] 26.2 capability probe: {}", report.summary());
     }
 
     private static void registerKeyMappings() {

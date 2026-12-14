@@ -16,9 +16,10 @@ import java.nio.ByteOrder;
  */
 public final class Blaze3DModelMesh implements AutoCloseable {
     static final int BONE_MATRIX_BYTES = 144;
-    static final int BONE_MATRIX_TEXELS = 9;
     /** Vulkan 要求顶点步长 4 字节对齐：Position(12)+UV0(8)+Normal(4)+BoneId(4)+Cullable(4)=32。 */
     static final int VERTEX_STRIDE = 32;
+    /** OpenGL 骨骼缓冲的轮换槽位数（GL 的 texel buffer 不吃切片偏移，每次 draw 需要独立 buffer）。 */
+    static final int GL_BONE_RING = 4;
 
     public final GpuBuffer vertexBuffer;
     public final GpuBuffer indexBuffer;
@@ -35,6 +36,10 @@ public final class Blaze3DModelMesh implements AutoCloseable {
     public final int partMask2TransStart, partMask2TransCount;
     public final int partMask3TransStart, partMask3TransCount;
     public final long estimatedBytes;
+
+    /** OpenGL texel-buffer 骨骼缓冲轮换槽位（Vulkan 后端不使用）。 */
+    private final GpuBuffer[] glBoneRing = new GpuBuffer[GL_BONE_RING];
+    private int glBoneCursor;
 
     private boolean closed;
 
@@ -144,6 +149,26 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         return (renderPartMask == 1 || renderPartMask == 2) && partMask3TransCount > 0;
     }
 
+    /**
+     * 取一个 OpenGL 骨骼缓冲槽位：调用方传入「新建缓冲」的工厂，本方法负责在轮换到该槽位时释放上一个缓冲。
+     *
+     * <p>26-12-14 补：原先 GL 分支每个 draw 都新建一块 GpuBuffer 且从 <em>不</em> 释放
+     * （{@code PreparedDraw.close()} 没人调用，{@code GpuBuffer} 也没有 GC 清理器），
+     * 每帧每 draw 泄漏一块显存。槽位轮换让缓冲至少再活 {@link #GL_BONE_RING} 次 draw，
+     * 既不删掉仍在管线里的对象，也不无限增长。</p>
+     */
+    public GpuBuffer rotateGlBoneBuffer(java.util.function.Supplier<GpuBuffer> factory) {
+        int slot = glBoneCursor;
+        glBoneCursor = (glBoneCursor + 1) % GL_BONE_RING;
+        GpuBuffer created = factory.get();
+        GpuBuffer previous = glBoneRing[slot];
+        glBoneRing[slot] = created;
+        if (previous != null && previous != created) {
+            previous.close();
+        }
+        return created;
+    }
+
     @Override
     public void close() {
         if (closed) return;
@@ -151,6 +176,13 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         vertexBuffer.close();
         indexBuffer.close();
         boneMatrixBuffer.close();
+        for (int i = 0; i < glBoneRing.length; i++) {
+            GpuBuffer bone = glBoneRing[i];
+            glBoneRing[i] = null;
+            if (bone != null) {
+                bone.close();
+            }
+        }
         MemoryUtil.memFree(perFrameBoneBuffer);
         ResourceLifecycleStats.onDirectBufferFreed(null, (long) boneCount * BONE_MATRIX_BYTES);
         ResourceLifecycleStats.onGpuMeshDisposed(null, this.estimatedBytes);

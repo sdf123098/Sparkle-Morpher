@@ -794,12 +794,54 @@ public final class HostMolangBindings {
         var syncMode = client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST;
         return new SceneInputs(
                 queries,
-                new MolangBindings(values, sampledCalls, dynamicHostCalls(event)),
+                molangBindings(values, sampledCalls, dynamicHostCalls(event)),
                 effectsAllowed,
                 syncMode,
                 hookArguments != null ? hookArguments : Map.of(),
                 commands);
     }
+
+    /**
+     * spm-core 的 {@code MolangBindings} 对 {@code values + calls + dynamicCalls} 的总和有一条硬上限，
+     * 越过即在构造时抛 {@code IllegalArgumentException}（26.2 实机表现为 Render Frame 崩在
+     * {@code At most 4096 Host bindings}，整张 GUI 卡片面板连同世界一起丢）。
+     *
+     * <p>{@code values} 一侧由模型与已装兼容模组决定（{@code ysm.*} 会被镜像成
+     * {@code query.mod.ysm.*}，条数直接翻倍），Host 无法把它压小；{@code calls} 一侧则随
+     * "实参每帧都变" 的 call site 无限增长。这里是最后一道护栏：宁可这一帧少几个预取绑定，
+     * 也不让整帧渲染失败。调用方（{@code HostAnimationProcessor.registerKnownCall}）已经在
+     * 源头上有了界，这里处理的是两者相加仍越界的边角。</p>
+     */
+    private static MolangBindings molangBindings(
+            Map<String, MolangValue> values,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            Map<String, MolangBindings.Provider> dynamicCalls) {
+        int room = MOLANG_BINDING_BUDGET - values.size() - dynamicCalls.size();
+        if (room < 0) {
+            room = 0;
+        }
+        if (sampledCalls.size() <= room) {
+            return new MolangBindings(values, sampledCalls, dynamicCalls);
+        }
+        Map<MolangBindings.Call, MolangValue> trimmed = new java.util.LinkedHashMap<>(Math.max(16, room * 2));
+        for (Map.Entry<MolangBindings.Call, MolangValue> entry : sampledCalls.entrySet()) {
+            if (trimmed.size() >= room) {
+                break;
+            }
+            trimmed.put(entry.getKey(), entry.getValue());
+        }
+        if (BINDING_TRIM_REPORTED.compareAndSet(false, true)) {
+            YesSteveModel.LOGGER.warn(
+                    "[SM-ANIM] host bindings over budget: values={} calls={} dynamic={} -> keptCalls={}",
+                    values.size(), sampledCalls.size(), dynamicCalls.size(), trimmed.size());
+        }
+        return new MolangBindings(values, trimmed, dynamicCalls);
+    }
+
+    /** {@code MolangBindings} 的硬上限 4096，留 32 条余量给它自己的内部表。 */
+    private static final int MOLANG_BINDING_BUDGET = 4096 - 32;
+    private static final java.util.concurrent.atomic.AtomicBoolean BINDING_TRIM_REPORTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
      * One {@code [SM-ACTION]} line per second, under {@code AnimationDebugLog} only.
@@ -850,14 +892,44 @@ public final class HostMolangBindings {
         // memberScope(controller name) — resolution used to miss on the key, raise UNKNOWN_FUNCTION, and the
         // whole weight expression collapsed to 0 (a state whose weights are `!a&&!b`, `a`, `b` reported
         // "every blend weight evaluated to 0", which is arithmetically impossible when it renders fine).
-        return Map.ofEntries(
-                Map.entry("query.mod.ysm.first_order", host),
-                Map.entry("query.mod.ysm.second_order", host),
-                Map.entry("ctrl.hold", host),
-                Map.entry("ctrl.use", host),
-                Map.entry("ctrl.swing", host),
-                Map.entry("ctrl.armor", host),
-                Map.entry("ctrl.ride", host));
+        //
+        // One loop over DYNAMIC_HOST_CALLS instead of a hand-written Map.ofEntries: the skip list in
+        // HostAnimationProcessor.registerKnownCall reads the same constant, so a call can never end up with
+        // neither a key-table slot nor a provider (that state costs 8 whole re-evaluations per frame).
+        java.util.Map<String, MolangBindings.Provider> providers = new java.util.LinkedHashMap<>();
+        for (String name : DYNAMIC_HOST_CALLS) {
+            providers.put(name, host);
+        }
+        return providers;
+    }
+
+    /**
+     * Host calls answered by a {@link MolangBindings.Provider} instead of a pre-sampled
+     * {@link MolangBindings.Call} key.
+     *
+     * <p>Why this list exists: {@code Call}'s equality includes the evaluated arguments, the occurrence
+     * index <b>and</b> the controller scope. {@code ysm.bone_pivot_abs('<bone>')} is evaluated once per
+     * controller slot — Aly-Deepseek has 26 slots — so its key space is bone × slot × occurrence.
+     * Measured 2026-12-14: Aly reaches 3000+ keys, the cross-frame table fills up, every retry then
+     * misses on a brand-new key, and the frame burns eight whole re-evaluations before the pose is
+     * dropped ({@code [SM-PHASE] attempts=8 steps=0}). A provider is keyed by the normalized name
+     * only, so it answers no matter how the arguments or the scope move.</p>
+     *
+     * <p>{@code HostAnimationProcessor.registerKnownCall} refuses to register these names, so they
+     * never take a slot in the cross-frame table and can never push
+     * {@code values + calls + dynamicCalls} over spm-core's 4096 cap.</p>
+     */
+    public static final java.util.Set<String> DYNAMIC_HOST_CALLS = java.util.Set.of(
+            // Per-bone queries: argument is a bone name, evaluated once per controller slot.
+            "ysm.bone_pivot_abs", "ysm.bone_rot", "ysm.bone_pos", "ysm.bone_scale",
+            // Physics filters: their argument list carries a per-frame scalar, so the key never repeats.
+            "query.mod.ysm.first_order", "query.mod.ysm.second_order",
+            // ctrl.*: pure functions of (event, arguments), scope-independent.
+            "ctrl.hold", "ctrl.use", "ctrl.swing", "ctrl.armor", "ctrl.ride");
+
+    /** Whether {@code normalizedName} is answered by a provider (see {@link #DYNAMIC_HOST_CALLS}). */
+    public static boolean isDynamicHostCall(String normalizedName) {
+        return normalizedName != null && DYNAMIC_HOST_CALLS.contains(normalizedName);
     }
 
     /**

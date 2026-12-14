@@ -20,6 +20,15 @@ public final class Blaze3DBoneSkinPipeline {
     static final Identifier SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "core/blaze3d_bone_skin");
     static final Identifier TRANSLUCENT_SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
             "sparkle_morpher", "core/blaze3d_bone_skin_translucent");
+    /**
+     * 顶点着色器：骨骼数据走 uniform texel buffer 的版本。
+     *
+     * <p>OpenGL 后端没有 storage buffer 绑定类型（Vulkan 那条路是宿主用 VK10 扩展硬开的），
+     * 两端原生都支持的是 {@code UniformType.TEXEL_BUFFER} + {@code GpuFormat.RGBA32_FLOAT}。
+     * 记录布局与 SSBO 版逐字节相同，只有读取方式从 {@code vec4[]} 换成 {@code texelFetch}。</p>
+     */
+    static final Identifier TEXEL_SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
+            "sparkle_morpher", "core/blaze3d_bone_skin_texel");
     /** 供 GPU 骨骼蒙皮渲染路径复用。 */
     public static final RenderPipeline PIPELINE = buildPipeline(
             com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin"),
@@ -28,6 +37,15 @@ public final class Blaze3DBoneSkinPipeline {
     /** Same skinning path with the entity-translucent blend state used by the world renderer. */
     public static final RenderPipeline TRANSLUCENT_PIPELINE = buildPipeline(
             com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin_translucent"),
+            TRANSLUCENT_SHADER, new ColorTargetState(BlendFunction.TRANSLUCENT));
+
+    /** texel-buffer 变体：OpenGL 后端用这一对（Vulkan 继续用上面那对 SSBO 管线）。 */
+    public static final RenderPipeline GL_PIPELINE = buildTexelPipeline(
+            com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin_gl"),
+            SHADER, ColorTargetState.DEFAULT);
+
+    public static final RenderPipeline GL_TRANSLUCENT_PIPELINE = buildTexelPipeline(
+            com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin_gl_translucent"),
             TRANSLUCENT_SHADER, new ColorTargetState(BlendFunction.TRANSLUCENT));
 
     public static final RenderPipeline OUTLINE_PIPELINE = buildPipeline(
@@ -51,6 +69,9 @@ public final class Blaze3DBoneSkinPipeline {
         try {
             device.precompilePipeline(PIPELINE);
             device.precompilePipeline(TRANSLUCENT_PIPELINE);
+            // OpenGL 后端走 texel-buffer 变体；预编译失败不影响惰性编译（成功前每帧重试）。
+            device.precompilePipeline(GL_PIPELINE);
+            device.precompilePipeline(GL_TRANSLUCENT_PIPELINE);
             pipelinesPrecompiled.set(true);
         } catch (Throwable t) {
             if (precompileWarned.compareAndSet(false, true)) {
@@ -62,6 +83,31 @@ public final class Blaze3DBoneSkinPipeline {
     private static RenderPipeline buildPipeline(Identifier location, Identifier fragmentShader,
                                                 ColorTargetState colorTargetState) {
         return buildPipeline(location, fragmentShader, colorTargetState, false);
+    }
+
+    private static RenderPipeline buildTexelPipeline(Identifier location, Identifier fragmentShader,
+                                                     ColorTargetState colorTargetState) {
+        return RenderPipeline
+                .builder(RenderPipelines.MATRICES_FOG_LIGHT_DIR_SNIPPET)
+                .withLocation(location)
+                .withVertexShader(TEXEL_SHADER)
+                .withFragmentShader(fragmentShader)
+                .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+                .withBindGroupLayout(BindGroupLayout.builder()
+                        .withUniform(VulkanBoneStorage.NAME, UniformType.TEXEL_BUFFER, GpuFormat.RGBA32_FLOAT)
+                        .build())
+                .withVertexBinding(0, VertexFormat.builder(0)
+                        .addAttribute("Position", GpuFormat.RGB32_FLOAT)
+                        .addAttribute("UV0", GpuFormat.RG32_FLOAT)
+                        .addAttribute("Normal", GpuFormat.RGBA8_SNORM)
+                        .addAttribute("BoneId", GpuFormat.R32_UINT)
+                        .addAttribute("Cullable", GpuFormat.R32_UINT)
+                        .build())
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withCull(false)
+                .withColorTargetState(colorTargetState)
+                .withDepthStencilState(java.util.Optional.of(DepthStencilState.DEFAULT))
+                .build();
     }
 
     private static RenderPipeline buildPipeline(Identifier location, Identifier fragmentShader,

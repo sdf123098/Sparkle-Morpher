@@ -75,8 +75,23 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private static final int MAX_FRAME_CALL_ATTEMPTS = 8;
     private static final Set<String> REPORTED_UNRESOLVED_CALLS = ConcurrentHashMap.newKeySet();
     private static final int REPORTED_UNRESOLVED_CALLS_LIMIT = 2048;
-    /** Upper bound on assembly-time prefetched call sites (a guard, not a budget). */
-    private static final int PREFETCHED_CALL_LIMIT = 4096;
+    /**
+     * 跨帧 call 表的硬上限 —— 是正确性边界，不是性能预算。
+     *
+     * <p>{@code MolangBindings} 只接受 {@code values + calls + dynamicCalls <= 4096}，而
+     * {@code values}（{@code ysm.*} 及其 {@code query.mod.ysm.*} 镜像、{@code query.*}、
+     * 兼容模组变量）通常已占去数百条。旧值 4096 让 calls 一栏自己就能顶穿整张表：
+     * 26.2 实机进世界即在 Render Frame 抛 {@code At most 4096 Host bindings}，
+     * 连卡片预览面板一起丢帧崩端。</p>
+     *
+     * <p>预取与运行时发现共用同一张表，所以两者共用同一个上限。</p>
+     */
+    private static final int KNOWN_CALL_LIMIT = 3000;
+    /** Upper bound on assembly-time prefetched call sites (same table, same guard). */
+    private static final int PREFETCHED_CALL_LIMIT = KNOWN_CALL_LIMIT;
+    /** 表满只提示一次，避免每帧刷屏。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean KNOWN_CALL_LIMIT_REPORTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
     /** A clip that is played from many slots only needs a handful of scope variants prefetched. */
     private static final int PREFETCHED_SCOPES_PER_CLIP = 8;
     private static final Set<String> REPORTED_FAILURES = ConcurrentHashMap.newKeySet();
@@ -387,7 +402,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         if (script == null || this.knownCallRequests.size() >= PREFETCHED_CALL_LIMIT) {
             return;
         }
-        this.knownCallRequests.addAll(AnimationProgramAnalyzer.literalCalls(script, scope));
+        // 逐条登记而不是 addAll：一次 literalCalls 可能有几十条，addAll 会整批越过上限。
+        addPrefetchedCalls(AnimationProgramAnalyzer.literalCalls(script, scope));
     }
 
     private void addPrefetchedCalls(java.util.Collection<MolangBindings.Call> calls) {
@@ -395,11 +411,53 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             return;
         }
         for (MolangBindings.Call call : calls) {
+            if (HostMolangBindings.isDynamicHostCall(call.name())) {
+                // Same reason as registerKnownCall: these names answer through a provider, and a
+                // prefetched entry would only occupy the table until the key drifts.
+                continue;
+            }
             if (this.knownCallRequests.size() >= PREFETCHED_CALL_LIMIT) {
                 return;
             }
             this.knownCallRequests.add(call);
         }
+    }
+
+    /**
+     * 把一个运行时发现的 call site 登记进跨帧表，并保证该表不会越过
+     * {@link #KNOWN_CALL_LIMIT}。
+     *
+     * <p>为什么必须有界：{@code MolangBindings.Call} 的相等性包含**已求值的实参**，所以
+     * {@code ysm.bone_rot(v.xxx)} 这类实参每帧都变的 call site 每帧都会算出一个新 key；
+     * 登记进去既命中不了也清不掉，只能一路把表顶穿 —— 26.2 实机「进世界必崩」就是这条路：
+     * {@code MolangBindings} 构造时 {@code values + calls + dynamicCalls > 4096}。</p>
+     *
+     * <p>表满后不再登记，但调用方照旧把值写进本帧的局部 map，那一帧照常求值；代价只是
+     * 这类 call site 下一帧要再解析一次，而不是整帧渲染失败。</p>
+     *
+     * @return true 表示已进入跨帧表
+     */
+    private boolean registerKnownCall(MolangBindings.Call request) {
+        if (HostMolangBindings.isDynamicHostCall(request.name())) {
+            // Answered by the dynamicCall provider on every evaluation: registering it would only burn
+            // a cross-frame slot on a key that changes with the arguments/scope/occurrence (measured
+            // 2026-12-14: Aly-Deepseek's 26 slots pushed ysm.bone_pivot_abs past 3000 keys and every
+            // frame ended in eight whole re-evaluations with the pose dropped).
+            return false;
+        }
+        if (this.knownCallRequests.contains(request)) {
+            return true;
+        }
+        if (this.knownCallRequests.size() >= KNOWN_CALL_LIMIT) {
+            if (KNOWN_CALL_LIMIT_REPORTED.compareAndSet(false, true)) {
+                YesSteveModel.LOGGER.warn(
+                        "[SM-ANIM] known call table reached {} entries; further call sites stay frame-local (first: {})",
+                        KNOWN_CALL_LIMIT, request.name());
+            }
+            return false;
+        }
+        this.knownCallRequests.add(request);
+        return true;
     }
 
     private void rebuildRuntimeControllers() {
@@ -958,7 +1016,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     unresolved = new LinkedHashSet<>();
                 }
                 unresolved.add(req.name());
-                this.knownCallRequests.add(req);
+                registerKnownCall(req);
                 sampledCalls.put(req, HostMolangBindings.resolveCall(event, req, callCache));
             } catch (RuntimeException ex) {
                 reportFailure("coded_collection", ex);
@@ -1098,7 +1156,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         scriptCalls.put(req, MolangValue.number(0.0));
                         continue;
                     }
-                    this.knownCallRequests.add(req);
+                    registerKnownCall(req);
                     MolangValue resolved = HostMolangBindings.resolveCall(event, req, callCache);
                     sampledCalls.put(req, resolved);
                     scriptCalls.put(req, resolved);
@@ -1235,7 +1293,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 if (req == null || sampledCalls.containsKey(req)) {
                     return MolangValue.missing();
                 }
-                this.knownCallRequests.add(req);
+                registerKnownCall(req);
                 sampledCalls.put(req, HostMolangBindings.resolveCall(event, req, callCache));
             } catch (RuntimeException ex) {
                 return MolangValue.missing();

@@ -28,6 +28,28 @@ import java.util.List;
 public final class OpenGlModelFeatureRenderer implements FeatureRenderer<OpenGlModelFeatureRenderer.Draw> {
     public static final FeatureRendererType<Draw> TYPE = FeatureRendererType.create("SparkleMorpherOpenGlSkinning");
 
+    /**
+     * 止血开关：MC 26.2 OpenGL 后端的 GUI/PIP 预览直绘默认停用。
+     *
+     * <p>该通道在 PIP 里自建 FBO、自己 {@code glUseProgram}、自己改全局 GL 状态
+     * （{@link GpuRenderPath#tryRenderInPreviewPass}），收尾全靠手工快照回放。2026-12-13 的
+     * 「HUD 四边形全黑」修过一次回放，同一天卡片又复现：整只模型被画成全黑剪影，
+     * 连带 HUD 一起黑（状态回放没覆盖到的绑定点被后续 HUD 四边形沿用）。</p>
+     *
+     * <p>继续给 raw 直绘打补丁只是在挪下一次出口。26.2 的 Blaze3D 后端已经原生具备骨骼数据通道
+     * （{@code UniformType.TEXEL_BUFFER} + {@code GpuFormat.RGBA32_FLOAT} +
+     * {@code GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER}，GL 侧实现为 {@code Uniform$Utb}），
+     * 预览应当并入 Blaze3D 管线，而不是在管线外面自己管 FBO。</p>
+     *
+     * <p>停用后预览自动落到 {@code RenderBackendDecision} 的 {@code isPreview} 分支
+     * （NATIVE_SIMD / JAVA，CPU 蒙皮，输出与参考实现一致），世界内渲染完全不受影响，仍走 raw GL。</p>
+     *
+     * <p>需要复现黑屏时加 {@code -Dsm.preview.gpu=true}。</p>
+     */
+    private static final boolean PREVIEW_GPU_DIRECT_ENABLED = Boolean.getBoolean("sm.preview.gpu");
+    private static final java.util.concurrent.atomic.AtomicBoolean PREVIEW_DISABLED_NOTICE =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     public record Draw(
             RenderType renderType,
             BuiltModel model,
@@ -78,6 +100,14 @@ public final class OpenGlModelFeatureRenderer implements FeatureRenderer<OpenGlM
             int renderPartMask
     ) {
         if (!RenderContext.isAnyPreview() || !WorldRenderState.isPreviewProjectionActive()) {
+            return false;
+        }
+        if (!PREVIEW_GPU_DIRECT_ENABLED) {
+            if (PREVIEW_DISABLED_NOTICE.compareAndSet(false, true)) {
+                com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                        "[SM-GPU] OpenGL preview direct draw disabled (black cards/HUD); "
+                                + "preview falls back to CPU skinning, world rendering unchanged");
+            }
             return false;
         }
         if (bonePass != BoneRenderPass.ALL || renderType == null || renderType.isOutline()

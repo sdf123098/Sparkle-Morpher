@@ -84,7 +84,13 @@ public final class VulkanBoneStorage {
     private VulkanBoneStorage() { }
 
     public static int bufferUsage() {
-        return GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST | STORAGE_USAGE;
+        // Vulkan 的 STORAGE_USAGE 是宿主自造的 bit（下面的 nativeUsage 会把它翻成 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT）；
+        // OpenGL 后端没有 storage buffer 绑定类型，改用它原生支持的 UNIFORM_TEXEL_BUFFER（samplerBuffer 读取）。
+        int base = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST;
+        return com.micaftic.morpher.core.render.SmGraphicsBackendDetector.currentBackend()
+                == com.micaftic.morpher.core.render.SmGraphicsBackend.VULKAN
+                ? base | STORAGE_USAGE
+                : base | GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER;
     }
 
     public static int nativeUsage(int usage, int nativeUsage) {
@@ -180,4 +186,3 @@ public final class VulkanBoneStorage {
         }
     }
 }
-
