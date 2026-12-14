@@ -1,4 +1,5 @@
-#version 430
+#version 330
+#extension GL_ARB_separate_shader_objects : require
 
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>

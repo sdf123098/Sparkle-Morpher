@@ -3,8 +3,6 @@ package com.micaftic.morpher.core.gpu;
 import com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass;
 import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
-import com.micaftic.morpher.core.render.SmGraphicsBackend;
-import com.micaftic.morpher.core.render.SmGraphicsBackendDetector;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -40,8 +38,10 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             int renderPartMask) {
         boolean shaderPackInUse = OculusCompat.isShaderPackInUse()
                 && !com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
-        if (SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN
-                || !Blaze3DRenderPath.isEnabled() || shaderPackInUse
+        // 2026-12-14：不再限定 Vulkan。OpenGL 后端也走 Blaze3D（骨骼数据走 uniform texel buffer），
+        // 这条判断留在这里会让 GL 静默返回 false —— 实测症状正是「发饰在 OpenGL 下暗」：
+        // 回落 Java 桥后 boneVisible 把发光骨剔除，而 blaze3d 路径不检查它。
+        if (!Blaze3DRenderPath.isEnabled() || shaderPackInUse
                 || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
         var prepared = Blaze3DRenderPath.prepare(model, pose, bones, state, renderPartMask, packedLight, packedOverlay,
                 r, g, b, a, texture, renderType.hasBlending(), bonePass, renderType.isOutline());

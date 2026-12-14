@@ -24,9 +24,11 @@ class VulkanBackendRoutingTest {
     }
 
     @Test
-    void keepsRawOpenGlFastPathWhenAvailable() {
-        // OpenGL 设备：raw GL 更快，保持既有快路径，不切到 Blaze3D。
-        assertFalse(RenderBackendDecision.supportsBlaze3DPortablePath(caps(true, true), true));
+    void usesBlaze3DOnOpenGlToo() {
+        // 2026-12-14：OpenGL 设备也走 Blaze3D。raw GpuRenderPath 在 26.x 上是死路径
+        // （hasSubmitContext 恒真），而 Blaze3D 的骨骼通道换成 uniform texel buffer 后两端通用，
+        // 于是 OpenGL 与 Vulkan 共用同一份 blaze3d_bone_skin 着色器（发光语义不再分叉）。
+        assertTrue(RenderBackendDecision.supportsBlaze3DPortablePath(caps(true, true), true));
     }
 
     @Test

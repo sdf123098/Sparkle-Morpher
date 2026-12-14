@@ -72,6 +72,30 @@ class VulkanBoneStorageTest {
     }
 
     @Test
+    void compilesTexelBoneSkinVertexShader() throws Exception {
+        // OpenGL 走 texel-buffer 顶点着色器（samplerBuffer + texelFetch），记录布局与 SSBO 版逐字节相同。
+        String source = expand("assets/sparkle_morpher/shaders/core/blaze3d_bone_skin_texel.vsh");
+        long compiler = Shaderc.shaderc_compiler_initialize();
+        long options = Shaderc.shaderc_compile_options_initialize();
+        long result = 0;
+        try {
+            Shaderc.shaderc_compile_options_set_target_env(options, Shaderc.shaderc_target_env_vulkan,
+                    Shaderc.shaderc_env_version_vulkan_1_2);
+            Shaderc.shaderc_compile_options_set_auto_bind_uniforms(options, true);
+            Shaderc.shaderc_compile_options_set_auto_map_locations(options, true);
+            result = Shaderc.shaderc_compile_into_spv(compiler, source, Shaderc.shaderc_glsl_vertex_shader,
+                    "sparkle_morpher:blaze3d_bone_skin_texel.vsh", "main", options);
+            assertEquals(Shaderc.shaderc_compilation_status_success,
+                    Shaderc.shaderc_result_get_compilation_status(result),
+                    Shaderc.shaderc_result_get_error_message(result));
+        } finally {
+            if (result != 0) Shaderc.shaderc_result_release(result);
+            Shaderc.shaderc_compile_options_release(options);
+            Shaderc.shaderc_compiler_release(compiler);
+        }
+    }
+
+    @Test
     void extendsOnlyTheNamedStorageBindingAndUsageBit() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
@@ -91,8 +115,17 @@ class VulkanBoneStorageTest {
             assertEquals(VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, writes.get(1).descriptorType());
             assertEquals(VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VulkanBoneStorage.nativeUsage(8, VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT));
-            assertTrue((VulkanBoneStorage.nativeUsage(VulkanBoneStorage.bufferUsage(), 0)
-                    & VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0);
+            // 2026-12-14：骨骼缓冲的使用位按后端二选一——Vulkan 用宿主自造的 storage bit，
+            // OpenGL 用内核原生的 UNIFORM_TEXEL_BUFFER（samplerBuffer 读取）。测试机没有真实设备，
+            // 所以这里断言"恰好命中其中一种形态"，而不是写死 Vulkan 那一种。
+            int usage = VulkanBoneStorage.bufferUsage();
+            boolean vulkanShape = (VulkanBoneStorage.nativeUsage(usage, 0)
+                    & VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0;
+            boolean glShape = (usage
+                    & com.mojang.renderpearl.api.buffers.GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER) != 0;
+            assertTrue(vulkanShape ^ glShape,
+                    "bone buffer usage must select exactly one backend shape, got vulkan=" + vulkanShape
+                            + " gl=" + glShape);
         }
     }
 

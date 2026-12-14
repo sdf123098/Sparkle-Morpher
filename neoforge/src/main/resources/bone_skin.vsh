@@ -37,6 +37,7 @@ out vec3  v_normal;
 out vec4  v_color;
 out float v_vertexDistance;
 flat out int v_packedLight;
+flat out float v_boneGlow;
 
 float fogDistance(vec3 pos, int shape) {
     if (shape == 0) {
@@ -64,6 +65,7 @@ void main() {
         v_color = vec4(0.0);
         v_vertexDistance = 0.0;
         v_packedLight = 0;
+        v_boneGlow = 0.0;
         return;
     }
     vec4 eyePos = b.transform * vec4(a_position, 1.0);
@@ -74,7 +76,11 @@ void main() {
     v_uv = a_uv;
     v_normal = nrm;
     v_packedLight = b.packedLight;
-    bool emissive = (b.pad0 != 0);
+    // meta.w（结构体里的 pad1）是 per-bone 的 glow 标志，Blaze3D 侧早就在读它；
+    // OpenGL 侧此前从未读取，发光骨只能靠 CPU 端把 packedLight 钳成全亮，
+    // 柔边贴图在严格 cutout 下被整片丢弃，观感就是「OpenGL 不发光、Vulkan 发光」。
+    v_boneGlow = (b.pad1 != 0) ? 1.0 : 0.0;
+    bool emissive = (b.pad0 != 0) || (b.pad1 != 0);
     v_color = emissive ? u_color : minecraft_mix_light(u_light0, u_light1, nrm, u_color);
     v_vertexDistance = fogDistance(eyePos.xyz, u_fogShape);
     v_cullable = a_cullable;
