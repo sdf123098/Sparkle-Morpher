@@ -158,6 +158,13 @@ public final class VulkanBoneArena {
 
     private static final GpuBuffer[] buffers = new GpuBuffer[SLOTS];
     private static final RingState ring = new RingState(SLOTS, SLOT_BYTES);
+    /**
+     * True when the currently open arena frame was opened by a PIP/GUI preview pass rather than
+     * by {@code GameRenderer.render}. PIP preparation can run after the client-frame hook has
+     * already closed the world frame; without this the preview's {@link #allocate(long)} returned
+     * -1 and every HUD/preview draw silently fell back to CPU skinning.
+     */
+    private static boolean previewFrameOpened;
 
     private VulkanBoneArena() {
     }
@@ -174,6 +181,28 @@ public final class VulkanBoneArena {
             GpuDebugLog.warn("All {} Vulkan bone arena slots still in flight; skipping GPU skinning for "
                     + "this frame (occurrence {})", SLOTS, ring.reuseWaits);
         }
+    }
+
+    /**
+     * Opens an arena frame for a GUI/PIP preview when the client-frame arena is already closed.
+     * Reuses an already-open frame (no fence/rotation churn). Must be paired with
+     * {@link #endPreviewFrame()} at the end of the PIP prepare call.
+     */
+    public static void beginPreviewFrame() {
+        if (!isAvailable() || ring.open) {
+            return;
+        }
+        beginFrame();
+        previewFrameOpened = ring.open;
+    }
+
+    /** Closes the preview-opened arena frame (no-op when the frame belonged to GameRenderer). */
+    public static void endPreviewFrame() {
+        if (!previewFrameOpened) {
+            return;
+        }
+        previewFrameOpened = false;
+        endFrame();
     }
 
     /** Closes the frame by publishing one fence that covers every slice handed out this frame. */
@@ -254,6 +283,7 @@ public final class VulkanBoneArena {
 
     public static void close() {
         ring.closeAll();
+        previewFrameOpened = false;
         for (int i = 0; i < SLOTS; i++) {
             if (buffers[i] != null) {
                 buffers[i].close();
@@ -279,6 +309,5 @@ public final class VulkanBoneArena {
         return remainder == 0L ? value : value + (alignment - remainder);
     }
 }
-
 
 

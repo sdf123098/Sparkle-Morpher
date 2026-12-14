@@ -7,13 +7,11 @@ import com.micaftic.morpher.core.api.version.VersionAdapters;
 import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
 import com.micaftic.morpher.core.gpu.Blaze3DRenderPath;
-import com.micaftic.morpher.core.gpu.GpuCapability;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 
 public final class RenderBackendDecision {
     public enum Backend {
         BLAZE3D_GPU,
-        GPU,
         NATIVE_SIMD,
         JAVA
     }
@@ -90,52 +88,11 @@ public final class RenderBackendDecision {
             }
             return new RenderBackendDecision(Backend.BLAZE3D_GPU, "Blaze3D Vulkan GPU path for mcBackend=" + graphicsBackend);
         }
-        if (!SmGraphicsBackendDetector.isRawOpenGlAllowed()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow,
-                    "raw OpenGL disabled for mcBackend=" + graphicsBackend + " (" + SmGraphicsBackendDetector.reason() + ")");
-        }
-        if (!SmGraphicsBackendDetector.isOpenGlLegacyGpuRendererEnabled()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow,
-                    "OpenGL legacy GPU renderer config disabled; mcBackend=" + graphicsBackend);
-        }
-
-        if (!allowDirectGpuRenderer) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by caller");
-        }
-        if (textureLocation == null) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu missing texture");
-        }
-        if (model.bakedBones == null || model.bakedBones.isEmpty()) {
-            return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
-        }
-        if (translucentTexture && OculusCompat.isShaderPackInUse()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture under shaderpack");
-        }
-        if (disableGlow) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by shaderpack glow compatibility");
-        }
-        if (hasSubmitContext) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled inside submit render context");
-        }
-        if (!worldRender) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled outside world render");
-        }
-        if (isPreview) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled for preview");
-        }
-        if (firstPerson) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, true, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled for first person");
-        }
-        if (compatibilityRenderer) {
-            return new RenderBackendDecision(Backend.JAVA, "java fallback: compatibility renderer enabled");
-        }
-        if (!gpuConfigured) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, false, disableGlow, "gpu config disabled");
-        }
-        if (!GpuCapability.isAvailable()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, false, disableGlow, "gpu unavailable: " + GpuCapability.getReason());
-        }
-        return new RenderBackendDecision(Backend.GPU, OculusCompat.isShaderPackInUse() ? "gpu iris path" : "gpu direct path");
+        // 2026-12-14：raw OpenGL 直绘（GpuRenderPath + bone_skin.*）已整体移除。
+        // 26.3 起 GPU 加速只有 Blaze3D 一条路；Blaze3D 不可用时回落到 native SIMD / Java。
+        return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                compatibilityRenderer, disableGlow,
+                "Blaze3D GPU unavailable for mcBackend=" + graphicsBackend);
     }
 
     /**

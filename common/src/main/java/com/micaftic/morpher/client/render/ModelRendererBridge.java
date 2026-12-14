@@ -21,9 +21,7 @@ import org.joml.Vector4f;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
 import com.micaftic.morpher.core.compat.optifine.OptiFineDetector;
 import com.micaftic.morpher.core.gpu.Blaze3DRenderPath;
-import com.micaftic.morpher.core.gpu.GpuCapability;
 import com.micaftic.morpher.core.gpu.GpuDebugLog;
-import com.micaftic.morpher.core.gpu.GpuRenderPath;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 import com.micaftic.morpher.core.render.RenderBackend;
 import com.micaftic.morpher.core.render.RenderBackendDecision;
@@ -126,12 +124,6 @@ public class ModelRendererBridge {
             }
             GpuDebugLog.verbose("entry Blaze3DRenderPath fallback texture={}", textureLocation);
             backend = RenderBackendDecision.choose(model, false, translucentTexture, disableGlow, textureLocation, nativePolicy);
-        }
-        if (boneRenderPass == BoneRenderPass.ALL && backend.backend == RenderBackendDecision.Backend.GPU) {
-            if (RenderBackends.get(RenderBackendDecision.Backend.GPU).tryRender(request)) {
-                return;
-            }
-            GpuDebugLog.verbose("entry GpuRenderPath fallback texture={}", textureLocation);
         }
         if (boneRenderPass == BoneRenderPass.ALL && backend.backend == RenderBackendDecision.Backend.NATIVE_SIMD) { // WIP: SIMD MODEL RENDER
             if (RenderBackends.get(RenderBackendDecision.Backend.NATIVE_SIMD).tryRender(request)) {

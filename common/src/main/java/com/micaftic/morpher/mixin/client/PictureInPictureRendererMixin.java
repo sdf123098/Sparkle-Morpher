@@ -4,6 +4,7 @@ import com.micaftic.morpher.client.renderer.WorldRenderState;
 import com.micaftic.morpher.client.renderer.preview.PreviewRenderBridge;
 import com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache;
 import com.micaftic.morpher.client.renderer.preview.StaticPreviewCache;
+import com.micaftic.morpher.core.gpu.VulkanBoneArena;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -39,6 +40,7 @@ public abstract class PictureInPictureRendererMixin {
     }
     @Inject(method="prepare",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/render/pip/PictureInPictureRenderer;renderToTexture(Lnet/minecraft/client/renderer/state/gui/pip/PictureInPictureRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;)V"))
     private void spm$bindPreviewProjection(PictureInPictureRenderState state,GuiRenderState gui,FeatureRenderDispatcher dispatcher,int scale,CallbackInfo ci){
+        VulkanBoneArena.beginPreviewFrame();
         if (this.projection != null) {
             WorldRenderState.beginPreview(this.projection.getMatrix(spm$previewProjection));
             spm$previewProjectionBound = true;
@@ -50,6 +52,7 @@ public abstract class PictureInPictureRendererMixin {
     }
     @Inject(method="prepare",at=@At("RETURN"))
     private void spm$finished(PictureInPictureRenderState state,GuiRenderState gui,FeatureRenderDispatcher dispatcher,int scale,CallbackInfo ci){
+        VulkanBoneArena.endPreviewFrame();
         if (spm$previewProjectionBound) {
             WorldRenderState.endPreview();
             spm$previewProjectionBound = false;

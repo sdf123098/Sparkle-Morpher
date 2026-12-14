@@ -10,7 +10,6 @@ import com.micaftic.morpher.client.gui.GuiWidgetRegistry;
 import com.micaftic.morpher.client.gui.metadata.ModelDisplayAssets;
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.client.model.ModelAssemblyFactory;
-import com.micaftic.morpher.core.gpu.GpuRenderPath;
 import com.micaftic.morpher.core.model.ModelRef;
 import com.micaftic.morpher.core.model.ModelSourceType;
 import com.micaftic.morpher.core.model.ModelRetention;
@@ -1825,7 +1824,6 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
         updateModelLoadingMode();
         drainDeferredAssemblyReleases();
         // R10.2：孤儿 GPU mesh 兜底回收（owner 弱引用失效/异常替换路径残留），渲染线程执行。
-        GpuRenderPath.sweepOrphanedMeshes("periodic trim");
         long checkNow = System.currentTimeMillis();
         if (!RESIDENCY.shouldTrimAt(checkNow)) return;
         trimUnusedCpuModels();
@@ -2127,3 +2125,4 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
     
 
 }
+

@@ -62,22 +62,6 @@ class AnimationHostCallWiringContractTest {
                 "the physics domain must be advanced once per frame and handed to the call cache");
     }
 
-    /**
-     * 止血契约：MC 26.x OpenGL 后端的 GUI/PIP 直绘默认关闭。
-     *
-     * <p>该通道在 PIP 里自建 FBO 并裸改全局 GL 状态，卡片与 HUD 会整块变黑；世界路径不受影响。
-     * 等 Blaze3D 的 texel-buffer 骨骼通道接管预览后再删掉这个开关。</p>
-     */
-    @Test
-    void openGlPreviewDirectDrawIsOptIn() throws IOException {
-        String renderer = RepoSourceLookup.readSource("com/micaftic/morpher/core/gpu/OpenGlModelFeatureRenderer.java");
-        assertTrue(renderer.contains("PREVIEW_GPU_DIRECT_ENABLED = Boolean.getBoolean(\"sm.preview.gpu\")"),
-                "the raw-GL preview path must be opt-in: it painted whole cards black on the OpenGL backend");
-        assertTrue(renderer.contains("if (!PREVIEW_GPU_DIRECT_ENABLED) {"),
-                "trySubmit must return false before touching the PIP framebuffer");
-    }
-
-
     @Test
     void clipCompileReportsChannelsOnMissingBones() throws IOException {
         String assets = RepoSourceLookup.readSource("com/micaftic/morpher/client/core/HostAnimationAssets.java");
