@@ -19,6 +19,7 @@
     "client.ClientPacketListenerMixin",
     "client.EntityRenderDispatcherAccessor",
     "client.EntityRenderDispatcherMixin",
+    "client.FeatureRenderDispatcherMixin",
     "client.FishingHookAccessor",
     "client.GuiEntityRendererMixin",
     "client.InventoryScreenMixin",

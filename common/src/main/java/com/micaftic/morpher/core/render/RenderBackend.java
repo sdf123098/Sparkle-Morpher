@@ -50,7 +50,14 @@ public interface RenderBackend {
             boolean disableGlow,
             boolean isPreview,
             boolean isCompatMode,
-            BoneRenderPass pass
+            BoneRenderPass pass,
+            /**
+             * 本次绘制是否走 {@code RenderTypes.outline}（实体描边 / spectral 效果）。
+             *
+             * <p>描边走 {@code OutlineBufferSource} 的独立目标，Blaze3D 路径一律不接手，
+             * 留给 CPU 路径画——否则会把描边画到主目标上。</p>
+             */
+            boolean outline
     ) {
     }
 }

@@ -28,6 +28,9 @@ class AnimationHostCallWiringContractTest {
                 "the namespaced spellings must delegate to PhysicsManager, not re-implement the filters");
         assertTrue(bindings.contains("aliasNamespacedYsmValues(values)"),
                 "ysm.* host values must also answer to query.mod.ysm.* — the pack mixes both spellings in one clip");
+        assertTrue(bindings.contains("molangBindings(values, sampledCalls, dynamicHostCalls(event))"),
+                "buildInputs must route through the binding-budget guard; constructing MolangBindings "
+                        + "directly throws IllegalArgumentException once the three tables exceed 4096");
     }
 
     @Test
@@ -35,8 +38,18 @@ class AnimationHostCallWiringContractTest {
         String processor = RepoSourceLookup.readSource("com/micaftic/morpher/client/core/HostAnimationProcessor.java");
         assertTrue(processor.contains("prefetchKnownCalls();"),
                 "initModel must prefetch host calls after rebuildRuntimeControllers()");
-        assertTrue(processor.contains("knownCallRequests.addAll(AnimationProgramAnalyzer.literalCalls("),
+        assertTrue(processor.contains("addPrefetchedCalls(AnimationProgramAnalyzer.literalCalls("),
                 "prefetch must fill knownCallRequests through the shared AST scan, not a new regex pass");
+        assertTrue(processor.contains("KNOWN_CALL_LIMIT = 3000"),
+                "the cross-frame call table must stay well under MolangBindings' 4096 cap, which counts "
+                        + "values + calls + dynamicCalls together; 4096 here crashed every world join on 26.2");
+        assertTrue(processor.contains("registerKnownCall(req)"),
+                "runtime-discovered call sites must go through the bounded registrar");        assertTrue(processor.contains("HostMolangBindings.isDynamicHostCall(request.name())"),
+                "provider-backed host calls (ysm.bone_pivot_abs and friends) must never take a "
+                        + "cross-frame slot: their key includes the per-slot scope, so 26 controller slots "
+                        + "already overflow the table and every frame ends in 8 wasted re-evaluations");
+        assertFalse(processor.contains("this.knownCallRequests.add(req)"),
+                "an unbounded add() of a per-frame-unique Call key is exactly what overflowed the binding table");
         assertTrue(processor.contains("MAX_FRAME_CALL_ATTEMPTS = 8"),
                 "the per-frame call-discovery budget must be 8 full re-evaluations, not 128");
         assertFalse(processor.contains("attempt < 128"),

@@ -6,7 +6,7 @@ import com.micaftic.morpher.client.upload.CloudUploadRuntime;
 import com.micaftic.morpher.client.entity.EntityRenderCache;
 import com.micaftic.morpher.core.gpu.BlurStack;
 import com.micaftic.morpher.core.architectury.event.events.client.ClientPlayerEvent;
-import com.micaftic.morpher.core.gpu.GpuRenderPath;
+import com.micaftic.morpher.core.gpu.Blaze3DRenderPath;
 import com.micaftic.morpher.capability.client.PlayerCapabilityClientStore;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
@@ -38,7 +38,7 @@ public final class ClientResourceLifecycleEvent {
 
     private static void cleanup(String reason) {
         com.micaftic.morpher.client.peer.ClientPeerRuntime.disconnect();
-        GpuRenderPath.disposeAllMeshes(reason);
+        Blaze3DRenderPath.disposeAllMeshes(reason);
         AudioStreamCache.clearAll(reason);
         BlurStack.disposeAll(reason);
         PlayerCapabilityClientStore.clear();

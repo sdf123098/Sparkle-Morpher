@@ -20,9 +20,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
 import com.micaftic.morpher.core.compat.optifine.OptiFineDetector;
-import com.micaftic.morpher.core.gpu.GpuCapability;
 import com.micaftic.morpher.core.gpu.GpuDebugLog;
-import com.micaftic.morpher.core.gpu.GpuRenderPath;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 import com.micaftic.morpher.core.render.RenderBackend;
 import com.micaftic.morpher.core.render.RenderBackendDecision;
@@ -66,6 +64,16 @@ public class ModelRendererBridge {
             int packedLight, int packedOverlay, float red, float green, float blue, float alpha,
             net.minecraft.resources.Identifier textureLocation, boolean allowDirectGpuRenderer,
             BoneRenderPass boneRenderPass) {
+        renderMeshPass(buffer, pose, model, boneParams, stateBuffer, textureIndex, renderPartMask,
+                packedLight, packedOverlay, red, green, blue, alpha, textureLocation,
+                allowDirectGpuRenderer, boneRenderPass, false);
+    }
+
+    public static void renderMeshPass(VertexConsumer buffer, PoseStack.Pose pose, BuiltModel model,
+            float[] boneParams, float[] stateBuffer, int textureIndex, int renderPartMask,
+            int packedLight, int packedOverlay, float red, float green, float blue, float alpha,
+            net.minecraft.resources.Identifier textureLocation, boolean allowDirectGpuRenderer,
+            BoneRenderPass boneRenderPass, boolean outline) {
         OculusCompat.updatePBRState();
         projectionModelViewMatrix.identity();
         boolean isPreview = ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer();
@@ -97,12 +105,12 @@ public class ModelRendererBridge {
                 buffer, pose, projectionModelViewMatrix, model, boneParams, stateBuffer,
                 textureIndex, renderPartMask, packedLight, packedOverlay,
                 red, green, blue, alpha, textureLocation, translucentTexture, disableGlow,
-                isPreview, OptiFineDetector.isOptifinePresent(), boneRenderPass);
+                isPreview, OptiFineDetector.isOptifinePresent(), boneRenderPass, outline);
         if (boneRenderPass == BoneRenderPass.ALL && backend.backend == RenderBackendDecision.Backend.GPU) {
             if (RenderBackends.get(RenderBackendDecision.Backend.GPU).tryRender(request)) {
                 return;
             }
-            GpuDebugLog.verbose("entry GpuRenderPath fallback texture={}", textureLocation);
+            GpuDebugLog.verbose("entry Blaze3D GPU fallback texture={}", textureLocation);
         }
         if (boneRenderPass == BoneRenderPass.ALL && backend.backend == RenderBackendDecision.Backend.NATIVE_SIMD) { // WIP: SIMD MODEL RENDER
             if (RenderBackends.get(RenderBackendDecision.Backend.NATIVE_SIMD).tryRender(request)) {

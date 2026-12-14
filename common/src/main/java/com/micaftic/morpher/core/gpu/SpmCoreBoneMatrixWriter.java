@@ -174,8 +174,13 @@ public final class SpmCoreBoneMatrixWriter {
             }
             if (floatTail) {
                 out.putFloat(tailPos + 8, glowing ? 1.0f : 0.0f);
+                // 2026-12-14：尾 vec4 的 z 与 w 都写 glow。26.2/26.3 的 blaze3d 着色器读 w，
+                // 26.1.2 的 raw bone_skin.vsh 读 pad1（= 尾第 4 个分量），两代写入器因此在
+                // 各自的读取端都成立；只写 z 会让 26.1.2 的 raw 路径永远看不到发光标记。
+                out.putFloat(tailPos + 12, glowing ? 1.0f : 0.0f);
             } else {
                 out.putInt(tailPos + 8, glowing ? 1 : 0);
+                out.putInt(tailPos + 12, glowing ? 1 : 0);
             }
         }
     }

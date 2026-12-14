@@ -52,7 +52,7 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                                              float red, float green, float blue, float alpha, Identifier textureLocation) {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
-        // Both OpenGL GPU skinning (bone_skin.vsh/.fsh) and CPU skinning apply per-bone emissive
+        // Both GPU skinning (Blaze3D blaze3d_bone_skin*) and CPU skinning apply per-bone emissive
         // fullbright lighting in a single pass, and GlowAdditiveBlend has already been merged into
         // entityTranslucentEmissive. Only split NON_GLOW + GLOW when an external compat module requires it.
         boolean splitEmissiveBones = vertexConsumer == null && textureLocation != null

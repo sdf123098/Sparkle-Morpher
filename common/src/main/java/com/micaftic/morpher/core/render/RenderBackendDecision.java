@@ -6,7 +6,6 @@ import com.micaftic.morpher.client.renderer.SubmitRenderContext;
 import com.micaftic.morpher.core.api.version.VersionAdapters;
 import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
-import com.micaftic.morpher.core.gpu.GpuCapability;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 
 public final class RenderBackendDecision {
@@ -35,7 +34,6 @@ public final class RenderBackendDecision {
         boolean isPreview = com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
         boolean firstPerson = ModelPreviewRenderer.isFirstPerson();
         boolean worldRender = ModelPreviewRenderer.isWorldRender();
-        boolean hasSubmitContext = VersionAdapters.current().supportsSubmitNodeCollector() && SubmitRenderContext.get() != null;
         boolean compatibilityRenderer = ConfigPolicies.render().useCompatibilityRenderer();
         boolean gpuConfigured = ConfigPolicies.render().useGpuRenderer();
         SmRenderBackendMode backendMode = ConfigPolicies.graphics().backendMode();
@@ -48,55 +46,46 @@ public final class RenderBackendDecision {
         if (backendMode == SmRenderBackendMode.DISABLED_GPU_ACCELERATION) {
             return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "raw OpenGL GPU acceleration disabled by backend mode");
         }
-        if (!SmGraphicsBackendDetector.isRawOpenGlAllowed()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow,
-                    "raw OpenGL disabled for mcBackend=" + graphicsBackend + " (" + SmGraphicsBackendDetector.reason() + ")");
+        // 2026-12-14：Blaze3D 是 26.1.2 唯一的 GPU 路径，默认启用。
+        // raw OpenGL 直绘（GpuRenderPath + bone_skin.*）已整体移除：它在 submit 上下文里永远不可达，
+        // 而 Blaze3D 正好是那个上下文里能走 GPU 的通道；两端共用同一份 blaze3d_bone_skin 语义。
+        if (com.micaftic.morpher.core.gpu.Blaze3DRenderPath.isEnabled()) {
+            boolean blazePreviewReady = isPreview
+                    && com.micaftic.morpher.client.renderer.WorldRenderState.isPreviewProjectionActive()
+                    && com.micaftic.morpher.core.gpu.Blaze3DRenderPath.hasActivePreviewTarget();
+            if (isPreview && !blazePreviewReady) {
+                return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                        compatibilityRenderer, disableGlow, "Blaze3D GPU disabled for preview");
+            }
+            if (!allowDirectGpuRenderer) {
+                return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                        compatibilityRenderer, disableGlow, "Blaze3D GPU disabled by caller");
+            }
+            if (textureLocation == null) {
+                return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                        compatibilityRenderer, disableGlow, "Blaze3D GPU missing texture");
+            }
+            if (model.bakedBones == null || model.bakedBones.isEmpty()) {
+                return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
+            }
+            if (disableGlow) {
+                return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                        compatibilityRenderer, disableGlow, "Blaze3D GPU disabled by shaderpack glow compatibility");
+            }
+            if (compatibilityRenderer) {
+                return new RenderBackendDecision(Backend.JAVA, "java fallback: compatibility renderer enabled");
+            }
+            if (!gpuConfigured) {
+                return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                        false, disableGlow, "Blaze3D GPU config disabled");
+            }
+            return new RenderBackendDecision(Backend.GPU, "Blaze3D GPU path (mcBackend=" + graphicsBackend + ")");
         }
-        if (!SmGraphicsBackendDetector.isOpenGlLegacyGpuRendererEnabled()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow,
-                    "OpenGL legacy GPU renderer config disabled; mcBackend=" + graphicsBackend);
-        }
-
-        if (!allowDirectGpuRenderer) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by caller");
-        }
-        if (textureLocation == null) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu missing texture");
-        }
-        if (model.bakedBones == null || model.bakedBones.isEmpty()) {
-            return new RenderBackendDecision(Backend.JAVA, "java fallback: no baked bones");
-        }
-        boolean previewGpuReady = isPreview
-                && com.micaftic.morpher.client.renderer.WorldRenderState.isPreviewProjectionActive()
-                && com.micaftic.morpher.core.gpu.GpuRenderPath.hasActivePreviewTarget();
-        if (translucentTexture && OculusCompat.isShaderPackInUse() && !previewGpuReady) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu unsupported translucent texture under shaderpack");
-        }
-        if (disableGlow) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled by shaderpack glow compatibility");
-        }
-        if (hasSubmitContext && !previewGpuReady) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled inside submit render context");
-        }
-        if (!worldRender && !previewGpuReady) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled outside world render");
-        }
-        if (isPreview && !previewGpuReady) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled for preview");
-        }
-        if (firstPerson) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, true, translucentTexture, compatibilityRenderer, disableGlow, "gpu disabled for first person");
-        }
-        if (compatibilityRenderer) {
-            return new RenderBackendDecision(Backend.JAVA, "java fallback: compatibility renderer enabled");
-        }
-        if (!gpuConfigured) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, false, disableGlow, "gpu config disabled");
-        }
-        if (!GpuCapability.isAvailable()) {
-            return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture, false, disableGlow, "gpu unavailable: " + GpuCapability.getReason());
-        }
-        return new RenderBackendDecision(Backend.GPU, OculusCompat.isShaderPackInUse() ? "gpu iris path" : "gpu direct path");
+        // 26.1.2 起 GPU 路径只有 Blaze3D 一条：raw OpenGL 直绘已随 GpuRenderPath / bone_skin.* 整体移除。
+        // 走到这里说明 Blaze3D 不可用（后端不是 OpenGL、图形 API 探测失败、或配置关闭）。
+        return nativeOrJava(nativePolicy, conservativeRenderOnly, isPreview, firstPerson, translucentTexture,
+                compatibilityRenderer, disableGlow,
+                "Blaze3D GPU unavailable for mcBackend=" + graphicsBackend);
     }
 
     private static RenderBackendDecision nativeOrJava(
