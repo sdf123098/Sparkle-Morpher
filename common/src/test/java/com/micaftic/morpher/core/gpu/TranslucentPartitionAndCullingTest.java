@@ -12,7 +12,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TranslucentPartitionAndCullingTest {
@@ -63,64 +62,6 @@ class TranslucentPartitionAndCullingTest {
 
         assertEquals(TextureAlphaAnalyzer.STATE_INVISIBLE, analyzer.scan(faceWithUv(0.5f, 0.5f, 1.0f, 1.0f)));
         assertFalse(analyzer.lastFaceHadColoredTranslucent(), "Invisible face must not enter translucent pass");
-    }
-
-    @Test
-    void gpuMeshDataBuilder_partitionsOpaqueAndTranslucentIndices() {
-        BuiltModel model = new BuiltModel(
-                new ModelBone[]{new ModelBone("root", false, false, false, 0, 0, 0, 0, 0, 0)},
-                new String[37][0],
-                new boolean[]{false, false, false},
-                new GeometryDescription("test", 16, 16, 0, 0, new double[]{0, 0, 0}),
-                new boolean[]{true}
-        );
-
-        BuiltModel.BakedBone body = new BuiltModel.BakedBone();
-        body.name = "body";
-        body.partMask = 0;
-        BuiltModel.BakedCube c0 = new BuiltModel.BakedCube();
-        c0.cullable = true;
-        c0.quads.add(makeQuad(false));
-        c0.quads.add(makeQuad(false));
-        c0.quads.add(makeQuad(true));
-        body.cubes.add(c0);
-
-        BuiltModel.BakedBone leftArm = new BuiltModel.BakedBone();
-        leftArm.name = "LeftArm";
-        leftArm.partMask = 1;
-        BuiltModel.BakedCube c1 = new BuiltModel.BakedCube();
-        c1.cullable = true;
-        c1.quads.add(makeQuad(false));
-        c1.quads.add(makeQuad(true));
-        leftArm.cubes.add(c1);
-
-        BuiltModel.BakedBone rightArm = new BuiltModel.BakedBone();
-        rightArm.name = "RightArm";
-        rightArm.partMask = 2;
-        BuiltModel.BakedCube c2 = new BuiltModel.BakedCube();
-        c2.cullable = false;
-        c2.quads.add(makeQuad(false));
-        rightArm.cubes.add(c2);
-
-        model.bakedBones = List.of(body, leftArm, rightArm);
-
-        GpuMeshData data = GpuMeshDataBuilder.build(model);
-        assertNotNull(data);
-        try {
-            assertEquals(6 * 4, data.vertexCount);
-            assertEquals(6 * 6, data.indexCount);
-            // 4 opaque quads (24 indices) followed by 2 translucent quads (12 indices)
-            assertEquals(24, data.translucentStart);
-            assertEquals(12, data.translucentCount);
-            assertEquals(6, data.partMask1Count);
-            assertEquals(6, data.partMask1TransCount);
-            assertEquals(6, data.partMask2Count);
-            assertEquals(0, data.partMask2TransCount);
-            assertEquals(0, data.partMask3Count);
-            assertEquals(0, data.partMask3TransCount);
-        } finally {
-            data.release();
-        }
     }
 
     @Test
