@@ -74,6 +74,24 @@ public class Option<T> {
         }
     }
 
+    /**
+     * Commits {@link #pending} unconditionally, ignoring the {@code dirty} flag.
+     *
+     * <p>{@link #setPending} derives {@code dirty} from {@code getter.get()}, which is only a cache for
+     * live model options: while the game is paused the cache still holds the value from the last read,
+     * so a click that picks the value the cache already shows (while the model actually sits on a
+     * different one) computes {@code dirty == false} and the click is swallowed — the classic
+     * "在模型设置里点了没反应". A user interaction is never a no-op, and every setter here is
+     * idempotent, so GUI-driven options must write regardless of the cache.</p>
+     */
+    public void applyNow() {
+        setter.accept(pending);
+        if (saver != null) {
+            saver.run();
+        }
+        dirty = false;
+    }
+
     public void undo() {
         this.pending = getter.get();
         this.dirty = false;

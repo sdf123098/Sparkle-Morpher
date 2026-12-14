@@ -17,6 +17,7 @@ in vec3  v_normal;
 in vec4  v_color;
 in float v_vertexDistance;
 flat in int v_packedLight;
+flat in float v_boneGlow;
 
 out vec4 fragColor;
 
@@ -36,7 +37,9 @@ void main() {
 
     vec4 texColor = texture(Sampler0, v_uv);
     if (u_alphaMode == 1) {
-        if (texColor.a < 0.99) discard;
+        // 发光件（光晕/描边）是柔边：贴图 alpha 远低于 0.99。Blaze3D 侧靠 boneGlow 分支把命中的
+        // 像素钉到最亮 texel，观感上是「发光」；这里给发光骨同一条豁免，只丢真正全透明的像素。
+        if (texColor.a < (v_boneGlow > 0.5 ? 0.004 : 0.99)) discard;
     } else if (u_alphaMode == 2) {
         if (texColor.a >= 0.99 || texColor.a < 0.004) discard;
     } else {
@@ -52,6 +55,11 @@ void main() {
 
     int blockUV = (v_packedLight & 0xFFFF) / 16;
     int skyUV   = ((v_packedLight >> 16) & 0xFFFF) / 16;
+    if (v_boneGlow > 0.5) {
+        // 全亮 texel：lightmap 是 16x16，与 blaze3d 的 sample_lightmap(240, 240) 指向同一格。
+        blockUV = 15;
+        skyUV = 15;
+    }
     vec4 lightColor = texelFetch(Sampler2, ivec2(blockUV, skyUV), 0);
     color.rgb *= lightColor.rgb;
 
