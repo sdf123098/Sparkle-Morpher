@@ -1654,7 +1654,9 @@ public class ModernPlayerModelScreen extends Screen {
         int canvasH=art.canvasHeightForCard(ch,coverH);
         drawCardArtwork(g,assets.getGuiBackground(),cx+1,cy+1,cw-2,canvasH-2);
         int figureH=frame.figureHeight(canvasH,coverH);
-        if(!assembly.getPresentationCapabilities().cardPreviewAvailable()||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
+        if(!com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.liveCardPreviewEnabled()
+                ||!assembly.getPresentationCapabilities().cardPreviewAvailable()
+                ||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
             drawIconScaled(g,IconGlyph.MODEL,cx+cw/2-7,cy+coverH/2-7,14);
         drawCardArtwork(g,assets.getGuiForeground(),cx+1,cy+1,cw-2,canvasH-2);
     }
