@@ -7,9 +7,7 @@
       "net.minecraftforge.common.ForgeConfigSpec",
       "net.minecraftforge.fml.config.ModConfig"
     ],
-    "26.1.2": [
-      "net.neoforged.neoforge.common.ModConfigSpec"
-    ],
+    "26.1.2": [],
         "26.2": [
       "net.neoforged.neoforge.common.ModConfigSpec"
     ],
@@ -394,7 +392,6 @@
     }
   }
 }
-
 
 
 

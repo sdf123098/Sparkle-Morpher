@@ -32,8 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *       源码就是 loader 代码，此规则不适用）：{@code net.fabricmc.fabric.*} /
  *       {@code net.neoforged.neoforge.*} / {@code net.minecraftforge.*} 只允许出现在
  *       平台适配边界（{@code core.architectury}、{@code client.event} 事件绑定层、
- *       {@code config} 配置边界），以及配置库类型白名单（ModConfigSpec /
- *       ForgeConfigSpec）与 loader 入口类白名单（YesSteveModel / ConfigRegistration）。</li>
+ *       {@code config} 配置边界），以及 Forge 兼容类型白名单与 loader 入口类白名单
+ *       （YesSteveModel / ConfigRegistration / ConfigAccess）。配置值通过中性
+ *       {@code ConfigValue<T>} 暴露，{@code ModConfigSpec} 只允许在 loader adapter 内。</li>
  * </ol>
  *
  * <p>策略：第一版用「边界包 + 白名单」而非全量清零——现有历史引用允许保留，
@@ -47,8 +48,9 @@ class ArchitectureBoundaryTest {
     private static final Pattern NEO_REF = Pattern.compile("net/neoforged/neoforge/[A-Za-z0-9_$]+(?:/[A-Za-z0-9_$]+)*");
     private static final Pattern FORGE_REF = Pattern.compile("net/minecraftforge/[A-Za-z0-9_$]+(?:/[A-Za-z0-9_$]+)*");
 
-    /** 配置库类型：可在任意包引用（forge-config-api-port 提供）。 */
-    private static final String NEO_MOD_CONFIG_SPEC = "net/neoforged/neoforge/common/ModConfigSpec";
+    /** 原生配置库类型：只允许出现在 loader 的 ConfigAccess 适配器与解包注册边界内。 */
+    private static final String NATIVE_MOD_CONFIG_SPEC_REF = "net/neoforged/neoforge/common/ModConfigSpec";
+    /** Forge 兼容配置基类（26.1.2 common 已不引用，保留历史白名单规则）。 */
     private static final String FORGE_CONFIG_SPEC = "net/minecraftforge/common/ForgeConfigSpec";
 
     /** loader 入口类：允许 forge fml 生命周期引用。 */
@@ -65,6 +67,7 @@ class ArchitectureBoundaryTest {
     /** 平台适配边界包（仅 CHECK_PLATFORM_API=true 时生效）。 */
     private static final String[] PLATFORM_ADAPTER_PACKAGES = {
             "com/micaftic/morpher/core/architectury",
+            "com/micaftic/morpher/core/api/config/fabric",
             "com/micaftic/morpher/core/api/network/fabric",
             "com/micaftic/morpher/config",
             "com/micaftic/morpher/client/event",
@@ -103,11 +106,8 @@ class ArchitectureBoundaryTest {
                         "fabric-api 只允许在平台适配边界（core.architectury/client.event/config）"));
             }
             for (String ref : cf.references(NEO_REF)) {
-                if (ref.equals(NEO_MOD_CONFIG_SPEC) || ref.startsWith(NEO_MOD_CONFIG_SPEC + "$")) {
-                    continue; // 配置库类型白名单
-                }
                 violations.add(new Violation(cf.className, displayReference(ref),
-                        "NeoForge API 只允许在平台适配边界或 ModConfigSpec 白名单"));
+                        "NeoForge API 只允许在平台适配边界；配置值请通过中性 ConfigValue/ConfigSpec"));
             }
             for (String ref : cf.references(FORGE_REF)) {
                 if (ref.equals(FORGE_CONFIG_SPEC) || ref.startsWith(FORGE_CONFIG_SPEC + "$")) {
@@ -121,6 +121,34 @@ class ArchitectureBoundaryTest {
             }
         }
         assertTrue(violations.isEmpty(), describe("平台 API 边界", violations));
+    }
+
+    @Test
+    void nativeModConfigSpecOnlyInsideLoaderAdapter() throws Exception {
+        String[] allowedAdapters = {
+                "com/micaftic/morpher/core/api/config/fabric/ConfigAccessImpl",
+                "com/micaftic/morpher/core/api/config/fabric/ConfigRegistrationImpl"
+        };
+        List<Violation> violations = new ArrayList<>();
+        for (ClassFile cf : scanMainClasses()) {
+            boolean allowed = false;
+            for (String adapter : allowedAdapters) {
+                if (cf.className.startsWith(adapter)) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (allowed) {
+                continue;
+            }
+            for (String ref : cf.references(NEO_REF)) {
+                if (ref.equals(NATIVE_MOD_CONFIG_SPEC_REF) || ref.startsWith(NATIVE_MOD_CONFIG_SPEC_REF + "$")) {
+                    violations.add(new Violation(cf.className, displayReference(ref),
+                            "原生 ModConfigSpec 只允许出现在 loader 的 ConfigAccess 适配器与解包注册边界内"));
+                }
+            }
+        }
+        assertTrue(violations.isEmpty(), describe("ConfigAccess 适配器边界", violations));
     }
 
     @Test

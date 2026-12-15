@@ -33,7 +33,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 import org.apache.commons.lang3.StringUtils;
 
 import java.nio.file.Path;
@@ -3779,7 +3779,7 @@ public class ModernPlayerModelScreen extends Screen {
         return this.settingsPanel;
     }
 
-    private SettingRow bool(ModelPanelState.SettingGroup group, String labelKey, ModConfigSpec.BooleanValue value) {
+    private SettingRow bool(ModelPanelState.SettingGroup group, String labelKey, ConfigValue<Boolean> value) {
         boolean current = safeBool(value);
         return new SettingRow(group, labelKey, current, "", () -> {
             value.set(!safeBool(value));
@@ -3814,7 +3814,7 @@ public class ModernPlayerModelScreen extends Screen {
         }, null, null, null, null);
     }
 
-    private SettingRow invertedBool(ModelPanelState.SettingGroup group, String labelKey, ModConfigSpec.BooleanValue value) {
+    private SettingRow invertedBool(ModelPanelState.SettingGroup group, String labelKey, ConfigValue<Boolean> value) {
         boolean current = !safeBool(value);
         return new SettingRow(group, labelKey, current, "", () -> {
             value.set(!safeBool(value));
@@ -3925,7 +3925,7 @@ public class ModernPlayerModelScreen extends Screen {
         ExtraPlayerRenderConfig.CLASSIC_HUD_ANIMATION_SAMPLE_FPS.save();
     }
 
-    private SettingRow intRow(ModelPanelState.SettingGroup group, String labelKey, ModConfigSpec.IntValue value, int min, int max, int step, String suffix) {
+    private SettingRow intRow(ModelPanelState.SettingGroup group, String labelKey, ConfigValue<Integer> value, int min, int max, int step, String suffix) {
         int current = safeInt(value, min);
         return new SettingRow(group, labelKey, null, current + suffix, null,
                 () -> {
@@ -3938,7 +3938,7 @@ public class ModernPlayerModelScreen extends Screen {
                 }, null, null);
     }
 
-    private SettingRow doubleRow(ModelPanelState.SettingGroup group, String labelKey, ModConfigSpec.DoubleValue value, double min, double max, double step, String suffix) {
+    private SettingRow doubleRow(ModelPanelState.SettingGroup group, String labelKey, ConfigValue<Double> value, double min, double max, double step, String suffix) {
         double current = safeDouble(value, min);
         return new SettingRow(group, labelKey, null, String.format(Locale.ROOT, "%.0f%s", current, suffix), null,
                 () -> {
@@ -4222,7 +4222,7 @@ public class ModernPlayerModelScreen extends Screen {
         return Math.max(min, Math.min(max, value));
     }
 
-    private static boolean safeBool(ModConfigSpec.BooleanValue value) {
+    private static boolean safeBool(ConfigValue<Boolean> value) {
         try {
             return value.get();
         } catch (Exception e) {
@@ -4230,7 +4230,7 @@ public class ModernPlayerModelScreen extends Screen {
         }
     }
 
-    private static int safeInt(ModConfigSpec.IntValue value, int fallback) {
+    private static int safeInt(ConfigValue<Integer> value, int fallback) {
         try {
             return value.get();
         } catch (Exception e) {
@@ -4238,7 +4238,7 @@ public class ModernPlayerModelScreen extends Screen {
         }
     }
 
-    private static double safeDouble(ModConfigSpec.DoubleValue value, double fallback) {
+    private static double safeDouble(ConfigValue<Double> value, double fallback) {
         try {
             return value.get();
         } catch (Exception e) {
