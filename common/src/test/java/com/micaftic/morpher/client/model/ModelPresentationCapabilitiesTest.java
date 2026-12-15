@@ -1,4 +1,5 @@
 package com.micaftic.morpher.client.model;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 
 import com.micaftic.morpher.client.animation.condition.ArmorConditions;
 import com.micaftic.morpher.client.animation.controller.ModelActionProviderRegistry;
@@ -42,7 +43,7 @@ class ModelPresentationCapabilitiesTest {
                     null,
                     new ArmorConditions(),
                     new Object2ReferenceOpenHashMap<String, ControllerSpec>(),
-                    new OrderedStringMap<>(new String[]{"legacy"}, new TextureResources[]{null}),
+                    new OrderedStringMap<>(new String[]{"legacy"}, new OuterFileTexture[]{null}),
                     "legacy",
                     null,
                     resources,

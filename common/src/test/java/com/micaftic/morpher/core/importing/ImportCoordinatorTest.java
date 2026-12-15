@@ -4,6 +4,7 @@ import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.client.model.ModelResourceBundle;
 import com.micaftic.morpher.client.model.PlayerModelBundle;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 import com.micaftic.morpher.client.model.ModelActionProfile;
 import com.micaftic.morpher.client.model.ModelSourceFormat;
 import com.micaftic.morpher.client.gui.metadata.ModelDisplayAssets;
@@ -477,7 +478,7 @@ class ImportCoordinatorTest {
                     new Object2ReferenceOpenHashMap<String, ClipSpec>(),
                     new Object2ReferenceOpenHashMap<String, ClipSpec>(), null, new ArmorConditions(),
                     new Object2ReferenceOpenHashMap<String, ControllerSpec>(),
-                    new OrderedStringMap<>(new String[]{"legacy"}, new TextureResources[]{null}),
+                    new OrderedStringMap<>(new String[]{"legacy"}, new OuterFileTexture[]{null}),
                     "legacy", null, resources, ModelSourceFormat.BBMODEL, ModelActionProfile.VANILLA_HUMANOID,
                     null, null, null);
         } finally {

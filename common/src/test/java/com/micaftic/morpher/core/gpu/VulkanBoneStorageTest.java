@@ -29,8 +29,10 @@ class VulkanBoneStorageTest {
                 Shaderc.shaderc_compile_options_set_auto_bind_uniforms(options, true);
                 Shaderc.shaderc_compile_options_add_macro_definition(options, "OIT_WAVELET_RANK", "2");
                 Shaderc.shaderc_compile_options_add_macro_definition(options, "OIT_COEFF_COUNT",
-                        Integer.toString(net.minecraft.client.renderer.LevelRenderer.OIT_COEFFICIENT_COUNT));
-                Shaderc.shaderc_compile_options_add_macro_definition(options, "OIT_COEFF_ATTACHMENT_COUNT",
+                        "4");
+                Shaderc.shaderc_compile_options_add_macro_definition(options, "OIT_NUMBER_OF_DEPTH_BINS",
+                        Integer.toString(net.minecraft.client.renderer.LevelRenderer.OIT_NUMBER_OF_DEPTH_BINS));
+                Shaderc.shaderc_compile_options_add_macro_definition(options, "OIT_TRANSMITTANCE_TARGET_COUNT",
                         Integer.toString(net.minecraft.client.renderer.LevelRenderer.OIT_TRANSMITTANCE_TARGET_COUNT));
                 for (String define : defines[i]) Shaderc.shaderc_compile_options_add_macro_definition(options, define, "");
                 result = Shaderc.shaderc_compile_into_spv(compiler,
