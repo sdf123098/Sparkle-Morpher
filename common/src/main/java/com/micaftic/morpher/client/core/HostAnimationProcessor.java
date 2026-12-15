@@ -559,6 +559,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.previousPose = null;
             this.lastPose = null;
         }
+        boolean cardPreview = isCardPreview();
+        if (cardPreview && !CardPreviewIsolationPolicy.liveCardPreviewAllowed(this.skeleton.boneCount())) {
+            // Default card covers are static: no timeline/physics/effects, no PIP animation work.
+            BonePose coverPose = this.lastPose != null ? this.lastPose : this.bindPose;
+            if (coverPose != null) {
+                scenePose.writeBonePose(coverPose);
+            }
+            return;
+        }
 
         Object world = this.animatable.entity.level();
         if (this.programWorld != null && this.programWorld != world) {
@@ -592,7 +601,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // is ~6 steps (6 full MoLang/controller evaluations) inside one render frame. With a budget the
         // clock is clamped to maxSteps and the rest of the frame's steps are DROPPED — the base moves to
         // target - maxSteps, so no debt survives into the next frame and no step range is ever replayed.
-        boolean cardPreview = isCardPreview();
         // GUI previews do NOT re-evaluate once per render frame: the detail pane does, but a model-list
         // card only re-renders its cached texture when CardPreviewRefreshBudget admits it — the animation
         // revision is `now / ANIMATION_INTERVAL` (100 ms, i.e. ~10 Hz). A constant one-step ceiling
@@ -1001,8 +1009,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         long attemptNanos = nowNanos;
         this.lastFrameBudgetUsed = 0L;
         int maxAttempts = HostAnimationRecoveryPolicy.maxAttempts(preview);
+        boolean cardPreview = isCardPreview();
+        int frameBudgetSteps = cardPreview ? CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS : FRAME_BUDGET_STEPS;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            ScriptBudget budget = new ScriptBudget(FRAME_BUDGET_STEPS, FRAME_BUDGET_DEPTH, new CancellationToken());
+            ScriptBudget budget = new ScriptBudget(frameBudgetSteps, FRAME_BUDGET_DEPTH, new CancellationToken());
             this.lastFrameAttempts = attempt + 1;
             try {
                 // First attempt reuses this frame's host sample directly (already includes commands).
@@ -1010,10 +1020,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         ? baseInputs
                         : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs);
                 CodedPoseFrame evaluated = this.codedCollection.evaluate(frameId, attemptNanos, inputs, budget);
-                this.lastFrameBudgetUsed += FRAME_BUDGET_STEPS - budget.remainingSteps();
+                this.lastFrameBudgetUsed += frameBudgetSteps - budget.remainingSteps();
                 return evaluated;
             } catch (MolangException missing) {
-                this.lastFrameBudgetUsed += FRAME_BUDGET_STEPS - budget.remainingSteps();
+                this.lastFrameBudgetUsed += frameBudgetSteps - budget.remainingSteps();
                 var req = missing.bindingRequest().orElse(null);
                 if (req == null || sampledCalls.containsKey(req)) {
                     if (req == null && missing.reason() == MolangException.Reason.STEPS
