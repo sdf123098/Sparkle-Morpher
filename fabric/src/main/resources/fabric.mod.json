@@ -37,6 +37,9 @@
     "java": ">=25",
     "fabric-api": "*"
   },
+  "breaks": {
+    "foxmodelloader": "*"
+  },
   "suggests": {
     "forgeconfigapiport": "*",
     "touhou_little_maid": "*"
