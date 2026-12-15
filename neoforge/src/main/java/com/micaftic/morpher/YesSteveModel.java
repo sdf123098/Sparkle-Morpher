@@ -7,10 +7,10 @@ import com.micaftic.morpher.event.YsmEventBootstrap;
 import com.micaftic.morpher.util.obfuscate.Keep;
 import com.google.gson.*;
 import net.minecraft.network.chat.Component;
-import net.neoforged.fml.config.ModConfig;
 import org.apache.logging.log4j.*;
 import com.micaftic.morpher.core.api.PlatformAPI;
 import com.micaftic.morpher.core.api.config.ConfigRegistration;
+import com.micaftic.morpher.core.api.config.ConfigScope;
 import java.io.IOException;
 
 public class YesSteveModel {
@@ -44,7 +44,7 @@ public class YesSteveModel {
     private static void initConfig() {
         java.io.File old = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("sparkle_morpher-common.toml").toFile();
         if (old.isFile()) { java.io.File f2 = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("sparkle_morpher-client.toml").toFile(); if (!f2.isFile()) old.renameTo(f2); else old.delete(); }
-        ConfigRegistration.register(MOD_ID, ModConfig.Type.CLIENT, GeneralConfig.buildSpec());
+        ConfigRegistration.register(MOD_ID, ConfigScope.CLIENT, GeneralConfig.buildSpec());
     }
     public static void registerModBusEvents(net.neoforged.bus.api.IEventBus bus) {
         ModSoundEvents.REGISTER.register(bus);
