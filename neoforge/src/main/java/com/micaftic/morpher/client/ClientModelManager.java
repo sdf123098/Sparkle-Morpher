@@ -58,7 +58,7 @@ import net.minecraft.client.Minecraft;
 import com.micaftic.morpher.mixin.client.MinecraftAccessor;
 import java.util.concurrent.Executor;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
@@ -1460,7 +1460,7 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
     }
 
     private static ModelAssembly buildGltfAssembly(GltfModel model, String modelId) {
-        List<AbstractTexture> imageTextures = new ArrayList<>(model.images().size());
+        List<OuterFileTexture> imageTextures = new ArrayList<>(model.images().size());
         for (GltfModel.Image image : model.images()) {
             imageTextures.add(image.data().length == 0 ? null : new OuterFileTexture(image.data(), modelId));
         }
@@ -2112,7 +2112,7 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
         }
 
         @Override
-        public List<AbstractTexture> getTextures() {
+        public List<com.micaftic.morpher.client.texture.OuterFileTexture> getTextures() {
             ModelAssembly assembly = loadedAssembly();
             return assembly == null ? List.of() : assembly.getTextures();
         }

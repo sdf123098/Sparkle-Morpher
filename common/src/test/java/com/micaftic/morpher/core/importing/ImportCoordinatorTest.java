@@ -15,7 +15,7 @@ import com.micaftic.morpher.client.core.HostAnimationAssets.ControllerSpec;
 import com.micaftic.morpher.util.data.OrderedStringMap;
 import com.micaftic.morpher.client.render.BuiltModel;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import com.micaftic.morpher.resource.gltf.GltfModel;
 import com.micaftic.morpher.core.model.selection.ModelSelectionState;
 import com.micaftic.morpher.core.storage.LocalModelImportStore;
@@ -477,7 +477,7 @@ class ImportCoordinatorTest {
                     new Object2ReferenceOpenHashMap<String, ClipSpec>(),
                     new Object2ReferenceOpenHashMap<String, ClipSpec>(), null, new ArmorConditions(),
                     new Object2ReferenceOpenHashMap<String, ControllerSpec>(),
-                    new OrderedStringMap<>(new String[]{"legacy"}, new AbstractTexture[]{null}),
+                    new OrderedStringMap<>(new String[]{"legacy"}, new TextureResources[]{null}),
                     "legacy", null, resources, ModelSourceFormat.BBMODEL, ModelActionProfile.VANILLA_HUMANOID,
                     null, null, null);
         } finally {

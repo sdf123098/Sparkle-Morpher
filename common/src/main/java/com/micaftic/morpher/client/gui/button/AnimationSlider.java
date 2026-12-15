@@ -51,7 +51,7 @@ public class AnimationSlider extends RangedSliderWidget implements ISpecialWidge
     }
 
     @Override
-    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics,int mouseX,int mouseY,float partialTick){
+    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics) { int mouseX = guiGraphics.mouseX(); int mouseY = guiGraphics.mouseY(); float partialTick = guiGraphics.partialTicks();
         int cy=getY()+height/2,handleX=getX()+(int)(this.value*(this.width-8));
         com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(guiGraphics,getX(),cy-2,width,4,2,0x55444444);
         com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(guiGraphics,getX(),cy-2,Math.max(1,handleX-getX()+4),4,2,0xFFE05252);

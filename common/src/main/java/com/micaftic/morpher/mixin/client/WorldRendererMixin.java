@@ -31,6 +31,7 @@ public class WorldRendererMixin {
     @Inject(method = {"render"}, at = @At("RETURN"))
     private void renderLevelPost(GraphicsResourceAllocator allocator, boolean renderBlockOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, Vector4f fogColor, boolean renderSky, boolean renderBlockOutlineAgain, CallbackInfo ci) {
         WorldRenderState.end();
+        WorldRenderState.endFrame();
         if (YesSteveModel.isAvailable()) {
             ModelPreviewRenderer.setWorldRenderMode(false);
         }

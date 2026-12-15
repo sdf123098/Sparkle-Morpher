@@ -34,9 +34,9 @@ public final class SystemFontGlyphProvider implements GlyphProvider {
                 public boolean isColored(){return true;}
                 public void upload(int x,int y,GpuTexture target){
                     var pixels=raster.rasterize(codepoint,metrics);
-                    try(var image=new NativeImage(pixels.getWidth(),pixels.getHeight(),false)){
-                        for(int yy=0;yy<pixels.getHeight();yy++)for(int xx=0;xx<pixels.getWidth();xx++)image.setPixel(xx,yy,pixels.getRGB(xx,yy));
-                        RenderSystem.getDevice().createCommandEncoder().writeToTexture(target,image,0,0,x,y);
+                    try (var image = raster.capture(codepoint, metrics)) {
+
+                        image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), target, x, y, 0, 0);
                     }
                 }
             });}

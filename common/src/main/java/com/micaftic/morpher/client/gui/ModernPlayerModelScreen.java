@@ -30,7 +30,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.micaftic.morpher.core.api.config.ConfigValue;
@@ -139,8 +138,8 @@ public class ModernPlayerModelScreen extends Screen {
      * 卡片封面贴图像素尺寸缓存。键为弱引用，贴图回收后随之失效；
      * 仅渲染线程读写，用 synchronized 保护跨线程可见性。
      */
-    private static final java.util.Map<AbstractTexture, int[]> COVER_DIMENSIONS = new WeakHashMap<>();
-    private static final java.util.Map<AbstractTexture, ModelCardArtwork> CARD_ARTWORK = new WeakHashMap<>();
+    private static final java.util.Map<OuterFileTexture, int[]> COVER_DIMENSIONS = new WeakHashMap<>();
+    private static final java.util.Map<OuterFileTexture, ModelCardArtwork> CARD_ARTWORK = new WeakHashMap<>();
     private float cardPartialTick;
     private final long previewViewId=VIEW_IDS.incrementAndGet();
     private static final java.util.concurrent.atomic.AtomicLong VIEW_IDS=new java.util.concurrent.atomic.AtomicLong();
@@ -504,7 +503,7 @@ public class ModernPlayerModelScreen extends Screen {
                         identityLayout.fieldWidth(), "identity_panel.code_hint", 128);
                 cloudIdentityCodeBox.setValue(cloudIdentityFlow.codeDraft());
                 cloudIdentityCodeBox.setResponder(value -> { if (cloudIdentityFlow != null) cloudIdentityFlow.codeDraft(value); });
-                cloudIdentityCodeBox.visible = false;
+                cloudIdentityCodeBox.setVisible(false);
             }
         }
         if(isCloudSettingsPage()&&cloudAccountPage==CloudAccountPage.INSTANCES){
@@ -830,12 +829,12 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
         GuiModelRenderer.beginCardPreviewFrame();
         if (STATE.activeTab != ModelPanelState.Tab.RESOURCE || STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE) this.controller.pauseResourcePreviews();
         this.hits.clear();frameModelEntries=null;extractingPage=true;previewHitW=0;cardPartialTick=partialTick;
         dragViewportValid=false;
-        for(var child:children())if(child instanceof net.minecraft.client.gui.components.AbstractWidget widget){widget.visible=false;widget.active=false;}
+        for(var child:children())if(child instanceof net.minecraft.client.gui.components.AbstractWidget widget){widget.setVisible(false);widget.active=false;}
         try {
         boolean modal = STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE;
         int mainMouseX = modal ? -1 : mouseX;
@@ -989,8 +988,8 @@ public class ModernPlayerModelScreen extends Screen {
         if(modelRightW()==0)toolbarButton(g,mouseX,mouseY,0,0,IconGlyph.MODEL,Component.translatable("gui.sparkle_morpher.ui.preview"),compactPreviewOpen,()->{compactPreviewOpen=!compactPreviewOpen;toolbarOverflowOpen=false;textureMenuOpen=false;setFocused(null);});
         collectingResponsiveToolbar=false;
         roundedSurface(g,x,this.layout.top+32,toolbarSearchWidth(),uiButtonHeight(),3,0x0CFFFFFF,0x22FFFFFF);
-        if (modelSearchBox != null) {modelSearchBox.visible=true;modelSearchBox.active=true;modelSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
-        if (cloudSearchBox != null) {cloudSearchBox.visible=true;cloudSearchBox.active=true;cloudSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
+        if (modelSearchBox != null) {modelSearchBox.setVisible(true);modelSearchBox.active=true;modelSearchBox.extractWidgetRenderState(g);}
+        if (cloudSearchBox != null) {cloudSearchBox.setVisible(true);cloudSearchBox.active=true;cloudSearchBox.extractWidgetRenderState(g);}
         int tx = x + toolbarSearchWidth() + 6, ty = this.layout.top + 32;
         if (STATE.modelSource == ModelPanelState.ModelSource.LOCAL) {
             this.controller.requestCloudPreviews(List.of());
@@ -1589,7 +1588,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     /** Shared face for local and repository cards: author canvas, 3D figure and one name band. */
     private void renderStandardModelCardFace(GuiGraphicsExtractor g, ModelEntry entry, int slot, int cx, int cy, int cw, int ch,
-                                             boolean hover, boolean selected, AbstractTexture fallbackCover) {
+                                             boolean hover, boolean selected, OuterFileTexture fallbackCover) {
         boolean folder = entry.folder(), locked = !folder && entry.locked();
         var artwork = folder || locked || entry.modelId().isBlank() ? ModelCardArtwork.NONE : modelCardArtwork(entry.modelId());
         int coverH = artwork.coverHeight(ch, ModelPickerLayout.nameBandH(ch));
@@ -1622,7 +1621,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     /** 文件夹卡封面：ysm_pack.json 里的贴图，缺省用内置默认图标。 */
     private void drawFolderCover(GuiGraphicsExtractor g, ModelEntry entry, int x, int y, int w, int h) {
-        AbstractTexture texture = null;
+        OuterFileTexture texture = null;
         try {
             var pack = this.controller.modelPack(entry.modelId());
             texture = pack == null ? null : pack.getTexture();
@@ -1644,18 +1643,18 @@ public class ModernPlayerModelScreen extends Screen {
         if(assembly==null){drawCardLoading(g,cx,cy,cw,coverH);return;}
         var assets=assembly.getTextureRegistry();
         renderCardStage(g,cx+1,cy+1,cw-2,coverH-2);
-        var frame=cardArtwork(assets.getGuiForeground());
-        var art=frame==ModelCardArtwork.NONE?cardArtwork(assets.getGuiBackground()):frame;
+        var frame=cardArtwork(assembly.getGuiForeground());
+        var art=frame==ModelCardArtwork.NONE?cardArtwork(assembly.getGuiBackground()):frame;
         // Preserve authored transparent name space; cover-only artwork stays above the name band.
         int canvasH=art.canvasHeightForCard(ch,coverH);
-        drawCardArtwork(g,assets.getGuiBackground(),cx+1,cy+1,cw-2,canvasH-2);
+        drawCardArtwork(g,assembly.getGuiBackground(),cx+1,cy+1,cw-2,canvasH-2);
         int figureH=frame.figureHeight(canvasH,coverH);
         if(!assembly.getPresentationCapabilities().cardPreviewAvailable()||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
             drawIconScaled(g,IconGlyph.MODEL,cx+cw/2-7,cy+coverH/2-7,14);
-        drawCardArtwork(g,assets.getGuiForeground(),cx+1,cy+1,cw-2,canvasH-2);
+        drawCardArtwork(g,assembly.getGuiForeground(),cx+1,cy+1,cw-2,canvasH-2);
     }
 
-    private static ModelCardArtwork cardArtwork(AbstractTexture texture){
+    private static ModelCardArtwork cardArtwork(OuterFileTexture texture){
         if(!(texture instanceof OuterFileTexture outer))return ModelCardArtwork.NONE;
         synchronized(CARD_ARTWORK){return CARD_ARTWORK.computeIfAbsent(texture,key->ModelCardArtwork.read(outer.getResourceData()));}
     }
@@ -1663,8 +1662,8 @@ public class ModernPlayerModelScreen extends Screen {
         var assembly=controller.assemblyOrNull(modelId);
         if(assembly==null)return ModelCardArtwork.NONE;
         var assets=assembly.getTextureRegistry();
-        var art=cardArtwork(assets.getGuiForeground());
-        if(art==ModelCardArtwork.NONE)art=cardArtwork(assets.getGuiBackground());
+        var art=cardArtwork(assembly.getGuiForeground());
+        if(art==ModelCardArtwork.NONE)art=cardArtwork(assembly.getGuiBackground());
         return art;
     }
 
@@ -1726,23 +1725,24 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     /** 背景按 cover 铺满 (x,y,w,h)，等比居中裁切；拿不到资源/尺寸时返回 false。 */
-    private boolean drawCoverImage(GuiGraphicsExtractor g,AbstractTexture tex,int x,int y,int w,int h){
+    private boolean drawCoverImage(GuiGraphicsExtractor g,OuterFileTexture tex,int x,int y,int w,int h){
         if(tex==null||w<=0||h<=0)return false;int[] dims=coverDimensions(tex);if(dims==null)return false;
-        Identifier loc=controller.textureLocation(tex,dims[0]);if(loc==null)return false;
-        blitRounded(g,loc,x,y,w,h,UiElementLayout.cover(dims[0],dims[1],w,h));return true;
+        var handle = tex; if (handle == null) return false;
+        blitRounded(g, handle, x,y,w,h,UiElementLayout.cover(dims[0],dims[1],w,h)); return true;
     }
 
 
-    private boolean drawCardArtwork(GuiGraphicsExtractor g,AbstractTexture tex,int x,int y,int w,int h){
+    private boolean drawCardArtwork(GuiGraphicsExtractor g,OuterFileTexture tex,int x,int y,int w,int h){
         if(tex==null||w<=0||h<=0)return false;int[] dims=coverDimensions(tex);if(dims==null)return false;
-        Identifier loc=controller.textureLocation(tex,dims[0]);if(loc==null)return false;
-        blitRounded(g,loc,x,y,w,h,new UiElementLayout.Uv(0,0,1,1));return true;
+        var handle = tex; if (handle == null) return false;
+        blitRounded(g, handle, x,y,w,h,new UiElementLayout.Uv(0,0,1,1)); return true;
     }
-    private void blitRounded(GuiGraphicsExtractor g,Identifier image,int x,int y,int w,int h,UiElementLayout.Uv uv){
+    private void blitRounded(GuiGraphicsExtractor g, net.minecraft.client.renderer.texture.TextureHandle image,int x,int y,int w,int h,UiElementLayout.Uv uv){
         RoundedRectGeometry.fill((rx,ry,rw,rh,unused)->{
             float u0=uv.u0()+(uv.u1()-uv.u0())*(rx-x)/w,u1=uv.u0()+(uv.u1()-uv.u0())*(rx+rw-x)/w;
             float v0=uv.v0()+(uv.v1()-uv.v0())*(ry-y)/h,v1=uv.v0()+(uv.v1()-uv.v0())*(ry+rh-y)/h;
-            g.blit(image,rx,ry,rx+rw,ry+rh,u0,u1,v0,v1);
+            if (image.textureView() == null || image.sampler() == null) return;
+            g.blit(image.textureView(), image.sampler(), rx, ry, rx + rw, ry + rh, u0, v0, u1, v1);
         },x,y,w,h,UiElementLayout.CARD_RADIUS-1,0);
     }
     private void fillCardBand(GuiGraphicsExtractor g,int x,int y,int w,int h,int bandTop,int color){
@@ -1753,7 +1753,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     /** 封面像素尺寸：GUI 图一定是 OuterFileTexture（构建链 toPng），直接读 PNG IHDR。 */
-    private int[] coverDimensions(AbstractTexture tex) {
+    private int[] coverDimensions(OuterFileTexture tex) {
         if (!(tex instanceof OuterFileTexture outer)) {
             return null;
         }
@@ -1935,7 +1935,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void renderResourceTab(GuiGraphicsExtractor g, int mx, int my, float pt) {
-        if (resourceSearchBox != null) resourceSearchBox.visible = resourceRoute == ResourceRoute.CATALOG;
+        if (resourceSearchBox != null) resourceSearchBox.setVisible(resourceRoute == ResourceRoute.CATALOG);
         if (resourceRoute == ResourceRoute.QUEUE || resourceRoute == ResourceRoute.ERROR) {
             this.controller.requestResourcePreviews(List.of());
             if (resourceRoute == ResourceRoute.QUEUE) renderDownloadQueueReference(g, mx, my);
@@ -1961,9 +1961,9 @@ public class ModernPlayerModelScreen extends Screen {
         var search = page.search();
         roundedSurface(g, search.x(), search.y(), search.width(), search.height(), 3, 0x0CFFFFFF, 0x22FFFFFF);
         if (resourceSearchBox != null) {
-            resourceSearchBox.visible = true; resourceSearchBox.active = true;
+            resourceSearchBox.setVisible(true); resourceSearchBox.active = true;
             resourceSearchBox.setX(search.x() + 6); resourceSearchBox.setY(search.y() + (search.height() - 12) / 2);
-            resourceSearchBox.setWidth(Math.max(1, search.width() - 12)); resourceSearchBox.extractWidgetRenderState(g, mx, my, pt);
+            resourceSearchBox.setWidth(Math.max(1, search.width() - 12)); resourceSearchBox.extractWidgetRenderState(g);
         }
         int selectionCount = this.controller.resourceSelectionCount();
         var actions = page.selection();
@@ -2075,7 +2075,7 @@ public class ModernPlayerModelScreen extends Screen {
         }
     }
 
-    private boolean drawResourcePreview(GuiGraphicsExtractor g, AbstractTexture texture, int x, int y, int w, int h) {
+    private boolean drawResourcePreview(GuiGraphicsExtractor g, OuterFileTexture texture, int x, int y, int w, int h) {
         int[] dimensions = coverDimensions(texture);
         if (dimensions == null || w <= 0 || h <= 0) return false;
         double scale = Math.min((double) w / dimensions[0], (double) h / dimensions[1]);
@@ -2198,7 +2198,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void renderPeerSettingsDetail(GuiGraphicsExtractor g,int mx,int my,float pt,int x,int top,int w,int bottom){
         boolean ready=minecraft.player!=null&&minecraft.level!=null&&!com.micaftic.morpher.client.PrivacyMode.isActive(),running=com.micaftic.morpher.client.peer.ClientPeerRuntime.running();String invite=com.micaftic.morpher.client.peer.ClientPeerRuntime.invitation();
-        if(peerLocalRouteBox!=null)peerLocalRouteBox.visible=false;if(peerListenerBox!=null)peerListenerBox.visible=false;if(peerEntranceBox!=null)peerEntranceBox.visible=false;if(peerEndpointBox!=null)peerEndpointBox.visible=false;if(peerInvitationBox!=null)peerInvitationBox.visible=false;
+        if(peerLocalRouteBox!=null)peerLocalRouteBox.setVisible(false);if(peerListenerBox!=null)peerListenerBox.setVisible(false);if(peerEntranceBox!=null)peerEntranceBox.setVisible(false);if(peerEndpointBox!=null)peerEndpointBox.setVisible(false);if(peerInvitationBox!=null)peerInvitationBox.setVisible(false);
         if(peerSettingsSection==PeerSettingsSection.ROOM){
             drawTitle(g,settingsText("peer.section.room"),x,top+4);networkLine(g,settingsText("peer.automatic_help"),x,top+26,w);
             com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,top+58,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(auditString("hardcoded_016")),x+10,top+66);drawMuted(g,Component.literal(auditString("hardcoded_017")),x+w/2,top+66);
@@ -2213,8 +2213,8 @@ public class ModernPlayerModelScreen extends Screen {
         }
         if(peerSettingsSection==PeerSettingsSection.PUBLIC||peerSettingsSection==PeerSettingsSection.TUNNEL){
             drawTitle(g,settingsText(peerSettingsSection==PeerSettingsSection.TUNNEL?"peer.section.tunnel":"peer.section.public"),x,top+4);networkLine(g,settingsText(peerSettingsSection==PeerSettingsSection.TUNNEL?"peer.sakura_help":"peer.public_help"),x,top+28,w);
-            networkLine(g,settingsText("peer.listeners"),x,top+48,w);renderReferenceField(g,mx,my,pt,peerListenerBox,x,top+69,w,24);peerListenerBox.visible=true;
-            networkLine(g,settingsText("peer.entrances"),x,top+124,w);renderReferenceField(g,mx,my,pt,peerEntranceBox,x,top+145,w,24);peerEntranceBox.visible=true;
+            networkLine(g,settingsText("peer.listeners"),x,top+48,w);renderReferenceField(g,mx,my,pt,peerListenerBox,x,top+69,w,24);peerListenerBox.setVisible(true);
+            networkLine(g,settingsText("peer.entrances"),x,top+124,w);renderReferenceField(g,mx,my,pt,peerEntranceBox,x,top+145,w,24);peerEntranceBox.setVisible(true);
             networkLine(g,settingsText("peer.mapping_help"),x,top+178,w);
             networkAction(g,mx,my,x,top+208,108,settingsText("peer.host"),ready&&!running,()->com.micaftic.morpher.client.peer.ClientPeerRuntime.hostEntrances(peerListenerDraft,peerEntranceDraft));networkAction(g,mx,my,x+116,top+208,108,settingsText("peer.copy"),invite!=null,()->minecraft.keyboardHandler.setClipboard(invite));networkAction(g,mx,my,x,top+248,180,Component.literal(auditString("hardcoded_022")),true,()->selectPeerSection(PeerSettingsSection.PROBE));networkLine(g,com.micaftic.morpher.client.peer.ClientPeerRuntime.statusComponent(),x,top+288,w);return;
         }
@@ -2292,7 +2292,7 @@ public class ModernPlayerModelScreen extends Screen {
         // 只要与视口有交集就登记，纵向夹进 [top,bottom]：半露的按钮也必须点得到。
         // x/w 原样保留 —— 有些控件的 action 只按横向区间命中，纵向夹取不影响它们。
         for(var hit:logical){int yy=hit.y()-offset,y0=Math.max(yy,top),y1=Math.min(yy+hit.h(),bottom);if(y1>y0)hits.add(new Hit(hit.x(),y0,hit.w(),y1-y0,hit.tooltip(),hit.action()));}
-        for(var field:settingsViewportFields)if(field.getY()<top||field.getY()+field.getHeight()>bottom){field.visible=false;field.active=false;}
+        for(var field:settingsViewportFields)if(field.getY()<top||field.getY()+field.getHeight()>bottom){field.setVisible(false);field.active=false;}
         view.measure(top,bottom,settingsContentBottom+4);
         if(view.maxOffset()>0)renderScrollbar(g,mx,my,x+w-4,top,4,bottom-top,view.maxOffset()+bottom-top,bottom-top,offset);
     }
@@ -2320,7 +2320,7 @@ public class ModernPlayerModelScreen extends Screen {
         field.setTextColor(TEXT);
         field.setBordered(false);
         field.setHint(settingsText("peer." + key));
-        field.visible = false;
+        field.setVisible(false);
         addWidget(field);
         return field;
     }
@@ -2940,11 +2940,11 @@ public class ModernPlayerModelScreen extends Screen {
         if(pendingConfirmation!=null){if(button==0)for(int i=hits.size()-1;i>=0;i--){var h=hits.get(i);if(inside(mouseX,mouseY,h.x(),h.y(),h.w(),h.h())){h.action().run();break;}}return true;}
 
         if (STATE.activeTab == ModelPanelState.Tab.SETTINGS && STATE.secondaryPanel == ModelPanelState.SecondaryPanel.NONE) {
-            if(peerLocalRouteBox!=null&&peerLocalRouteBox.visible&&peerLocalRouteBox.mouseClicked(event,flag)){setFocused(peerLocalRouteBox);return true;}
-            if(peerListenerBox!=null&&peerListenerBox.visible&&peerListenerBox.mouseClicked(event,flag)){setFocused(peerListenerBox);return true;}
-            if(peerEntranceBox!=null&&peerEntranceBox.visible&&peerEntranceBox.mouseClicked(event,flag)){setFocused(peerEntranceBox);return true;}
-            if (peerEndpointBox != null && peerEndpointBox.visible && peerEndpointBox.mouseClicked(event, flag)) { setFocused(peerEndpointBox); return true; }
-            if (peerInvitationBox != null && peerInvitationBox.visible && peerInvitationBox.mouseClicked(event, flag)) { setFocused(peerInvitationBox); return true; }
+            if(peerLocalRouteBox!=null&&peerLocalRouteBox.isVisible()&&peerLocalRouteBox.mouseClicked(event,flag)){setFocused(peerLocalRouteBox);return true;}
+            if(peerListenerBox!=null&&peerListenerBox.isVisible()&&peerListenerBox.mouseClicked(event,flag)){setFocused(peerListenerBox);return true;}
+            if(peerEntranceBox!=null&&peerEntranceBox.isVisible()&&peerEntranceBox.mouseClicked(event,flag)){setFocused(peerEntranceBox);return true;}
+            if (peerEndpointBox != null && peerEndpointBox.isVisible() && peerEndpointBox.mouseClicked(event, flag)) { setFocused(peerEndpointBox); return true; }
+            if (peerInvitationBox != null && peerInvitationBox.isVisible() && peerInvitationBox.mouseClicked(event, flag)) { setFocused(peerInvitationBox); return true; }
         }
 
         if (STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE && this.cloudAccountBox != null
@@ -2967,19 +2967,19 @@ public class ModernPlayerModelScreen extends Screen {
             setFocused(this.cloudOriginBox);
             return true;
         }
-        if (isCloudSettingsPage() && this.cloudScopeIdBox != null && this.cloudScopeIdBox.visible
+        if (isCloudSettingsPage() && this.cloudScopeIdBox != null && this.cloudScopeIdBox.isVisible()
                 && inside(mouseX, mouseY, accountPanelLayout().detailX(), accountPanelLayout().detailY(), accountPanelLayout().detailWidth(), accountPanelLayout().detailHeight())
                 && this.cloudScopeIdBox.mouseClicked(event, flag)) {
             setFocused(this.cloudScopeIdBox);
             return true;
         }
-        if (isCloudSettingsPage() && this.cloudScopeNameBox != null && this.cloudScopeNameBox.visible
+        if (isCloudSettingsPage() && this.cloudScopeNameBox != null && this.cloudScopeNameBox.isVisible()
                 && inside(mouseX, mouseY, accountPanelLayout().detailX(), accountPanelLayout().detailY(), accountPanelLayout().detailWidth(), accountPanelLayout().detailHeight())
                 && this.cloudScopeNameBox.mouseClicked(event, flag)) {
             setFocused(this.cloudScopeNameBox);
             return true;
         }
-        if (isCloudSettingsPage() && this.cloudWorldEpochBox != null && this.cloudWorldEpochBox.visible
+        if (isCloudSettingsPage() && this.cloudWorldEpochBox != null && this.cloudWorldEpochBox.isVisible()
                 && inside(mouseX, mouseY, accountPanelLayout().detailX(), accountPanelLayout().detailY(), accountPanelLayout().detailWidth(), accountPanelLayout().detailHeight())
                 && this.cloudWorldEpochBox.mouseClicked(event, flag)) {
             setFocused(this.cloudWorldEpochBox);
@@ -3016,7 +3016,7 @@ public class ModernPlayerModelScreen extends Screen {
             setFocused(this.modelSearchBox);
             return true;
         }
-        if (this.cloudIdentityCodeBox != null && this.cloudIdentityCodeBox.visible
+        if (this.cloudIdentityCodeBox != null && this.cloudIdentityCodeBox.isVisible()
                 && inside(mouseX, mouseY, accountPanelLayout().detailX(), accountPanelLayout().detailY(), accountPanelLayout().detailWidth(), accountPanelLayout().detailHeight())
                 && this.cloudIdentityCodeBox.mouseClicked(event, flag)) {
             setFocused(this.cloudIdentityCodeBox);
@@ -4185,7 +4185,7 @@ public class ModernPlayerModelScreen extends Screen {
         if(font.width(appearanceText(Component.literal(text)))<=maxWidth)return text;
         String ellipsis="...";int available=maxWidth-font.width(appearanceText(Component.literal(ellipsis)));
         if(available<=0)return "";
-        return font.substrByWidth(appearanceText(Component.literal(text)),available).getString()+ellipsis;
+        return font.substrByWidth(appearanceText(Component.literal(text)),available).getString(ellipsis.length())+ellipsis;
     }
 
     private List<String> wrap(String value, int maxWidth, int maxLines) {
@@ -4397,7 +4397,7 @@ public class ModernPlayerModelScreen extends Screen {
     private boolean pressOnViewportField(double mouseX,double mouseY){
         if(!dragViewportValid)return false;
         for(var field:settingsViewportFields){
-            if(!field.visible||!field.active)continue;
+            if(!field.isVisible()||!field.active)continue;
             if(inside(mouseX,mouseY,field.getX(),field.getY(),field.getWidth(),field.getHeight()))return true;
         }
         return false;
@@ -4915,7 +4915,7 @@ public class ModernPlayerModelScreen extends Screen {
             renderTextButton(g,mx,my,x+w-192,yy,76,bh,Component.translatable("gui.cancel"),()->scopeCreateForm=false);
             renderPrimaryButton(g,mx,my,x+w-108,yy,100,bh,cloudText("create_scope"),()->{createCloudScope();scopeCreateForm=false;});return;
         }
-        if(cloudScopeIdBox!=null)cloudScopeIdBox.visible=false;if(cloudScopeNameBox!=null)cloudScopeNameBox.visible=false;if(cloudWorldEpochBox!=null)cloudWorldEpochBox.visible=false;
+        if(cloudScopeIdBox!=null)cloudScopeIdBox.setVisible(false);if(cloudScopeNameBox!=null)cloudScopeNameBox.setVisible(false);if(cloudWorldEpochBox!=null)cloudWorldEpochBox.setVisible(false);
         toolbarButton(g,mx,my,x+w-2*bh-12,toolbarY,IconGlyph.REFRESH,cloudText("refresh_scopes"),false,this::refreshCloudScopes);
         toolbarButton(g,mx,my,x+w-bh-8,toolbarY,IconGlyph.PLUS,cloudText("create_scope"),false,()->scopeCreateForm=true);
         int header=toolbarY+bh+10;fill(g,x,header,w,22,0x0CFFFFFF);drawMuted(g,cloudText("scope_name"),x+8,header+7);drawMuted(g,cloudText("scope_id"),x+w/3,header+7);drawMuted(g,Component.literal(auditString("hardcoded_051")),x+w*2/3,header+7);
@@ -5146,8 +5146,8 @@ public class ModernPlayerModelScreen extends Screen {
     private void renderPeerConnectionReference(GuiGraphicsExtractor g,int mx,int my,float pt){
         boolean probe=peerSettingsSection==PeerSettingsSection.PROBE,ready=minecraft.player!=null&&minecraft.level!=null&&!com.micaftic.morpher.client.PrivacyMode.isActive(),running=com.micaftic.morpher.client.peer.ClientPeerRuntime.running();String invite=com.micaftic.morpher.client.peer.ClientPeerRuntime.invitation();int x=layout.contentLeft,w=layout.contentWidth;
         pageHeader(g,mx,my,Component.literal(probe?auditString("hardcoded_023"):auditString("hardcoded_024")),Component.literal(auditString("hardcoded_025")),()->selectPeerSection(PeerSettingsSection.ROOM));
-        if(probe){drawText(g,settingsText("peer.invitation_help"),x,70);renderReferenceField(g,mx,my,pt,peerInvitationBox,x,87,w,24);peerInvitationBox.visible=true;drawText(g,settingsText("peer.local_route"),x,150);renderReferenceField(g,mx,my,pt,peerLocalRouteBox,x,167,w,24);peerLocalRouteBox.visible=true;networkAction(g,mx,my,x,240,130,settingsText("peer.probe"),!peerInvitationDraft.isBlank(),()->com.micaftic.morpher.client.peer.ClientPeerRuntime.probeInvitation(peerInvitationDraft.trim(),peerLocalRouteDraft));networkAction(g,mx,my,x+138,240,100,settingsText("peer.join"),ready&&!peerInvitationDraft.isBlank(),this::joinPeerInvitation);networkAction(g,mx,my,x+246,240,160,settingsText("peer.clipboard_probe"),true,()->{peerInvitationDraft=minecraft.keyboardHandler.getClipboard();peerInvitationBox.setValue(peerInvitationDraft);com.micaftic.morpher.client.peer.ClientPeerRuntime.probeInvitation(peerInvitationDraft.trim(),peerLocalRouteDraft);});networkLine(g,com.micaftic.morpher.client.peer.ClientPeerRuntime.probeStatusComponent(),x,300,w);networkLine(g,settingsText("peer.probe_boundary"),x,332,w);}
-        else{drawText(g,settingsText("peer.endpoint"),x,70);renderReferenceField(g,mx,my,pt,peerEndpointBox,x,87,w,24);peerEndpointBox.visible=true;networkAction(g,mx,my,x,148,160,settingsText("peer.next_adapter"),true,()->{peerEndpointDraft=com.micaftic.morpher.client.peer.ClientPeerRuntime.nextSuggestedEndpoint(peerEndpointDraft);peerEndpointBox.setValue(peerEndpointDraft);});networkAction(g,mx,my,x+168,148,110,settingsText("peer.host"),ready&&!running,()->com.micaftic.morpher.client.peer.ClientPeerRuntime.host(peerEndpointDraft.trim()));networkAction(g,mx,my,x+286,148,110,settingsText("peer.copy"),invite!=null,()->minecraft.keyboardHandler.setClipboard(invite));drawText(g,settingsText("peer.invitation_help"),x,200);renderReferenceField(g,mx,my,pt,peerInvitationBox,x,221,w,24);peerInvitationBox.visible=true;networkAction(g,mx,my,x,285,110,settingsText("peer.join"),ready&&!peerInvitationDraft.isBlank(),this::joinPeerInvitation);networkAction(g,mx,my,x+118,285,180,settingsText("peer.clipboard_join"),ready,()->{peerInvitationDraft=minecraft.keyboardHandler.getClipboard();peerInvitationBox.setValue(peerInvitationDraft);joinPeerInvitation();});networkLine(g,com.micaftic.morpher.client.peer.ClientPeerRuntime.statusComponent(),x,340,w);}
+        if(probe){drawText(g,settingsText("peer.invitation_help"),x,70);renderReferenceField(g,mx,my,pt,peerInvitationBox,x,87,w,24);peerInvitationBox.setVisible(true);drawText(g,settingsText("peer.local_route"),x,150);renderReferenceField(g,mx,my,pt,peerLocalRouteBox,x,167,w,24);peerLocalRouteBox.setVisible(true);networkAction(g,mx,my,x,240,130,settingsText("peer.probe"),!peerInvitationDraft.isBlank(),()->com.micaftic.morpher.client.peer.ClientPeerRuntime.probeInvitation(peerInvitationDraft.trim(),peerLocalRouteDraft));networkAction(g,mx,my,x+138,240,100,settingsText("peer.join"),ready&&!peerInvitationDraft.isBlank(),this::joinPeerInvitation);networkAction(g,mx,my,x+246,240,160,settingsText("peer.clipboard_probe"),true,()->{peerInvitationDraft=minecraft.keyboardHandler.getClipboard();peerInvitationBox.setValue(peerInvitationDraft);com.micaftic.morpher.client.peer.ClientPeerRuntime.probeInvitation(peerInvitationDraft.trim(),peerLocalRouteDraft);});networkLine(g,com.micaftic.morpher.client.peer.ClientPeerRuntime.probeStatusComponent(),x,300,w);networkLine(g,settingsText("peer.probe_boundary"),x,332,w);}
+        else{drawText(g,settingsText("peer.endpoint"),x,70);renderReferenceField(g,mx,my,pt,peerEndpointBox,x,87,w,24);peerEndpointBox.setVisible(true);networkAction(g,mx,my,x,148,160,settingsText("peer.next_adapter"),true,()->{peerEndpointDraft=com.micaftic.morpher.client.peer.ClientPeerRuntime.nextSuggestedEndpoint(peerEndpointDraft);peerEndpointBox.setValue(peerEndpointDraft);});networkAction(g,mx,my,x+168,148,110,settingsText("peer.host"),ready&&!running,()->com.micaftic.morpher.client.peer.ClientPeerRuntime.host(peerEndpointDraft.trim()));networkAction(g,mx,my,x+286,148,110,settingsText("peer.copy"),invite!=null,()->minecraft.keyboardHandler.setClipboard(invite));drawText(g,settingsText("peer.invitation_help"),x,200);renderReferenceField(g,mx,my,pt,peerInvitationBox,x,221,w,24);peerInvitationBox.setVisible(true);networkAction(g,mx,my,x,285,110,settingsText("peer.join"),ready&&!peerInvitationDraft.isBlank(),this::joinPeerInvitation);networkAction(g,mx,my,x+118,285,180,settingsText("peer.clipboard_join"),ready,()->{peerInvitationDraft=minecraft.keyboardHandler.getClipboard();peerInvitationBox.setValue(peerInvitationDraft);joinPeerInvitation();});networkLine(g,com.micaftic.morpher.client.peer.ClientPeerRuntime.statusComponent(),x,340,w);}
     }
 
     private void renderEmptyState(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,Component title,Component detail,Component actionLabel,Runnable action){
@@ -5158,9 +5158,9 @@ public class ModernPlayerModelScreen extends Screen {
         settingsExtent(y+h);roundedSurface(g,x,y,w,h,3,0x0DFFFFFF,0x24FFFFFF);
         if(field!=null){
             int offset=settingsDrawingBody?settingsDrawingOffset:0;
-            field.visible=true;field.active=true;field.setX(x+6);field.setY(y+(h-12)/2-offset);field.setWidth(Math.max(1,w-12));field.setHeight(12);field.setBordered(false);
+            field.setVisible(true);field.active=true;field.setX(x+6);field.setY(y+(h-12)/2-offset);field.setWidth(Math.max(1,w-12));field.setHeight(12);field.setBordered(false);
             if(settingsDrawingBody)settingsViewportFields.add(field);
-            g.pose().pushMatrix();g.pose().translate(0,offset);field.extractWidgetRenderState(g,mx,my-offset,pt);g.pose().popMatrix();
+            g.pose().pushMatrix();g.pose().translate(0,offset);field.extractWidgetRenderState(g);g.pose().popMatrix();
         }
     }
     private void renderPrimaryButton(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,Component label,Runnable action){

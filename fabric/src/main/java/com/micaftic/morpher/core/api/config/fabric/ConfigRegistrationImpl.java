@@ -1,9 +1,9 @@
 package com.micaftic.morpher.core.api.config.fabric;
 
-import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
+import fuzs.forgeconfigapiport.fabric.api.v6.ConfigRegistry;
+import fuzs.forgeconfigapiport.fabric.fml.config.ModConfig.Type;
 import com.micaftic.morpher.core.api.config.ConfigScope;
 import com.micaftic.morpher.core.api.config.ConfigSpec;
-import net.neoforged.fml.config.ModConfig.Type;
 
 public final class ConfigRegistrationImpl {
 
@@ -17,8 +17,8 @@ public final class ConfigRegistrationImpl {
     static Type toLoaderType(ConfigScope scope) {
         return switch (scope) {
             case CLIENT -> Type.CLIENT;
-            case LOCAL -> Type.COMMON;
-            case SYNCED -> Type.SERVER;
+            case LOCAL -> Type.LOCAL;
+            case SYNCED -> Type.SYNCED;
         };
     }
 }

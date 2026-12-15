@@ -17,7 +17,7 @@ public class DisclaimerScreen extends Screen {
     private final DragScrollGesture scrollDrag=new DragScrollGesture();
     private String auditString(String key) { return Component.translatable("gui.sparkle_morpher.audit." + key).getString(); }
     public DisclaimerScreen() { super(Component.translatable("gui.sparkle_morpher.audit.hardcoded_129")); }
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
+    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();
         RoulettePanelStyle.applicationRail(g,width,height,0);var l=ModelPanelLayout.create(width,height);int x=l.contentLeft,w=l.contentWidth;
         RoulettePanelStyle.iconButton(g,mx,my,x,l.top+6,RoulettePanelStyle.Glyph.UP,true);g.text(font,title,x+32,l.top+10,RoulettePanelStyle.TEXT,false);RoulettePanelStyle.iconButton(g,mx,my,x+w-22,l.top+6,RoulettePanelStyle.Glyph.CLOSE,true);
         RoulettePanelStyle.fill(g,x,l.top+49,w,1,0x18FFFFFF);int top=l.top+62,bottom=Math.min(height-l.top-80,top+340);RoulettePanelStyle.roundedSurface(g,x,top,w,bottom-top,4,0x0AFFFFFF,0x22FFFFFF);

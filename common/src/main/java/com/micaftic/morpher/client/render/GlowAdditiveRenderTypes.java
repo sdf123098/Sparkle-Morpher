@@ -1,13 +1,16 @@
 package com.micaftic.morpher.client.render;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
@@ -71,7 +74,7 @@ public final class GlowAdditiveRenderTypes {
         // Vanilla pipeline, already compiled during the startup shader pass. ENTITY_TRANSLUCENT_EMISSIVE
         // is the entity pipeline with the emissive (full-bright) light path and translucent blending,
         // which is what keeps the halo's soft rim instead of cutting it.
-        RenderSetup setup = RenderSetup.builder(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE)
+        RenderSetup setup = RenderSetup.builder(stage -> RenderPipelines.entity(new net.minecraft.client.renderer.pipeline.RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT_EMISSIVE, stage)))
                 .withTexture("Sampler0", texture)
                 .useLightmap()
                 .useOverlay()

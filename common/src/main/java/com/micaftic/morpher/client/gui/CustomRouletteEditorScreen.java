@@ -133,13 +133,13 @@ public class CustomRouletteEditorScreen extends Screen {
     private void layout(){var c=com.micaftic.morpher.core.gui.IndependentPanelChrome.of(width,height);panelLeft=c.left();panelTop=c.top();panelRight=c.right();panelBottom=c.bottom();leftX=c.contentLeft();int gap=width<560?8:PANEL_GAP;listW=Math.max(1,(c.contentRight()-leftX-gap)/2);rightX=leftX+listW+gap;listTop=panelTop+(height<220?96:height<300?108:141);listBottom=Math.max(listTop+26,panelBottom-12);}
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
+    public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();
         hits.clear();layout();RoulettePanelStyle.glassPanel(g,panelLeft,panelTop,panelRight-panelLeft,panelBottom-panelTop);com.micaftic.morpher.core.gui.IndependentPanelChrome.text(g,font,Component.literal(RoulettePanelStyle.trim(font,title.getString()+" · "+modelAssembly.getDisplayName(modelId),(int)((panelRight-leftX-10)/1.1f))),leftX,panelTop+15,1.1f,RoulettePanelStyle.TEXT);renderToolbar(g,mx,my);
         if(height>=300){g.text(font,Component.translatable("gui.sparkle_morpher.roulette.editor.available"),leftX,listTop-61,RoulettePanelStyle.TEXT,false);g.text(font,Component.translatable("gui.sparkle_morpher.roulette.editor.custom_layout"),rightX,listTop-61,RoulettePanelStyle.TEXT,false);}
         RoulettePanelStyle.roundedSurface(g,leftX,listTop-33,listW,22,3,0x0CFFFFFF,0x22FFFFFF);RoulettePanelStyle.roundedSurface(g,rightX,listTop-33,listW,22,3,0x0CFFFFFF,0x22FFFFFF);
         String group=selectedGroupIndex<0?Component.translatable("gui.sparkle_morpher.roulette.editor.root_label").getString():pendingGroups.get(selectedGroupIndex).name;g.text(font,Component.literal(RoulettePanelStyle.trim(font,Component.translatable("gui.sparkle_morpher.roulette.editor.group_prefix",group).getString()+" ▾",listW-12)),rightX+6,listTop-26,RoulettePanelStyle.TEXT,false);hits.add(new Hit(rightX,listTop-33,listW,22,Component.literal(Component.translatable("gui.sparkle_morpher.roulette.editor.switch_group").getString()),()->{selectedGroupIndex++;if(selectedGroupIndex>=pendingGroups.size())selectedGroupIndex=-1;}));
         renderListShell(g,leftX,listTop,listW,listBottom-listTop,Component.literal(Component.translatable("gui.sparkle_morpher.roulette.editor.animations").getString()));renderListShell(g,rightX,listTop,listW,listBottom-listTop,Component.literal(Component.translatable("gui.sparkle_morpher.roulette.editor.groups_and_animations").getString()));renderLeftList(g,mx,my,leftX,listTop+24,listW,listBottom-listTop-24);renderRightList(g,mx,my,rightX,listTop+24,listW,listBottom-listTop-24);
-        super.extractRenderState(g,mx,my,pt);renderTooltip(g,mx,my);
+        super.extractRenderState(g);renderTooltip(g,mx,my);
     }
 
     private void renderListShell(GuiGraphicsExtractor g,int x,int y,int w,int h,Component title){RoulettePanelStyle.fill(g,x,y,w,24,0x0CFFFFFF);g.text(font,title,x+10,y+8,RoulettePanelStyle.MUTED,false);}

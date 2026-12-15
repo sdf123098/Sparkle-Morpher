@@ -170,6 +170,7 @@ public final class GuiModelRenderer {
     }
 
     private static void renderVanillaLivingPreview(GuiGraphicsExtractor guiGraphics, int left, int top, int right, int bottom, float originX, float originY, float scale, LivingEntity livingEntity, boolean disablePreviewRotation, int mouseX, int mouseY, boolean extraPlayer) {
+
         if (livingEntity == null || right <= left || bottom <= top) {
             return;
         }
@@ -182,7 +183,7 @@ public final class GuiModelRenderer {
         boolean previousExtraPlayerMode = isExtraPlayer();
         setExtraPlayerMode(extraPlayer || previousExtraPlayerMode);
         try {
-            InventoryScreen.extractEntityInInventoryFollowsMouse(guiGraphics, left, top, right, bottom, Math.max(1, Math.round(scale)), resolvedMouseX, resolvedMouseY, 1.0f, livingEntity);
+            net.minecraft.client.gui.screens.social.EntityPortraitWidget.extractEntityInInventoryFollowsMouse(guiGraphics, 51, 75, 110, 148, 30.0f, 0.0625f, livingEntity);
         } finally {
             setExtraPlayerMode(previousExtraPlayerMode);
         }

@@ -1,9 +1,11 @@
 package com.micaftic.morpher.client.renderer;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
 public final class WorldRenderState {
+    private static CommandEncoder currentEncoder;
     private static final Matrix4f projectionMatrix = new Matrix4f();
     private static boolean hasProjectionMatrix;
     private static final Matrix4f previewProjectionMatrix = new Matrix4f();
@@ -34,6 +36,9 @@ public final class WorldRenderState {
         hasPreviewProjectionMatrix = true;
     }
 
+    public static CommandEncoder activeEncoder() { return currentEncoder; }
+    public static void beginFrame(CommandEncoder encoder) { currentEncoder = encoder; }
+    public static void endFrame() { currentEncoder = null; }
     public static void endPreview() {
         hasPreviewProjectionMatrix = false;
     }

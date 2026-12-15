@@ -145,7 +145,7 @@ public class RangedSliderWidget extends AbstractSliderButton {
     }
 
     @Override
-    public void extractWidgetRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractWidgetRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
         GuiGraphicsExtractor guiGraphics = extractor;
         final Minecraft mc = Minecraft.getInstance();
 

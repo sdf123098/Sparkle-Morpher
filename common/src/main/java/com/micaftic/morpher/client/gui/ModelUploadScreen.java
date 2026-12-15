@@ -424,7 +424,7 @@ public class ModelUploadScreen extends Screen implements ModelUploadSession.List
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
         GuiGraphicsExtractor g = extractor;
         g.fill(0, 0, this.width, this.height, 0xC0000000);
 
@@ -457,7 +457,7 @@ public class ModelUploadScreen extends Screen implements ModelUploadSession.List
 
         renderImportStatusLines(g);
 
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        super.extractRenderState(extractor);
     }
 
     private void renderImportStatusLines(GuiGraphicsExtractor guiGraphics) {

@@ -1,4 +1,5 @@
 package com.micaftic.morpher.client.entity;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 
 import com.micaftic.morpher.client.ClientModelManager;
 import com.micaftic.morpher.client.animation.BedrockAnimationMapping;
@@ -26,7 +27,6 @@ import dev.spm.core.scene.PoseAnimationLibrary;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.booleans.BooleanList;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.NotNull;
@@ -253,11 +253,11 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
             if (getModelAssembly().isGltf()) {
                 return;
             }
-            OrderedStringMap<String, ? extends AbstractTexture> map = getModelAssembly().getAnimationBundle().getTextures();
+            OrderedStringMap<String, ? extends com.micaftic.morpher.client.texture.OuterFileTexture> map = getModelAssembly().getAnimationBundle().getTextures();
             if (map.isEmpty()) {
                 return;
             }
-            AbstractTexture abstractTexture = map.get(this.currentTextureName);
+            OuterFileTexture abstractTexture = map.get(this.currentTextureName);
             if (abstractTexture != null) {
                 ((LivingAnimatable<?>.TexturedModelWrapper) getRenderShape()).setTexture(abstractTexture);
                 this.textureIndex = map.getValuesList().indexOf(abstractTexture);
@@ -380,7 +380,7 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
             super(modelAssembly, isActive);
             this.textureResolution = textureResolution;
             if (modelAssembly.isGltf()) {
-                AbstractTexture firstTexture = modelAssembly.getTextures().isEmpty() ? null : modelAssembly.getTextures().get(0);
+                OuterFileTexture firstTexture = modelAssembly.getTextures().isEmpty() ? null : modelAssembly.getTextures().get(0);
                 this.currentTexture = firstTexture == null ? null
                         : UploadManager.getOrCreateLocatableWithSize(firstTexture, registerImmediately, textureResolution);
                 this.allTextures = null;
@@ -392,11 +392,11 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
                 this.allTextures = null;
                 return;
             }
-            AbstractTexture abstractTexture = animationBundle.getTextures().get(LivingAnimatable.this.currentTextureName);
+            OuterFileTexture abstractTexture = animationBundle.getTextures().get(LivingAnimatable.this.currentTextureName);
             this.currentTexture = UploadManager.getOrCreateLocatableWithSize(abstractTexture != null ? abstractTexture : animationBundle.getDefaultTexture(), registerImmediately, textureResolution);
             if (collectAllTextures) {
                 this.allTextures = new ArrayList<>();
-                for (AbstractTexture texture : animationBundle.getTextures().values()) {
+                for (OuterFileTexture texture : animationBundle.getTextures().values()) {
                     this.allTextures.add(UploadManager.getOrCreateLocatable(texture, false));
                 }
                 if (modelAssembly.getProjectileModels() != null) {
@@ -414,7 +414,7 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
             this.allTextures = null;
         }
 
-        private void setTexture(AbstractTexture abstractTexture) {
+        private void setTexture(OuterFileTexture abstractTexture) {
             this.currentTexture = UploadManager.getOrCreateLocatableWithSize(abstractTexture, true, this.textureResolution);
         }
 

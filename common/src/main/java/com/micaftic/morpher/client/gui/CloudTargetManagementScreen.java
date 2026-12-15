@@ -49,8 +49,11 @@ public final class CloudTargetManagementScreen extends Screen {
         targetId=field(dx+14,dy+40,dw-28,24,text("target.id"),id);
         targetKind=field(dx+14,dy+88,dw-28,24,text("target.kind"),kind);
         targetName=field(dx+14,dy+136,dw-28,24,text("target.name"),name);
-        targetId.visible=targetKind.visible=targetName.visible=createOpen;
-        accountId.visible=role.visible=!createOpen;
+        targetId.setVisible(createOpen);
+        targetKind.setVisible(createOpen);
+        targetName.setVisible(createOpen);
+        accountId.setVisible(!createOpen);
+        role.setVisible(!createOpen);
     }
     private int formY(){return height<400?Math.max(148,height-94):287;}
     private EditBox field(int x,int y,int w,int h,String hint,String value){
@@ -67,7 +70,7 @@ public final class CloudTargetManagementScreen extends Screen {
         else draw(g,label,x+Math.max(5,(w-font.width(label))/2),y+(h-9)/2,RoulettePanelStyle.TEXT,w-10);
         hits.add(new Hit(x,y,w,h,action));
     }
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float tick){
+    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float tick = g.partialTicks();
         RoulettePanelStyle.applicationRail(g,width,height,3);hits.clear();
         int x=layout.contentLeft,w=layout.contentWidth,right=x+w;
         control(g,mx,my,x,14,22,22,"",Glyph.CLOSE,false,false,this::onClose);
@@ -127,7 +130,7 @@ public final class CloudTargetManagementScreen extends Screen {
             draw(g,(listPage+1)+" / "+range.pageCount(),right-68,vehicleY+7,RoulettePanelStyle.MUTED,42);
             control(g,mx,my,right-22,vehicleY,22,22,"›",null,false,false,()->{listPage=Math.min(range.pageCount()-1,listPage+1);});
         }
-        for(Field field:fields)if(field.box.visible&&!createOpen){RoulettePanelStyle.roundedSurface(g,field.x,field.y,field.w,field.h,3,0x0BFFFFFF,field.box.isFocused()?0xCCE05252:0x26FFFFFF);field.box.extractWidgetRenderState(g,mx,my,tick);}
+        for(Field field:fields)if(field.box.isVisible()&&!createOpen){RoulettePanelStyle.roundedSurface(g,field.x,field.y,field.w,field.h,3,0x0BFFFFFF,field.box.isFocused()?0xCCE05252:0x26FFFFFF);field.box.extractWidgetRenderState(g);}
         if(statusMessage!=null)draw(g,statusMessage,x,height-layout.left-16,RoulettePanelStyle.MUTED,w);
         if(createOpen)renderCreate(g,mx,my,tick);
     }
@@ -142,7 +145,7 @@ public final class CloudTargetManagementScreen extends Screen {
             draw(g,labels[i],dx+14,dy+26+i*48,RoulettePanelStyle.MUTED,dw-28);
             EditBox box=boxes[i];
             Field field=fields.stream().filter(f->f.box==box).findFirst().orElseThrow();
-            RoulettePanelStyle.roundedSurface(g,field.x,field.y,field.w,field.h,3,0x0BFFFFFF,field.box.isFocused()?0xCCE05252:0x26FFFFFF);field.box.extractWidgetRenderState(g,mx,my,tick);
+            RoulettePanelStyle.roundedSurface(g,field.x,field.y,field.w,field.h,3,0x0BFFFFFF,field.box.isFocused()?0xCCE05252:0x26FFFFFF);field.box.extractWidgetRenderState(g);
         }
         control(g,mx,my,dx+dw-168,dy+184,70,22,auditString("hardcoded_115"),null,false,false,()->{createOpen=false;init();});
         control(g,mx,my,dx+dw-90,dy+184,76,22,auditString("hardcoded_116"),null,false,true,()->{createOpen=false;createTarget();init();});

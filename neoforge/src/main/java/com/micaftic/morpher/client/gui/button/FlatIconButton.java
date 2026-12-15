@@ -17,7 +17,7 @@ public class FlatIconButton extends AbstractWidget implements ISpecialWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
         GuiGraphicsExtractor guiGraphics = extractor;
         Font font = Minecraft.getInstance().font;
         guiGraphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), -280804798);

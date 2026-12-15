@@ -63,18 +63,22 @@ public final class PaperDollRenderer {
         }
         float mouseX = centerX - ((float) Math.tan(yawOffset / 20.0f) * 40.0f);
         setExtraPlayerMode(true);
-        if (clipToFrame) {
+        if (false) {
             guiGraphics.enableScissor(left, top, right, bottom);
         }
         try {
-            InventoryScreen.extractEntityInInventoryFollowsMouse(guiGraphics, left, top, right, bottom, Math.max(1, Math.round(scale)), mouseX, centerY, 1.0f, localPlayer);
+            int mcWindowWidth = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+            int mcWindowHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+            var self = new net.minecraft.client.gui.GuiGraphicsExtractor(Minecraft.getInstance(), new net.minecraft.client.renderer.state.gui.GuiRenderState(), mcWindowWidth, mcWindowHeight);
+            self.enableScissor(left, top, right, bottom);
+            var mc = Minecraft.getInstance();
+            var portraitState = com.micaftic.morpher.client.renderer.preview.PreviewPortraitState.create(localPlayer);
+            portraitState.shadowPieces.clear(); portraitState.outlineColor = 0;
+            net.minecraft.client.gui.screens.social.EntityPortraitWidget.extractEntityInInventoryFollowsMouse(self, left, top, right, bottom, Math.max(1, Math.round(scale)), mouseX, centerY, portraitState);
         } finally {
-            if (clipToFrame) {
-                guiGraphics.disableScissor();
-            }
+            // Offscreen subtree has its own extractor; no console widget receives its pending draws.
             setExtraPlayerMode(false);
         }
-
     }
 
     public static boolean renderCustomLocalPlayerPreview(GuiGraphicsExtractor guiGraphics, LocalPlayer localPlayer, int left, int top, int right, int bottom, float originX, float originY, float scale, float yaw, float partialTick, boolean extraPlayer) {

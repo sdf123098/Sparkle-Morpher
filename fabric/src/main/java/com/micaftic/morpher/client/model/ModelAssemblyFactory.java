@@ -31,7 +31,7 @@ import dev.spm.core.api.skeleton.BoneNode;
 import dev.spm.core.api.skeleton.BoneSemantic;
 import dev.spm.core.api.skeleton.SkeletonBinding;
 import it.unimi.dsi.fastutil.objects.*;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
@@ -84,7 +84,7 @@ public class ModelAssemblyFactory {
     private static ModelAssembly primaryAssembly;
 
     public static ModelAssembly buildAssembly(ClientModelInfo clientModelInfo, boolean isPrimary, boolean isAuth) {
-        ArrayList<AbstractTexture> textureList = new ArrayList<>();
+        ArrayList<OuterFileTexture> textureList = new ArrayList<>();
         ModelResourceBundle resourceBundle = buildResourceBundle(clientModelInfo);
         ModelAssembly assembly = new ModelAssembly(
                 buildPlayerModelBundle(clientModelInfo, resourceBundle, isPrimary, textureList),
@@ -103,7 +103,7 @@ public class ModelAssemblyFactory {
         return assembly;
     }
 
-    public static PlayerModelBundle buildPlayerModelBundle(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    public static PlayerModelBundle buildPlayerModelBundle(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         MainModelData hierarchyData = clientModelInfo.getMainModelData();
         BuiltModel mainModel = hierarchyData.getModels().get(0);
         BuiltModel armModel = hierarchyData.getModels().get(1);
@@ -392,7 +392,7 @@ public class ModelAssemblyFactory {
                 && BBMODEL_IMPORT_EXTRA.equals(clientModelInfo.getInfo().getExtra());
     }
 
-    private static Map<Identifier, ProjectileModelBundle> buildProjectileModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    private static Map<Identifier, ProjectileModelBundle> buildProjectileModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         Object2ReferenceOpenHashMap<Identifier, ProjectileModelBundle> projectileMap = new Object2ReferenceOpenHashMap<>();
         for (ProjectileBundleSpec projectileFiles : clientModelInfo.getExtraItemModels()) {
             BuiltModel model = projectileFiles.model();
@@ -414,7 +414,7 @@ public class ModelAssemblyFactory {
         return projectileMap;
     }
 
-    private static Map<Identifier, VehicleModelBundle> buildVehicleModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    private static Map<Identifier, VehicleModelBundle> buildVehicleModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         Object2ReferenceOpenHashMap<Identifier, VehicleModelBundle> vehicleMap = new Object2ReferenceOpenHashMap<>();
         for (VehicleBundleSpec vehicleFiles : clientModelInfo.getVehicleModelFiles()) {
             BuiltModel model = vehicleFiles.model();
@@ -439,8 +439,8 @@ public class ModelAssemblyFactory {
         return new ModelResourceBundle(clientModelInfo.getExtraResources().getAudioTracks(), buildMolangFunctions(clientModelInfo), extractMolangEvents(clientModelInfo), clientModelInfo.getExtraResources().getTranslations());
     }
 
-    private static ModelDisplayAssets buildTextureRegistry(ClientModelInfo clientModelInfo, boolean isAuth, List<AbstractTexture> textureList) {
-        Map<String, AbstractTexture> extraTextures = extractExtraTextures(clientModelInfo, textureList);
+    private static ModelDisplayAssets buildTextureRegistry(ClientModelInfo clientModelInfo, boolean isAuth, List<OuterFileTexture> textureList) {
+        Map<String, OuterFileTexture> extraTextures = extractExtraTextures(clientModelInfo, textureList);
         if (clientModelInfo.getAvatarTextures() != null) {
             textureList.addAll(clientModelInfo.getAvatarTextures().values());
         }
@@ -476,8 +476,8 @@ public class ModelAssemblyFactory {
         return events;
     }
 
-    public static Map<String, AbstractTexture> extractExtraTextures(ClientModelInfo clientModelInfo, List<AbstractTexture> textureList) {
-        Object2ObjectOpenHashMap<String, AbstractTexture> extraTextures = new Object2ObjectOpenHashMap<>();
+    public static Map<String, OuterFileTexture> extractExtraTextures(ClientModelInfo clientModelInfo, List<OuterFileTexture> textureList) {
+        Object2ObjectOpenHashMap<String, OuterFileTexture> extraTextures = new Object2ObjectOpenHashMap<>();
         if (clientModelInfo.getInfo().getModelProperties() != null) {
             for (Map.Entry<String, OuterFileTexture> entry : clientModelInfo.getGuiTextures().entrySet()) {
                 OuterFileTexture texture = entry.getValue();

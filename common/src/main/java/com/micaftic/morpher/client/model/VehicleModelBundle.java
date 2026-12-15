@@ -8,7 +8,7 @@ import com.micaftic.morpher.client.entity.SpmVehicleEntity;
 import com.micaftic.morpher.client.render.BuiltModel;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 
 import java.util.function.Consumer;
 
@@ -21,11 +21,11 @@ public class VehicleModelBundle {
 
     private final PoseAnimationLibrary animationLibrary;
 
-    private final AbstractTexture texture;
+    private final OuterFileTexture texture;
 
     private final Consumer<SpmVehicleEntity> controllerInitializer;
 
-    public VehicleModelBundle(BuiltModel model, Object2ReferenceMap<String, ClipSpec> animations, Object2ReferenceMap<String, ControllerSpec> animationControllers, AbstractTexture abstractTexture, ModelResourceBundle modelResourceBundle) {
+    public VehicleModelBundle(BuiltModel model, Object2ReferenceMap<String, ClipSpec> animations, Object2ReferenceMap<String, ControllerSpec> animationControllers, OuterFileTexture abstractTexture, ModelResourceBundle modelResourceBundle) {
         this.model = model;
         this.animations = animations;
         this.animationControllers = animationControllers;
@@ -53,7 +53,7 @@ public class VehicleModelBundle {
         return this.animationLibrary;
     }
 
-    public AbstractTexture getTexture() {
+    public OuterFileTexture getTexture() {
         return this.texture;
     }
 

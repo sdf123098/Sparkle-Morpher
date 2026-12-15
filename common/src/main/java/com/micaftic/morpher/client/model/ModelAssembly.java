@@ -9,7 +9,7 @@ import com.micaftic.morpher.resource.gltf.GltfModel;
 import com.micaftic.morpher.client.gui.metadata.ModelDisplayAssets;
 import com.micaftic.morpher.model.format.ModelMetadata;
 import com.micaftic.morpher.client.gui.ModelMetadataPresenter;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 
 import java.util.List;
@@ -30,7 +30,7 @@ public class ModelAssembly {
 
     private final ModelDisplayAssets textureRegistry;
 
-    private volatile List<AbstractTexture> textures;
+    private volatile List<OuterFileTexture> textures;
     private volatile List<String> textureNames;
 
     private volatile GltfModel gltfModel;
@@ -40,7 +40,7 @@ public class ModelAssembly {
     private com.micaftic.morpher.peer.PeerResidentReservation peerReservation;
     public synchronized void ownPeerReservation(com.micaftic.morpher.peer.PeerResidentReservation reservation){if(peerReservation!=null)throw new IllegalStateException("Assembly already has a Peer reservation");peerReservation=reservation;if(expressionCache!=null)for(var track:expressionCache.getSoundEffects().values())if(track!=null)track.ownPeerReservation(reservation);}
 
-    public ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels, Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ModelMetadata modelData, ModelDisplayAssets textureRegistry, List<AbstractTexture> list) {
+    public ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels, Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ModelMetadata modelData, ModelDisplayAssets textureRegistry, List<OuterFileTexture> list) {
         this.animationBundle = animationBundle;
         this.projectileModels = projectileModels;
         this.vehicleModels = vehicleModels;
@@ -54,12 +54,12 @@ public class ModelAssembly {
     }
 
     /** Creates a runtime assembly for the independent glTF path. */
-    public static ModelAssembly forGltf(GltfModel model, List<AbstractTexture> imageTextures) {
+    public static ModelAssembly forGltf(GltfModel model, List<OuterFileTexture> imageTextures) {
         if (model == null) throw new IllegalArgumentException("glTF model must not be null");
         ModelResourceBundle resources = new ModelResourceBundle(
                 Map.of(), new Object2ReferenceOpenHashMap<>(), new Object2ReferenceOpenHashMap<>(), Map.of());
         ModelAssembly assembly = new ModelAssembly(null, Map.of(), Map.of(), resources, null,
-                new ModelDisplayAssets(null, false, Map.of(), Map.of()), imageTextures);
+                new ModelDisplayAssets(null, false, new java.util.LinkedHashMap<>(), new java.util.HashMap<>()), imageTextures);
         assembly.gltfBackend = true;
         assembly.gltfModel = model;
         assembly.textureNames = gltfTextureNames(model);
@@ -164,7 +164,7 @@ public class ModelAssembly {
 
     private volatile TrackedLocatorCache trackedLocators;
 
-    public List<AbstractTexture> getTextures() {
+    public java.util.List<OuterFileTexture> getTextures() {
         return this.textures;
     }
 
@@ -207,7 +207,7 @@ public class ModelAssembly {
     }
 
     /** Resolves a glTF material texture index to the corresponding image texture. */
-    public AbstractTexture getGltfTexture(int textureIndex) {
+    public OuterFileTexture getGltfTexture(int textureIndex) {
         if (gltfModel == null || textureIndex < 0 || textureIndex >= gltfModel.textures().size()) return null;
         int imageIndex = gltfModel.textures().get(textureIndex).imageIndex();
         return imageIndex >= 0 && imageIndex < textures.size() ? textures.get(imageIndex) : null;
@@ -217,6 +217,12 @@ public class ModelAssembly {
         return this.modelData;
     }
 
+    public OuterFileTexture getGuiForeground() {
+        return textureRegistry.getGuiForeground();
+    }
+    public OuterFileTexture getGuiBackground() {
+        return textureRegistry.getGuiBackground();
+    }
     public ModelDisplayAssets getTextureRegistry() {
         return this.textureRegistry;
     }
@@ -268,15 +274,13 @@ public class ModelAssembly {
 
     /** 释放本装配持有的全部纹理（UploadManager 注销 + close）。需渲染线程。 */
     public void releaseTextures() {
-        for (AbstractTexture tex : textures) {
+        for (OuterFileTexture tex : textures) {
             if (tex == null) {
                 continue;
             }
             UploadManager.removeTexture(tex);
             if (tex instanceof OuterFileTexture outerFileTexture) {
                 outerFileTexture.closeAndReleaseSource();
-            } else {
-                tex.close();
             }
         }
     }

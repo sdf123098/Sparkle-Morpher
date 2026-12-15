@@ -215,7 +215,7 @@ public class UnifiedRouletteScreen extends Screen {
     // ---- Rendering ---------------------------------------------------------
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
+    public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();
         var c=IndependentPanelChrome.of(width,height);RoulettePanelStyle.glassPanel(g,c.left(),c.top(),c.right()-c.left(),c.bottom()-c.top());int x=c.contentLeft(),y=c.top()+42;
         IndependentPanelChrome.text(g,font,Component.literal(RoulettePanelStyle.trim(font,Component.translatable("gui.sparkle_morpher.action_wheel.title_prefix").getString()+renderContext.getDisplayName(lastModelId),(int)((c.contentRight()-x)/1.1f))),x,c.top()+15,1.1f,RoulettePanelStyle.TEXT);
         RoulettePanelStyle.Glyph[] icons={RoulettePanelStyle.Glyph.UP,RoulettePanelStyle.Glyph.USERS,RoulettePanelStyle.Glyph.SETTINGS,RoulettePanelStyle.Glyph.EDIT};for(int i=0;i<4;i++)IndependentPanelChrome.icon(g,mx,my,x+i*26,y,icons[i]);
@@ -635,7 +635,7 @@ public class UnifiedRouletteScreen extends Screen {
     }
 
     private void playClick() {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
     }
 
     private void openScreenNextTick(Supplier<Screen> screenFactory) {

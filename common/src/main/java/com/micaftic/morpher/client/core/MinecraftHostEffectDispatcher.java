@@ -164,7 +164,7 @@ public final class MinecraftHostEffectDispatcher implements AutoCloseable {
     private static ParticleOptions particle(String value) {
         var level = Minecraft.getInstance().level;
         if (level == null) throw new IllegalStateException("Core particle parsing requires the current world registry provider");
-        try { return ParticleArgument.readParticle(new StringReader(value), level.registryAccess()); }
+        try { return com.micaftic.morpher.util.ParticleOptionsParser.parse(level, value); }
         catch (com.mojang.brigadier.exceptions.CommandSyntaxException invalid) { throw new IllegalArgumentException("Invalid Core particle resource", invalid); }
     }
     private static String text(MolangValue value) {

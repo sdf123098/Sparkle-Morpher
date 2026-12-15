@@ -76,12 +76,12 @@ public final class FakePlayerManagerScreen extends Screen {
         for(int i=0;i<layout.visibleRows;i++){int row=i;addWidget(new HitButton(layout.x,layout.listY+i*layout.rowH,layout.w,layout.rowH,Component.literal(managerString("select_player")),()->selectRow(row)));}
         updateActionButtons();
     }
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int mouseX,int mouseY,float partialTick){
+    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
         RoulettePanelStyle.applicationRail(g,width,height,2);
         tooltip=null;
         draw(g,managerString("title"),layout.x,layout.y+10,RoulettePanelStyle.TEXT);
         RoulettePanelStyle.roundedSurface(g,layout.x,layout.toolbarY,layout.searchW,layout.toolbarH,3,0x0BFFFFFF,search.isFocused()?0xCCE05252:0x26FFFFFF);
-        search.extractWidgetRenderState(g,mouseX,mouseY,partialTick);
+        search.extractWidgetRenderState(g);
         Glyph[] actions={Glyph.RESOURCE,Glyph.EYE,Glyph.MODEL,Glyph.GLOBE,Glyph.FILTER,Glyph.RELOAD,Glyph.MODEL,Glyph.UNPLUG,Glyph.MORE};
         String[] labels={managerString("filter.all"),managerString("filter.online"),managerString("filter.configured"),managerString("filter.dimension"),managerString("sort"),managerString("refresh"),managerString("choose_model"),managerString("unbind"),managerString("more_actions")};
         boolean selection=selectedEntry()!=null;
@@ -183,7 +183,7 @@ public final class FakePlayerManagerScreen extends Screen {
     }
     private static final class HitButton extends Button {
         HitButton(int x,int y,int w,int h,Component title,Runnable action){super(x,y,w,h,title,b->action.run(),DEFAULT_NARRATION);}
-        @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float pt){}
+        @Override protected void extractContents(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();}
     }
     private void openModelSelection(){
         if(selectedEntry()==null)return;

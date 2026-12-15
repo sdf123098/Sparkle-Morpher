@@ -8,7 +8,7 @@ import com.micaftic.morpher.client.entity.SpmProjectileEntity;
 import com.micaftic.morpher.client.render.BuiltModel;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 
 import java.util.function.Consumer;
 
@@ -22,11 +22,11 @@ public class ProjectileModelBundle {
 
     private final PoseAnimationLibrary animationLibrary;
 
-    private final AbstractTexture texture;
+    private final OuterFileTexture texture;
 
     private final Consumer<SpmProjectileEntity> controllerInitializer;
 
-    public ProjectileModelBundle(BuiltModel model, Object2ReferenceMap<String, ClipSpec> animations, Object2ReferenceMap<String, ControllerSpec> animationControllers, AbstractTexture texture, ModelResourceBundle resourceBundle) {
+    public ProjectileModelBundle(BuiltModel model, Object2ReferenceMap<String, ClipSpec> animations, Object2ReferenceMap<String, ControllerSpec> animationControllers, OuterFileTexture texture, ModelResourceBundle resourceBundle) {
         this.model = model;
         this.animations = animations;
         this.animationControllers = animationControllers;
@@ -54,7 +54,7 @@ public class ProjectileModelBundle {
         return this.animationLibrary;
     }
 
-    public AbstractTexture getTexture() {
+    public OuterFileTexture getTexture() {
         return this.texture;
     }
 

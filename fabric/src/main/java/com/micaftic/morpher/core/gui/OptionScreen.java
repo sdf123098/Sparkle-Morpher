@@ -286,7 +286,7 @@ public abstract class OptionScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
         GuiGraphicsExtractor g = extractor;
         g.fill(0, 0, this.width, this.height, RoulettePanelStyle.BG);
 
@@ -324,7 +324,7 @@ public abstract class OptionScreen extends Screen {
         if (applyBtn != null) applyBtn.active = dirty;
         if (undoBtn != null) undoBtn.active = activeGroup != null && activeGroup.isDirty();
 
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        super.extractRenderState(extractor);
         renderHeaderActions(g, mouseX, mouseY, partialTick);
 
         if (!tabButtons.isEmpty()) {
@@ -341,7 +341,7 @@ public abstract class OptionScreen extends Screen {
             if (compactTabs) g.pose().translate(-tabScrollDisplay, 0);
             else g.pose().translate(0, -tabScrollDisplay);
             for (TabButton tb : tabButtons) {
-                tb.extractWidgetRenderState(extractor, adjTabMouseX, adjTabMouseY, partialTick);
+                tb.extractWidgetRenderState(extractor);
             }
             g.pose().popMatrix();
             g.disableScissor();
@@ -352,7 +352,7 @@ public abstract class OptionScreen extends Screen {
         g.pose().pushMatrix();
         g.pose().translate(0, -rowScrollDisplay);
         for (OptionRow<?> row : activeRows) {
-            row.extractWidgetRenderState(extractor, mouseX, adjMouseY, partialTick);
+            row.extractWidgetRenderState(extractor);
         }
         g.pose().popMatrix();
         g.disableScissor();
@@ -412,7 +412,7 @@ public abstract class OptionScreen extends Screen {
     }
 
     private void addFooterRect(List<int[]> out, FooterButton btn) {
-        if (btn == null || !btn.visible) return;
+        if (btn == null || !btn.isVisible()) return;
         out.add(new int[]{btn.getX(), btn.getY(), btn.getWidth(), btn.getHeight()});
     }
 

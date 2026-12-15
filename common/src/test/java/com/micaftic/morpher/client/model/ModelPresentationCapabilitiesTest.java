@@ -11,7 +11,7 @@ import com.micaftic.morpher.resource.gltf.GltfLoader;
 import com.micaftic.morpher.util.data.OrderedStringMap;
 import com.micaftic.morpher.client.render.BuiltModel;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -42,7 +42,7 @@ class ModelPresentationCapabilitiesTest {
                     null,
                     new ArmorConditions(),
                     new Object2ReferenceOpenHashMap<String, ControllerSpec>(),
-                    new OrderedStringMap<>(new String[]{"legacy"}, new AbstractTexture[]{null}),
+                    new OrderedStringMap<>(new String[]{"legacy"}, new TextureResources[]{null}),
                     "legacy",
                     null,
                     resources,

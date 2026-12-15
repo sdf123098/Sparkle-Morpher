@@ -33,7 +33,7 @@ import com.micaftic.morpher.util.ModelIdUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.micaftic.morpher.core.api.config.ConfigValue;
@@ -1017,14 +1017,21 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     // ================================================================
 
     /** 取出贴图可用的资源位置；无法定位时返回 null。 */
-    public Identifier textureLocation(AbstractTexture texture, int fallbackWidth) {
+    public Identifier textureLocation(OuterFileTexture texture, int fallbackWidth) {
         IResourceLocatable locatable = UploadManager.getOrCreateLocatable(texture, true);
-        if (locatable == null && texture instanceof OuterFileTexture) {
+        if (locatable == null) {
             locatable = UploadManager.getOrCreateLocatableWithSize(texture, true, Math.max(64, fallbackWidth));
         }
         return locatable == null ? null : locatable.getResourceLocationOrNull();
     }
 
+    public net.minecraft.client.renderer.texture.TextureHandle textureHandle(OuterFileTexture texture, int fallbackWidth) {
+        if (texture instanceof OuterFileTexture outer) {
+            outer.loadPeerIfNeeded();
+            return outer.textureView() == null ? null : outer;
+        }
+        return null;
+    }
     // ================================================================
     // 配置读写：设置页里的「业务性」变更
     // ================================================================

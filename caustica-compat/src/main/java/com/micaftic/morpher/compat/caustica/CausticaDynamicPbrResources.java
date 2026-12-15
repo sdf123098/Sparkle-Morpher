@@ -13,7 +13,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackLocationInfo;
@@ -151,9 +151,9 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
         markTextureInactive(location);
     }
 
-    private static void registerResources(Collection<? extends AbstractTexture> textures) {
+    private static void registerResources(Collection<? extends TextureResources> textures) {
         if (textures == null) return;
-        for (AbstractTexture texture : textures) {
+        for (TextureResources texture : textures) {
             if (texture instanceof OuterFileTexture outer && !outer.getSuffixTextures().isEmpty()) {
                 Identifier location = materialLocation(outer);
                 if (location != null) register(location, outer);
@@ -166,7 +166,7 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
 
         String basePath = textureLocation.getPath();
         boolean changed = putIfChanged(resource(textureLocation, basePath + ".png"), texture.getResourceData());
-        for (Map.Entry<ShadersTextureType, ? extends AbstractTexture> entry
+        for (Map.Entry<ShadersTextureType, ? extends TextureResources> entry
                 : texture.getSuffixTextures().entrySet()) {
             if (!(entry.getValue() instanceof OuterFileTexture suffixTexture)) continue;
             String suffix = entry.getKey() == ShadersTextureType.NORMAL ? "_n"
@@ -360,7 +360,7 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
     }
 
     private static byte[] resourceData(OuterFileTexture texture, ShadersTextureType type) {
-        AbstractTexture suffix = texture.getSuffixTextures().get(type);
+        TextureResources suffix = texture.getSuffixTextures().get(type);
         return suffix instanceof OuterFileTexture outer ? outer.getResourceData() : null;
     }
 

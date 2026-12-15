@@ -21,7 +21,7 @@ public final class RouletteSettingsScreen extends Screen {
     private final com.micaftic.morpher.client.gui.DragScrollGesture dragScroll = new com.micaftic.morpher.client.gui.DragScrollGesture();
     private int visibleRows(){var c=IndependentPanelChrome.of(width,height);return Math.max(1,Math.min(5,(c.bottom()-30-(c.top()+76))/rowStride()));}
     public RouletteSettingsScreen(Screen parent,String id,ModelAssembly assembly,HostAnimatable<?> target){super(Component.translatable("gui.sparkle_morpher.roulette.settings.title"));this.parent=parent;modelId=id;this.assembly=assembly;this.target=target;}
-    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
+    @Override public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();
         var c=IndependentPanelChrome.of(width,height);RoulettePanelStyle.glassPanel(g,c.left(),c.top(),c.right()-c.left(),c.bottom()-c.top());int x=c.contentLeft(),w=c.contentRight()-x,y=c.top()+42;
         IndependentPanelChrome.text(g,font,title,x,c.top()+15,1.1f,RoulettePanelStyle.TEXT);
         RoulettePanelStyle.Glyph[] icons={RoulettePanelStyle.Glyph.UP,RoulettePanelStyle.Glyph.EDIT,RoulettePanelStyle.Glyph.MODEL};for(int i=0;i<3;i++)IndependentPanelChrome.icon(g,mx,my,x+i*26,y,icons[i]);

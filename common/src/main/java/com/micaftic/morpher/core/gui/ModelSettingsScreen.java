@@ -238,7 +238,7 @@ public class ModelSettingsScreen extends OptionScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
         IndependentPanelChrome chrome = IndependentPanelChrome.of(width, height);
         Component group = activeGroup == null ? Component.empty() : activeGroup.getTitle();
         chrome.frame(g, font, title, Component.literal(modelAssembly.getDisplayName("") + " / " + group.getString()), mouseX, mouseY);

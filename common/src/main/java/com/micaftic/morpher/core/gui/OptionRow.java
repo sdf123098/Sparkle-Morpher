@@ -23,7 +23,7 @@ public abstract class OptionRow<T> extends AbstractWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
         GuiGraphicsExtractor g = extractor;
         boolean dirty = option != null && option.isDirty();
         int bg = isHovered() ? 0x90171717 : (dirty ? 0x90060606 : 0x90000000);

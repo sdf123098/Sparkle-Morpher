@@ -3,15 +3,15 @@ package com.micaftic.morpher.client.upload;
 import com.micaftic.morpher.ResourceCleanupHelper;
 import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.client.compat.ClientRenderCompatibilityRegistry;
-import com.micaftic.morpher.client.texture.ITextureMap;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
+import com.micaftic.morpher.client.texture.ITextureMap;
 import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.google.common.collect.Queues;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.Pair;
 import it.unimi.dsi.fastutil.objects.ReferenceIntMutablePair;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.apache.commons.lang3.time.StopWatch;
@@ -32,19 +32,19 @@ public class UploadManager {
     /** Prevents delayed cleanup of an old texture instance from releasing its replacement. */
     private static final ConcurrentHashMap<Identifier, Long> activeLocationGenerations = new ConcurrentHashMap<>();
 
-    private static final IdentityHashMap<AbstractTexture, WeakReference<TextureLocatable>> textureCache = new IdentityHashMap<>();
+    private static final IdentityHashMap<OuterFileTexture, WeakReference<TextureLocatable>> textureCache = new IdentityHashMap<>();
 
-    private static final Queue<Pair<TextureLocatable, AbstractTexture>> pendingUploads = Queues.newArrayDeque();
+    private static final Queue<Pair<TextureLocatable, OuterFileTexture>> pendingUploads = new ArrayDeque<>();
 
-    private static final ConcurrentHashMap<AbstractTexture, ReferenceIntMutablePair<Identifier>> expiredTextures = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<OuterFileTexture, ReferenceIntMutablePair<Identifier>> expiredTextures = new ConcurrentHashMap<>();
 
     private static final Queue<Identifier> pendingReleases = Queues.newArrayDeque();
 
-    public static IResourceLocatable getOrCreateLocatable(AbstractTexture texture, boolean register) {
+    public static IResourceLocatable getOrCreateLocatable(OuterFileTexture texture, boolean register) {
         return getOrCreateLocatableWithSize(texture, register, 200);
     }
 
-    public static IResourceLocatable getOrCreateLocatableWithSize(AbstractTexture texture, boolean register, int sizeHint) {
+    public static IResourceLocatable getOrCreateLocatableWithSize(OuterFileTexture texture, boolean register, int sizeHint) {
         RenderSystem.assertOnRenderThread();
         WeakReference<TextureLocatable> weakReference = textureCache.get(texture);
         if (weakReference != null) {
@@ -60,12 +60,12 @@ public class UploadManager {
         ReferenceIntMutablePair<Identifier> removed = expiredTextures.remove(texture);
         TextureLocatable locatable;
         if (removed != null) {
-            locatable = new TextureLocatable(removed.first(), sizeHint);
+            locatable = new TextureLocatable(removed.first(), sizeHint, null);
         } else {
             locatable = new TextureLocatable(texture, sizeHint);
         }
         if (texture instanceof ITextureMap) {
-            for (AbstractTexture suffixTexture : ((ITextureMap) texture).getSuffixTextures().values()) {
+            for (OuterFileTexture suffixTexture : ((ITextureMap) texture).getSuffixTextures().values()) {
                 if (locatable.suffixTextures == null)
                     locatable.suffixTextures = new ArrayList<>(2);
 
@@ -81,7 +81,7 @@ public class UploadManager {
         return locatable;
     }
 
-    public static void removeTexture(AbstractTexture abstractTexture) {
+    public static void removeTexture(OuterFileTexture abstractTexture) {
         RenderSystem.assertOnRenderThread();
         textureCache.remove(abstractTexture);
     }
@@ -103,9 +103,9 @@ public class UploadManager {
             return;
         }
         if (!expiredTextures.isEmpty()) {
-            Iterator<Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>>> it = expiredTextures.entrySet().iterator();
+            Iterator<Map.Entry<OuterFileTexture, ReferenceIntMutablePair<Identifier>>> it = expiredTextures.entrySet().iterator();
             while (it.hasNext()) {
-                Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>> next = it.next();
+                Map.Entry<OuterFileTexture, ReferenceIntMutablePair<Identifier>> next = it.next();
                 int iSecondInt = next.getValue().secondInt();
                 if (iSecondInt <= 0) {
                     pendingReleases.add(next.getValue().first());
@@ -117,7 +117,7 @@ public class UploadManager {
         }
         long deadlineNanos = System.nanoTime() + UPLOAD_TIME_LIMIT_MS * 1_000_000L;
         do {
-            Pair<TextureLocatable, AbstractTexture> pairPoll = pendingUploads.poll();
+            Pair<TextureLocatable, OuterFileTexture> pairPoll = pendingUploads.poll();
             if (pairPoll != null) {
                 registerTexture(pairPoll.right(), pairPoll.left());
             } else {
@@ -146,10 +146,10 @@ public class UploadManager {
      * of releasing a texture that its model still renders with.
      */
     private static boolean reviveSharedLocation(Identifier textureIdentifier) {
-        Iterator<Map.Entry<AbstractTexture, WeakReference<TextureLocatable>>> iterator =
+        Iterator<Map.Entry<OuterFileTexture, WeakReference<TextureLocatable>>> iterator =
                 textureCache.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<AbstractTexture, WeakReference<TextureLocatable>> entry = iterator.next();
+            Map.Entry<OuterFileTexture, WeakReference<TextureLocatable>> entry = iterator.next();
             TextureLocatable claimant = entry.getValue().get();
             if (claimant == null) {
                 iterator.remove();
@@ -164,7 +164,7 @@ public class UploadManager {
         return false;
     }
 
-    private static void registerTexture(AbstractTexture texture, TextureLocatable locatable) {
+    private static void registerTexture(OuterFileTexture texture, TextureLocatable locatable) {
         if (!locatable.registered) {
             if (texture instanceof OuterFileTexture peer && peer.isPeerTexture()
                     && !com.micaftic.morpher.client.peer.PeerRenderFrames.executing(peer)) {
@@ -179,17 +179,19 @@ public class UploadManager {
             long generation = locationGeneration.incrementAndGet();
             activeLocationGenerations.put(locatable.textureIdentifier, generation);
             TextureManager textureManager = Minecraft.getInstance().getTextureManager();
-            AbstractTexture previous = textureManager.getTexture(locatable.textureIdentifier);
-            textureManager.register(locatable.textureIdentifier, texture);
+            TextureHandle previous = textureManager.getTexture(locatable.textureIdentifier);
+            if (texture instanceof OuterFileTexture outer) {
+                textureManager.registerProvider(locatable.textureIdentifier, new com.micaftic.morpher.client.texture.OuterFileTextureProvider(outer));
+                if (!outer.isLoaded()) outer.doLoad();
+                if (outer.isPeerTexture() && !outer.isPeerUploaded()) throw new IllegalStateException("Peer texture upload did not complete");
+                if (previous instanceof OuterFileTexture && previous != outer) {
+                    textureManager.release(locatable.textureIdentifier);
+                    textureManager.registerProvider(locatable.textureIdentifier, new com.micaftic.morpher.client.texture.OuterFileTextureProvider(outer));
+                }
+            }
             if (texture instanceof OuterFileTexture outerFileTexture) {
                 ClientRenderCompatibilityRegistry.onTextureRegistered(locatable.textureIdentifier,
                         outerFileTexture, previous instanceof OuterFileTexture && previous != texture);
-            }
-            if (ConfigPolicies.diagnostics().animationDebugLog()) {
-                YesSteveModel.LOGGER.info("[SM-MODEL] texture-register id={} textureClass={} resolution={}",
-                        locatable.textureIdentifier,
-                        texture.getClass().getName(),
-                        locatable.resolution);
             }
             ResourceCleanupHelper.registerBiCleanup(locatable, locatable.textureIdentifier, locatable.resolution, (textureId, num) -> {
                 if (activeLocationGenerations.remove(textureId, generation)) {
@@ -215,13 +217,12 @@ public class UploadManager {
             this.resolution = resolution;
         }
 
-        TextureLocatable(AbstractTexture texture, int resolution) {
-            Identifier pbrLocation = texture instanceof OuterFileTexture outer
-                    ? ClientRenderCompatibilityRegistry.resolveTextureLocation(outer) : null;
-            this.textureIdentifier = pbrLocation != null ? pbrLocation
+        TextureLocatable(OuterFileTexture texture, int resolution) { this(resolveIdentifier(texture), resolution, texture); }
+    private TextureLocatable(Identifier id, int resolution, OuterFileTexture ignored) { this.textureIdentifier = id; this.resolution = resolution; this.registered = false; }
+    private static Identifier resolveIdentifier(OuterFileTexture texture) {
+            Identifier pbrLocation = ClientRenderCompatibilityRegistry.resolveTextureLocation(texture);
+            return pbrLocation != null ? pbrLocation
                     : com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(YesSteveModel.MOD_ID, "textures/" + ++textureCounter);
-            this.resolution = resolution;
-            this.registered = false;
         }
 
         @Override

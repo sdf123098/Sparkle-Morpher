@@ -58,7 +58,7 @@ public abstract class VulkanStorageDescriptorMixin {
             return List.of();
         }
         return uniforms.stream()
-                .map(BindGroupLayout.UniformDescription::name)
+                .map(com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline.CreateInfo.Uniform::name)
                 .toList();
     }
 }

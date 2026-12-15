@@ -1,7 +1,7 @@
 package com.micaftic.morpher.mixin.client;
 
 import com.micaftic.morpher.core.gpu.VulkanBoneStorage;
-import com.mojang.renderpearl.backend.api.SpvModule;
+import com.mojang.renderpearl.api.pipeline.SpvModule;
 import com.mojang.renderpearl.frontend.shaders.SPIRVModule;
 import org.lwjgl.util.spvc.Spvc;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,6 +31,7 @@ public abstract class VulkanStorageReflectionMixin {
                 @Override public void descriptorSetIndex(int set) { d.descriptorSetIndex(set); }
                 @Override public int binding() { return d.binding(); }
                 @Override public void binding(int binding) { d.binding(binding); }
+                @Override public int inputAttachmentIndex() { return d.inputAttachmentIndex(); }
             };
         }).toList();
         reflection = new SpvModule.Reflection() {

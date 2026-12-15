@@ -147,7 +147,7 @@ public final class TargetActionSelectionScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float partialTick = g.partialTicks();
         IndependentPanelChrome c = IndependentPanelChrome.of(width, height);
         c.frame(g, font, title, Component.translatable("gui.sparkle_morpher.target_action.description"), mx, my);
         int x = c.contentLeft(), right = c.contentRight(), w = right - x;
@@ -181,7 +181,7 @@ public final class TargetActionSelectionScreen extends Screen {
             g.text(font, (page + 1) + " / " + Math.max(1, (rows.size() + pageSize() - 1) / pageSize()), x + 30, c.footerY() - 23, 0xFFB1B1B1, false);
         }
         IndependentPanelChrome.button(g, font, mx, my, right - 100, c.footerY(), 100, Component.translatable("gui.sparkle_morpher.target_action.open_wheel"), true);
-        super.extractRenderState(g, mx, my, partialTick);
+        super.extractRenderState(g);
     }
 
     @Override

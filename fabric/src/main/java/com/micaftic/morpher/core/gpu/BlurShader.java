@@ -4,7 +4,7 @@ import com.micaftic.morpher.YesSteveModel;
 import com.micaftic.morpher.util.log.ChatLogger;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
+
 
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.*;
@@ -216,8 +216,8 @@ public final class BlurShader {
         if (captureTextureId != 0 && captureWidth == w && captureHeight == h) return;
         if (captureTextureId != 0) GL11.glDeleteTextures(captureTextureId);
         captureTextureId = GL11.glGenTextures();
-        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-        GlStateManager._bindTexture(captureTextureId);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, captureTextureId);
 
         int mipLevels = 1;
         int mw = w;

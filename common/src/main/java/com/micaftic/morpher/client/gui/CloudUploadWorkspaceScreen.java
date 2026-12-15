@@ -382,7 +382,7 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
+    public void extractRenderState(GuiGraphicsExtractor g) { int mx = g.mouseX(); int my = g.mouseY(); float pt = g.partialTicks();
         int x=panelX(),y=panelY(),w=panelW();RoulettePanelStyle.applicationRail(g,width,height,0);
         g.text(font,title,x,y+10,TEXT,false);String account=CloudManagementScreen.management().accountId(instanceId);g.text(font,fit(Component.literal(targetLabel().getString()+" · "+(account.isBlank()?auditString("hardcoded_117"):account)),w-180),x+Math.min(170,w/3),y+12,MUTED,false);
         var sr=FinalUiLayout.scene("upload",width,height).control(6);RoulettePanelStyle.roundedSurface(g,sr.x(),sr.y(),sr.w(),sr.h(),3,0x0CFFFFFF,0x22FFFFFF);
@@ -404,7 +404,7 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
         }
         if(items.isEmpty())g.text(font,fit(label("no_results"),w-16),x+8,listY()+12,MUTED,false);g.disableScissor();
         long bytes=selected.stream().mapToLong(id->localFiles.containsKey(id)?localFiles.get(id).size():sourceSizes.getOrDefault(id,0L)).sum();g.text(font,fit(auditText("upload_footer",selected.size(),formatBytes(bytes),status.getString()),w-36),x,height-panelY()-16,MUTED,false);
-        super.extractRenderState(g,mx,my,pt);controls.forEach(b->b.renderTooltip(g,this,mx,my));if(tooltip!=null)RoulettePanelStyle.tooltip(g,font,tooltip,mx,my,width,height);
+        super.extractRenderState(g);controls.forEach(b->b.renderTooltip(g,this,mx,my));if(tooltip!=null)RoulettePanelStyle.tooltip(g,font,tooltip,mx,my,width,height);
     }
     @Override
     public boolean mouseClicked(MouseButtonEvent e,boolean flag){if(com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(e.button())==0&&RoulettePanelStyle.applicationRailClick(e.x(),e.y(),width,height,this::navigateFromRail))return true;if(com.micaftic.morpher.core.api.client.InputCodeAdapter.legacyMouseButtonFromSdlButton(e.button())==0&&beginScrollDrag(e.x(),e.y()))return true;return super.mouseClicked(e,flag);}
@@ -508,8 +508,8 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
         @Override public void setSelected(boolean value) { selected = value; }
 
         @Override
-        protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-            boolean hover = active && isHoveredOrFocused();
+        protected void extractContents(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
+            boolean hover = active && (isHovered() || isFocused());
             RoulettePanelStyle.roundedFill(g, getX(), getY(), getWidth(), getHeight(), 4, !active ? 0x44282828
                     : hover ? RoulettePanelStyle.PANEL_HOVER : selected ? RoulettePanelStyle.PANEL_ACTIVE : 0x66303030);
             RoulettePanelStyle.roundedBorder(g, getX(), getY(), getWidth(), getHeight(), 4, !active ? 0x22888888
@@ -539,7 +539,7 @@ public class CloudUploadWorkspaceScreen extends Screen implements ModelUploadSes
         private RowHitboxButton(int x, int y, int width, int height, Button.OnPress onPress) {
             super(x, y, width, height, Component.empty(), onPress, DEFAULT_NARRATION);
         }
-        @Override protected void extractContents(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) { }
+        @Override protected void extractContents(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks(); }
     }
     private void navigateFromRail(int page){
         switch(page){

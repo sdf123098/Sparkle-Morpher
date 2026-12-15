@@ -33,7 +33,8 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
 
         HudOverlay debugOverlay = AnimationDebugOverlay.createOverlay();
         HudOverlay loadingOverlay = new ExtraPlayerOverlay();
-        HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(YesSteveModel.MOD_ID, "hud_overlays"), (guiGraphics, tickDelta) -> {
+        HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(YesSteveModel.MOD_ID, "hud_overlays"), new net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement() { public void extractRenderState(net.minecraft.client.gui.GuiGraphicsExtractor guiGraphics) {
+            net.minecraft.client.DeltaTracker tickDelta = Minecraft.getInstance().getDeltaTracker();
             Minecraft mc = Minecraft.getInstance();
             float delta = tickDelta.getGameTimeDeltaPartialTick(false);
             int w = mc.getWindow().getGuiScaledWidth();
@@ -41,8 +42,7 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
             Font font = mc.font;
             debugOverlay.render(guiGraphics, font, delta, w, h);
             loadingOverlay.render(guiGraphics, font, delta, w, h);
-        });
-
+        }});
         ClientModelManager.loadDefaultModel();
         ClientModelManager.reloadLocalModels(null, false);
     }

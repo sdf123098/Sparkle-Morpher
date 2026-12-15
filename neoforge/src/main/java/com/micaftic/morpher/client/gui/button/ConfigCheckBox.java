@@ -32,7 +32,7 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics,int mouseX,int mouseY,float partialTick){
+    public void extractContents(GuiGraphicsExtractor guiGraphics) { int mouseX = guiGraphics.mouseX(); int mouseY = guiGraphics.mouseY(); float partialTick = guiGraphics.partialTicks();
         com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedSurface(guiGraphics,getX(),getY(),12,12,3,
                 isStateTriggered?0x55E05252:0x0CFFFFFF,isStateTriggered?0xFFE05252:0x33FFFFFF);
         if(isStateTriggered)guiGraphics.blit(com.micaftic.morpher.core.gui.RoulettePanelStyle.MODEL_PANEL_ICONS,getX()+1,getY()+1,getX()+11,getY()+11,0.0f,0.125f,0.125f,0.25f);

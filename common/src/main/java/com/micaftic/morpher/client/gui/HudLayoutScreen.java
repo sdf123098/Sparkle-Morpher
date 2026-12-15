@@ -143,7 +143,7 @@ public final class HudLayoutScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) { int mouseX = graphics.mouseX(); int mouseY = graphics.mouseY(); float partialTick = graphics.partialTicks();
         RoulettePanelStyle.fill(graphics, 0, 0, width, height, 0x4A000000);
         PaperDollLayout.Position position = position();
         LocalPlayer player = Minecraft.getInstance().player;
@@ -152,7 +152,7 @@ public final class HudLayoutScreen extends Screen {
         }
         drawSelection(graphics, position.x(), position.y(), mouseX, mouseY);
         drawPanel(graphics, mouseX, mouseY);
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
     }
 
     private void drawSelection(GuiGraphicsExtractor g, int x, int y, int mouseX, int mouseY) {

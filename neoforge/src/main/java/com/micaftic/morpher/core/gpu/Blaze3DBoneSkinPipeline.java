@@ -6,13 +6,13 @@ import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,34 +55,6 @@ public final class Blaze3DBoneSkinPipeline {
             ColorTargetState.DEFAULT, true);
 
     @SuppressWarnings("deprecation") // NeoForge 把 String 重载标了过时；Identifier 重载会被拼进含冒号的路径
-    public static final net.minecraft.client.renderer.oit.OitPipelineSet OIT_PIPELINES =
-            // 26.3 的 OitPipelineSet.builder 第一个参数是**路径后缀**，会被拼进
-            // "pipeline/oit_depth_bounds_<suffix>" 再走 Identifier.withDefaultNamespace——
-            // 带冒号的 "ns:path" 会直接抛 IdentifierException 并把整个类初始化打死（实测踩过）。
-            net.minecraft.client.renderer.oit.OitPipelineSet.builder("sparkle_morpher_bone_storage",
-                    skinningBase(SHADER, TRANSLUCENT_SHADER))
-                    .withDepthBoundsModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_depth")))
-                    .withTransmittanceModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_transmittance")))
-                    .withAccumulateModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_accumulate")))
-                    .build();
-
-    /**
-     * OpenGL 后端的 OIT 变体。
-     *
-     * <p>OIT（depth-bounds / transmittance / accumulate）在两种后端上都会跑，而它的三条管线是
-     * 同一对顶点/片元着色器换 snippet 生成的。GL 的骨数据通道是 texel buffer，若沿用
-     * {@link #OIT_PIPELINES}，GL 上半透明模型会在 OIT 阶段按 SSBO 布局读骨矩阵 —— 表现为发饰/裙摆
-     * 抖动或整块消失。所以 GL 侧必须有一整套由 texel 顶点着色器派生的 OIT 管线。</p>
-     */
-    @SuppressWarnings("deprecation")
-    public static final net.minecraft.client.renderer.oit.OitPipelineSet GL_OIT_PIPELINES =
-            net.minecraft.client.renderer.oit.OitPipelineSet.builder("sparkle_morpher_bone_storage_gl",
-                    skinningBaseTexel(SHADER, TRANSLUCENT_SHADER))
-                    .withDepthBoundsModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_depth_gl")))
-                    .withTransmittanceModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_transmittance_gl")))
-                    .withAccumulateModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_accumulate_gl")))
-                    .build();
-
     private static final AtomicBoolean pipelinesPrecompiled = new AtomicBoolean(false);
     private static final AtomicBoolean precompileWarned = new AtomicBoolean(false);
 
@@ -93,13 +65,13 @@ public final class Blaze3DBoneSkinPipeline {
      * {@code setPipeline} 仍会惰性编译；失败时保留重试（成功前每帧重试，日志只打一次）。</p>
      */
     public static void precompile(GpuDevice device) {
-        if (device == null || pipelinesPrecompiled.get()) {
+        if (device != null || pipelinesPrecompiled.get()) {
             return;
         }
         try {
             // 只预编译当前后端真正会用的那一对：GL 3.3 上 SSBO 版着色器（#version 430 + std430）
             // 根本编不过，无条件预编译会把失败日志刷屏并使 pipelinesPrecompiled 永远为 false。
-            if (usesTexelPipeline()) {
+            if (false) {
                 RenderSystem.getCompiledPipeline(GL_PIPELINE);
                 RenderSystem.getCompiledPipeline(GL_TRANSLUCENT_PIPELINE);
             } else {
@@ -166,7 +138,7 @@ public final class Blaze3DBoneSkinPipeline {
     private static RenderPipeline.Builder commonBase(Identifier location, Identifier fragmentShader,
             Identifier vertexShader) {
         return RenderPipeline
-                .builder(RenderPipelines.MATRICES_FOG_LIGHT_DIR_SNIPPET)
+                .builder(RenderPipelines.MATRICES_FOG_SNIPPET)
                 .withLocation(location)
                 .withVertexShader(vertexShader)
                 .withFragmentShader(fragmentShader)

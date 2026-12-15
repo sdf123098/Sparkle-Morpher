@@ -21,8 +21,8 @@ public class IconButton extends FlatColorButton {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-        super.extractContents(extractor, mouseX, mouseY, partialTick);
+    protected void extractContents(GuiGraphicsExtractor extractor) { int mouseX = extractor.mouseX(); int mouseY = extractor.mouseY(); float partialTick = extractor.partialTicks();
+        super.extractContents(extractor);
         GuiGraphicsExtractor guiGraphics = extractor;
         int iconOffsetX = (this.width - 16) / 2;
         int iconOffsetY = (this.height - 16) / 2;

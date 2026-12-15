@@ -26,7 +26,7 @@ import dev.spm.core.api.action.ActionResolver;
 import dev.spm.core.scene.PoseAnimationLibrary;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.micaftic.morpher.client.texture.OuterFileTexture;
 
 import java.util.function.Consumer;
 
@@ -50,11 +50,11 @@ public class PlayerModelBundle {
 
     private final Object2ReferenceMap<String, ControllerSpec> animationEntries;
 
-    private final OrderedStringMap<String, ? extends AbstractTexture> textures;
+    private final OrderedStringMap<String, OuterFileTexture> textures;
 
     private final String defaultTextureName;
 
-    private final AbstractTexture defaultTexture;
+    private final OuterFileTexture defaultTexture;
 
     private final ModelSourceFormat sourceFormat;
 
@@ -90,8 +90,8 @@ public class PlayerModelBundle {
                              ConditionManager conditionManager,
                              ArmorConditions modelProcessor,
                              Object2ReferenceMap<String, ControllerSpec> animationEntries,
-                             OrderedStringMap<String, ? extends AbstractTexture> textures,
-                             String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle,
+                             OrderedStringMap<String, OuterFileTexture> textures,
+                             String defaultTextureName, OuterFileTexture defaultTexture, ModelResourceBundle modelResourceBundle,
                              ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
                              SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
                              @org.jetbrains.annotations.Nullable String modelId) {
@@ -108,8 +108,8 @@ public class PlayerModelBundle {
                              ConditionManager conditionManager,
                              ArmorConditions modelProcessor,
                              Object2ReferenceMap<String, ControllerSpec> animationEntries,
-                             OrderedStringMap<String, ? extends AbstractTexture> textures,
-                             String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle,
+                             OrderedStringMap<String, OuterFileTexture> textures,
+                             String defaultTextureName, OuterFileTexture defaultTexture, ModelResourceBundle modelResourceBundle,
                              ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
                              SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
                              @org.jetbrains.annotations.Nullable String modelId,
@@ -287,7 +287,7 @@ public class PlayerModelBundle {
         return this.animationEntries;
     }
 
-    public OrderedStringMap<String, ? extends AbstractTexture> getTextures() {
+    public OrderedStringMap<String, OuterFileTexture> getTextures() {
         return this.textures;
     }
 
@@ -295,7 +295,7 @@ public class PlayerModelBundle {
         return this.defaultTextureName;
     }
 
-    public AbstractTexture getDefaultTexture() {
+    public OuterFileTexture getDefaultTexture() {
         return this.defaultTexture;
     }
 

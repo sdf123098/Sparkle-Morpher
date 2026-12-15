@@ -37,7 +37,7 @@ public final class KeyMappingFactory {
     }
 
     public static boolean isActiveAndMatches(KeyMapping keyMapping, int keyCode, int scanCode, int modifiers) {
-        return keyMapping.matches(new KeyEvent(keyCode, scanCode, modifiers));
+        return keyMapping.matches(new KeyEvent(keyCode, scanCode, modifiers, com.mojang.blaze3d.platform.InputConstants.isKeyDown(keyCode)));
     }
 
     public static boolean isMouseActiveAndMatches(KeyMapping keyMapping, int button) {

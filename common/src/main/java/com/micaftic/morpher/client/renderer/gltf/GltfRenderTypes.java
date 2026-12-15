@@ -1,13 +1,17 @@
 package com.micaftic.morpher.client.renderer.gltf;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
@@ -36,17 +40,17 @@ public final class GltfRenderTypes {
 
     private static RenderType create(Key key) {
         boolean translucent = key.alphaMode() == AlphaMode.BLEND;
-        RenderPipeline pipeline = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+        RenderPipeline pipeline = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
                 .withLocation("sparkle_morpher:pipeline/gltf_" + key.alphaMode().name().toLowerCase())
                 .withShaderDefine("ALPHA_CUTOUT", key.alphaMode() == AlphaMode.MASK ? 0.5f : 0.0f)
                 .withShaderDefine("PER_FACE_LIGHTING")
-                .withCull(!key.doubleSided())
+                .withCull(false)
                 .withVertexBinding(0, DefaultVertexFormat.ENTITY)
-                .withPrimitiveTopology(topology())
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withColorTargetState(translucent ? new ColorTargetState(BlendFunction.TRANSLUCENT) : ColorTargetState.DEFAULT)
                 .withDepthStencilState(DepthStencilState.DEFAULT)
                 .build();
-        RenderSetup setup = RenderSetup.builder(pipeline)
+RenderSetup setup = RenderSetup.nonOitBuilder(pipeline)
                 .withTexture("Sampler0", key.texture())
                 .useLightmap()
                 .useOverlay()

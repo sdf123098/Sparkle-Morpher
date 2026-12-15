@@ -39,8 +39,8 @@ public class FlatColorButton extends Button {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor g,int mouseX,int mouseY,float partialTick){
-        var font=Minecraft.getInstance().font;boolean hover=isHoveredOrFocused();
+    protected void extractContents(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
+        var font=Minecraft.getInstance().font;boolean hover=(isHovered() || isFocused());
         com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedSurface(g,getX(),getY(),width,height,4,!active?0x44282828:selected?0x443F3F3F:hover?0x88505050:0x66303030,selected?0xFFE05252:hover?0x66FFFFFF:0x33FFFFFF);
         Component text=Component.literal(com.micaftic.morpher.core.gui.RoulettePanelStyle.trim(font,getMessage().getString(),Math.max(1,width-10)));
         g.text(font,text,getX()+(width-font.width(text))/2,com.micaftic.morpher.core.gui.UiElementLayout.centeredY(getY(),height,font.lineHeight),active?0xFFF0F0F0:0xFF9A9A9A,false);

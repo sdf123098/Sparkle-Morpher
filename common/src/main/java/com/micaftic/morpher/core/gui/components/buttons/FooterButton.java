@@ -22,7 +22,7 @@ public class FooterButton extends AbstractWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g,int mouseX,int mouseY,float partialTick){
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) { int mouseX = g.mouseX(); int mouseY = g.mouseY(); float partialTick = g.partialTicks();
         boolean hover=active&&isHovered();RoulettePanelStyle.roundedSurface(g,getX(),getY(),width,height,4,!active?0x44282828:hover?0x88505050:0x66303030,hover?RoulettePanelStyle.RED:0x33FFFFFF);
         var font=net.minecraft.client.Minecraft.getInstance().font;
         if(width>32){var text=Component.literal(RoulettePanelStyle.trim(font,getMessage().getString(),width-12));g.text(font,text,getX()+(width-font.width(text))/2,com.micaftic.morpher.core.gui.UiElementLayout.centeredY(getY(),height,font.lineHeight),active?RoulettePanelStyle.TEXT:RoulettePanelStyle.MUTED,false);}

@@ -4,6 +4,7 @@ import java.awt.*;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.image.BufferedImage;
+import com.mojang.blaze3d.platform.NativeImage;
 
 /** Two-pixel sampling, uploaded through Minecraft's own glyph atlas only when a glyph is baked. */
 public final class SystemFontRasterizer {
@@ -17,6 +18,14 @@ public final class SystemFontRasterizer {
     public Metrics metrics(int cp){
         var vector=vector(cp);var bounds=vector.getPixelBounds(CONTEXT,0,0);
         return new Metrics((float)vector.getGlyphPosition(vector.getNumGlyphs()).getX()/OVERSAMPLE,bounds.x,bounds.y,bounds.width,bounds.height);
+    }
+    NativeImage capture(int cp, Metrics m) {
+        BufferedImage image = rasterize(cp, m);
+        NativeImage pixels = new NativeImage(image.getWidth(), image.getHeight(), false);
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) pixels.setPixel(x, y, image.getRGB(x, y));
+        }
+        return pixels;
     }
     public BufferedImage rasterize(int cp,Metrics m){
         var image=new BufferedImage(Math.max(1,m.width()),Math.max(1,m.height()),BufferedImage.TYPE_INT_ARGB);

@@ -1,7 +1,7 @@
 package com.micaftic.morpher.client.gui.metadata;
 
 import com.micaftic.morpher.client.texture.OuterFileTexture;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
@@ -13,9 +13,9 @@ public class ModelDisplayAssets {
 
     private volatile Map<String, OuterFileTexture> authorAvatars;
 
-    private volatile Map<String, AbstractTexture> guiTextures;
+    private volatile Map<String, OuterFileTexture> guiTextures;
 
-    public ModelDisplayAssets(String selectedTexture, boolean isAuth, Map<String, OuterFileTexture> authorAvatars, Map<String, AbstractTexture> guiTextures) {
+    public ModelDisplayAssets(String selectedTexture, boolean isAuth, Map<String, OuterFileTexture> authorAvatars, Map<String, OuterFileTexture> guiTextures) {
         this.selectedTexture = selectedTexture;
         this.isAuthModel = isAuth;
         this.authorAvatars = authorAvatars;
@@ -39,12 +39,12 @@ public class ModelDisplayAssets {
     }
 
     @Nullable
-    public AbstractTexture getGuiForeground() {
+    public OuterFileTexture getGuiForeground() {
         return this.guiTextures.get("gui_foreground");
     }
 
     @Nullable
-    public AbstractTexture getGuiBackground() {
+    public OuterFileTexture getGuiBackground() {
         return this.guiTextures.get("gui_background");
     }
 

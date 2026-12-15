@@ -43,10 +43,10 @@ public final class CoreSceneFabricLifecycle {
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.BOSS_BAR,
                 Identifier.fromNamespaceAndPath("sparkle_morpher", "independent_core_scene_hud"),
-                (graphics, tickDelta) -> {
+                new net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement() { public void extractRenderState(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
                     MinecraftCoreSceneHost.drive(); // Frame driver; the presentation below only consumes snapshots.
                     MinecraftCoreSceneHost.renderDiagnostics(graphics);
-                });
+                }});
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> MinecraftCoreSceneHost.invalidate("Fabric join"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> MinecraftCoreSceneHost.invalidate("Fabric disconnect"));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> MinecraftCoreSceneHost.invalidate("Fabric stopping"));
