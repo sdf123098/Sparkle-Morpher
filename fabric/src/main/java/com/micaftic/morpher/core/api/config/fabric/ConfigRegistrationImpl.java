@@ -2,7 +2,7 @@ package com.micaftic.morpher.core.api.config.fabric;
 
 import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
 import com.micaftic.morpher.core.api.config.ConfigScope;
-import net.neoforged.fml.config.IConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigSpec;
 import net.neoforged.fml.config.ModConfig.Type;
 
 public final class ConfigRegistrationImpl {
@@ -10,8 +10,8 @@ public final class ConfigRegistrationImpl {
     private ConfigRegistrationImpl() {
     }
 
-    public static void register(String modId, ConfigScope scope, Object spec) {
-        ConfigRegistry.INSTANCE.register(modId, toLoaderType(scope), (IConfigSpec) spec);
+    public static void register(String modId, ConfigScope scope, ConfigSpec spec) {
+        ConfigRegistry.INSTANCE.register(modId, toLoaderType(scope), ConfigAccessImpl.unwrap(spec));
     }
 
     static Type toLoaderType(ConfigScope scope) {
