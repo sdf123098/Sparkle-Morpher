@@ -50,6 +50,8 @@ public final class CloudPlayerModelSync {
     private static long nextIdentityRefresh;
     private static long identityAttempt;
     private static boolean identityRefreshRequested;
+    private static CloudPeerDeliveryCoordinator peerDelivery;
+    private static Map<UUID, CloudPlayerDiscoveryEntry> lastPeerEntries = Map.of();
     private record Identification(CloudIdentityClient.CloudIdentity identity, JsonObject nameProof, CloudOfflineCredentialStore.Scope scope, CloudOfflineCredentialStore.Credential credential) {}
     private static net.minecraft.network.chat.Component status = net.minecraft.network.chat.Component.translatable("gui.sparkle_morpher.cloud_player.waiting_world");
     private static boolean statusFailed;
@@ -110,7 +112,31 @@ public final class CloudPlayerModelSync {
             PlayerCapability.get(player).ifPresent(cap -> { cap.clearModel(); cap.setForceDisabled(true); });
     }
 
+    /** Phase A Cloud-brokered peer signaling adapter over the existing peer room runtime. */
+    private record HttpDeliveryApi(CloudPlayerPresenceClient api) implements CloudPeerDeliveryCoordinator.Api {
+        public CompletableFuture<com.micaftic.morpher.peer.PeerDeliveryReceipt> put(String identityId, UUID entityUuid, String invitation, JsonObject profileNameProof) {
+            return api.putPeerOffer(identityId, entityUuid, invitation, profileNameProof);
+        }
+        public CompletableFuture<Void> delete(String identityId, UUID entityUuid) { return api.withdrawPeerOffer(identityId, entityUuid); }
+    }
+    private static final CloudPeerDeliveryCoordinator.Rooms PEER_DELIVERY_ROOMS = new CloudPeerDeliveryCoordinator.Rooms() {
+        public boolean hostBrokered(UUID entityUuid) { return com.micaftic.morpher.client.peer.ClientPeerRuntime.startBrokeredHost(entityUuid); }
+        public boolean brokeredHostRunning() { return com.micaftic.morpher.client.peer.ClientPeerRuntime.brokeredHostRunning(); }
+        public void stopBrokeredHost() { com.micaftic.morpher.client.peer.ClientPeerRuntime.stopBrokeredHost(); }
+        public boolean joinBrokered(com.micaftic.morpher.peer.PeerInvitation invitation) { return com.micaftic.morpher.client.peer.ClientPeerRuntime.joinBrokered(invitation); }
+        public boolean brokeredObserverRunning() { return com.micaftic.morpher.client.peer.ClientPeerRuntime.brokeredObserverRunning(); }
+        public void stopBrokeredObserver() { com.micaftic.morpher.client.peer.ClientPeerRuntime.stopBrokeredObserver(); }
+    };
+    private static void disposePeerDelivery() {
+        var coordinator = peerDelivery; peerDelivery = null; lastPeerEntries = Map.of();
+        if (coordinator != null) {
+            try { coordinator.dispose(); }
+            catch (RuntimeException failure) { YesSteveModel.LOGGER.debug("[SM][CloudPeer] dispose: {}", failure.getClass().getSimpleName()); }
+        }
+    }
+
     private static void reset(Minecraft client, CloudClientRuntime.RuntimeState runtime) {
+        disposePeerDelivery();
         retireOffline(); OFFLINE.reset(); offlineCredential=null; offlineCredentialScope=null; onlineVerificationFailed=false; PUBLISHERS.clear();
         // Retire an old publication using its acknowledged revision. CAS prevents it clearing a newer session.
         if (sessionRuntime != null && identityId != null && publicationUuid != null) {
@@ -134,6 +160,9 @@ public final class CloudPlayerModelSync {
         nextPoll = nextPublish = lastPollSuccess = 0; lastPublished = lastAttempted = null; publicationUuid = null;
         ownNameProof = null; nextIdentityRefresh = 0;
         identityAttempt++; identityRefreshRequested = false;
+        peerDelivery = runtime == null ? null : new CloudPeerDeliveryCoordinator(
+                new HttpDeliveryApi(new CloudPlayerPresenceClient(runtime.http())), PEER_DELIVERY_ROOMS,
+                task -> Minecraft.getInstance().execute(task), CloudClientRuntime::refreshInstanceInfo);
         setStatus(runtime == null ? "login_required" : "checking_identity");
     }
 
@@ -156,7 +185,10 @@ public final class CloudPlayerModelSync {
             DISPLAY.clear(); lastPublishedDisplay = null; nextDisplayPublish = 0;
             CloudPlayerMotionSync.clearPeers();
             polling = publishing = identifying = false; nextPoll = nextPublish = 0;
+            lastPeerEntries = Map.of();
         }
+        long now = System.currentTimeMillis();
+        if (runtime != null) tickPeerDelivery(runtime, now);
         if (client.player == null || client.level == null) return;
         if(publicationUuid!=null&&!publicationUuid.equals(client.player.getUUID()))reset(client,runtime);
         DISPLAY.retain(client.level.players().stream().map(Player::getUUID).toList());
@@ -164,7 +196,6 @@ public final class CloudPlayerModelSync {
             for (Player player : client.level.players()) if (player != client.player) clearRemote(player);
             return;
         }
-        long now = System.currentTimeMillis();
         if ((!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() || PrivacyMode.isActive())) {
             for (Player player : client.level.players()) if (player != client.player && STATE.ownsAppearance(player.getUUID())) clearRemote(player);
             publish(runtime, null, now); return;
@@ -193,6 +224,7 @@ public final class CloudPlayerModelSync {
                 && !Objects.equals(lastPublishedMotion, CloudPlayerMotionSync.snapshot(selection.runtimeModelId())) && now >= nextMotionPublish;
         if ((identityId != null || OFFLINE.session()!=null) && (!hasPublished || !Objects.equals(lastPublished, selection) || motionChanged || displayChanged || now >= nextPublish)) publish(runtime, selection, now);
         List<Player> peers = client.level.players().stream().filter(player -> player != client.player).map(player -> (Player) player).toList();
+        if (peers.isEmpty()) lastPeerEntries = Map.of();
         if (!polling && now >= nextPoll && !peers.isEmpty()) poll(runtime, peers, now);
         // Transient Cloud outages keep a verified appearance briefly; then revert to vanilla.
         if (lastPollSuccess > 0 && now - lastPollSuccess > 60000) for (Player player : peers) if (STATE.ownsAppearance(player.getUUID())) clearRemote(player);
@@ -205,6 +237,59 @@ public final class CloudPlayerModelSync {
             }
             else if (!com.micaftic.morpher.client.peer.ClientPeerRuntime.ownsAppearance(player.getUUID()) && !CloudEntityModelSync.ownsFakeAppearance(player.getUUID()))
                 PlayerCapability.get(player).ifPresent(cap -> cap.setForceDisabled(true));
+        }
+    }
+
+    private static boolean shareableLocalSelection(Minecraft client) {
+        if (client.player == null) return false;
+        return PlayerCapability.get(client.player).map(cap -> {
+            if (cap.isForceDisabled()) return false;
+            String id = cap.getModelId();
+            if (id == null || id.isEmpty()) return false;
+            var source = ClientModelManager.MODEL_LIBRARY.source(id);
+            return source != null && source.type() == com.micaftic.morpher.core.model.ModelSourceType.LOCAL;
+        }).orElse(false);
+    }
+
+    /**
+     * Used only by the existing automatic-room decision: while Cloud-brokered hosting is eligible,
+     * an integrated LAN automatic room must not start first and block it.
+     */
+    public static boolean cloudPeerDeliveryMayHost() {
+        var coordinator = peerDelivery; var runtime = CloudClientRuntime.state();
+        if (coordinator == null || runtime == null || runtime != sessionRuntime) return false;
+        var info = runtime.instanceInfo();
+        if (info == null || !info.supportsPeerDelivery()) return false;
+        if (!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() || !com.micaftic.morpher.core.network.NetworkAccess.allowsPeer() || PrivacyMode.isActive()) return false;
+        if (identityId == null || coordinator.publisherSuspended()) return false;
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null || client.getConnection() == null) return false;
+        return com.micaftic.morpher.client.peer.ClientPeerRuntime.sharing() && shareableLocalSelection(client);
+    }
+
+    /** Phase A: register/renew/withdraw the host invitation and auto-join valid same-world offers. */
+    private static void tickPeerDelivery(CloudClientRuntime.RuntimeState runtime, long now) {
+        var coordinator = peerDelivery;
+        if (coordinator == null || runtime != sessionRuntime || runtime != CloudClientRuntime.state()) return;
+        Minecraft client = Minecraft.getInstance();
+        var info = runtime.instanceInfo();
+        boolean policyEnabled = info != null && info.supportsPeerDelivery();
+        boolean cloudAllowed = com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() && !PrivacyMode.isActive();
+        boolean peerAllowed = com.micaftic.morpher.core.network.NetworkAccess.allowsPeer();
+        boolean inWorld = client.player != null && client.level != null && client.getConnection() != null;
+        boolean localShareable = inWorld && com.micaftic.morpher.client.peer.ClientPeerRuntime.sharing() && shareableLocalSelection(client);
+        boolean wanted = policyEnabled && cloudAllowed && peerAllowed && inWorld && identityId != null && localShareable;
+        long renewIntervalMs = info != null && info.peerDelivery() != null ? info.peerDelivery().renewIntervalMillis() : 15_000L;
+        UUID self = client.player == null ? null : client.player.getUUID();
+        try {
+            coordinator.tickPublisher(new CloudPeerDeliveryCoordinator.PublisherInput(policyEnabled, info, wanted,
+                    identityId, self, ownNameProof, com.micaftic.morpher.client.peer.ClientPeerRuntime.brokeredHostInvitation(), renewIntervalMs, now));
+            boolean eligible = cloudAllowed && peerAllowed && inWorld;
+            Set<UUID> worldPlayers = eligible ? com.micaftic.morpher.client.peer.ClientPeerRuntime.currentWorldPlayerIds() : Set.of();
+            List<CloudPlayerDiscoveryEntry> entries = eligible && policyEnabled ? List.copyOf(lastPeerEntries.values()) : List.of();
+            coordinator.observe(new CloudPeerDeliveryCoordinator.ObserverInput(policyEnabled, eligible, self, worldPlayers, entries, now));
+        } catch (RuntimeException failure) {
+            YesSteveModel.LOGGER.warn("[SM][CloudPeer] signaling tick failed: {}", failure.getClass().getSimpleName());
         }
     }
 
@@ -330,6 +415,7 @@ public final class CloudPlayerModelSync {
             if (error != null) { nextPoll = System.currentTimeMillis() + 3000; status = net.minecraft.network.chat.Component.translatable("gui.sparkle_morpher.cloud_player.query_failed", statusError(error)); statusFailed = true; return; }
             if ((!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() || PrivacyMode.isActive())) return;
             Map<UUID, CloudPlayerDiscoveryEntry> entries = new HashMap<>(); requests.forEach(request -> entries.putAll(request.join()));
+            lastPeerEntries = Map.copyOf(entries);
             lastPollSuccess = System.currentTimeMillis();
             for (Player player : Minecraft.getInstance().level.players()) if (player != Minecraft.getInstance().player && ids.contains(player.getUUID())) {
                 var entry=entries.get(player.getUUID());

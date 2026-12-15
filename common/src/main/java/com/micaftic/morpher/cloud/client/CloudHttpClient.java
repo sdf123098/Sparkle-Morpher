@@ -678,12 +678,44 @@ public final class CloudHttpClient {
                     parseAuthCapabilities(root),
                     positiveLimit(limits, "max_entity_query_count", 64), capabilities,
                     positiveLimit(limits, "max_visual_state_bytes", 8192),
-                    nonnegativeLimit(limits, "max_visual_variables", 32));
+                    nonnegativeLimit(limits, "max_visual_variables", 32),
+                    parsePeerDelivery(root, capabilities));
         } catch (CloudHttpException e) {
             throw e;
         } catch (RuntimeException e) {
             throw new CloudHttpException(200, CloudErrorCode.MALFORMED_MESSAGE, "Malformed Cloud instance response");
         }
+    }
+
+    /**
+     * Optional experimental policy. Unknown fields and future modes are ignored so older servers,
+     * newer servers, and default-off deployments keep their existing behavior.
+     */
+    private static CloudInstanceInfo.PeerDelivery parsePeerDelivery(JsonObject root, java.util.Set<String> capabilities) {
+        if (!capabilities.contains(com.micaftic.morpher.peer.PeerDelivery.CAPABILITY)) return null;
+        try {
+            JsonElement value = root.get("peer_delivery");
+            if (value == null || !value.isJsonObject()) return null;
+            JsonObject policy = value.getAsJsonObject();
+            JsonElement mode = policy.get("mode");
+            if (mode == null || !mode.isJsonPrimitive() || !mode.getAsJsonPrimitive().isString()) return null;
+            String name = mode.getAsString();
+            if (!com.micaftic.morpher.peer.PeerDelivery.MODE_PREFER_PEER.equals(name)) return null;
+            long ttl = optionalPositiveLong(policy, "invite_ttl_seconds", 60);
+            long maxOffers = optionalPositiveLong(policy, "max_offers_per_identity", 4);
+            return new CloudInstanceInfo.PeerDelivery(name, ttl, maxOffers);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    private static long optionalPositiveLong(JsonObject object, String name, long fallback) {
+        JsonElement value = object.get(name);
+        if (value == null || value.isJsonNull()) return fallback;
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("Invalid optional number: " + name);
+        java.math.BigDecimal decimal = value.getAsBigDecimal();
+        if (decimal.signum() <= 0 || decimal.stripTrailingZeros().scale() > 0) throw new IllegalArgumentException("Invalid optional number: " + name);
+        return decimal.longValueExact();
     }
 
     private static CloudInstanceInfo.AuthCapabilities parseAuthCapabilities(JsonObject root) {

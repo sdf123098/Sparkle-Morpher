@@ -71,9 +71,96 @@ public final class CloudPlayerPresenceClient {
             JsonObject row=element.getAsJsonObject();UUID id=UUID.fromString(row.get("entity_uuid").getAsString());
             String publisher=optional(row,"publisher_id"),kind=optional(row,"identity_kind"),status=optional(row,"discovery_status");
             if(publisher==null&&selections.get(id)!=null)publisher="legacy:"+id;
-            result.put(id,new CloudPlayerDiscoveryEntry(id,row.has("revision")?row.get("revision").getAsLong():0,selections.get(id),publisher,kind,status==null?(selections.get(id)==null?CloudPlayerDiscoveryEntry.Status.NONE:CloudPlayerDiscoveryEntry.Status.ACTIVE):CloudPlayerDiscoveryEntry.Status.valueOf(status)));
+            result.put(id,new CloudPlayerDiscoveryEntry(id,row.has("revision")?row.get("revision").getAsLong():0,selections.get(id),publisher,kind,status==null?(selections.get(id)==null?CloudPlayerDiscoveryEntry.Status.NONE:CloudPlayerDiscoveryEntry.Status.ACTIVE):CloudPlayerDiscoveryEntry.Status.valueOf(status),parsePeerOffer(row)));
         }
         return Collections.unmodifiableMap(result);
+    }
+
+    /** Optional signal attached by a peer-delivery-enabled server. Malformed offers never break appearance discovery. */
+    static com.micaftic.morpher.peer.PeerDeliveryOffer parsePeerOffer(JsonObject row) {
+        try {
+            JsonElement raw = row.get("peer_offer");
+            if (raw == null || raw.isJsonNull() || !raw.isJsonObject()) return null;
+            JsonObject value = raw.getAsJsonObject();
+            JsonElement version = value.get("version");
+            if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) return null;
+            java.math.BigDecimal versionNumber = version.getAsBigDecimal();
+            if (versionNumber.stripTrailingZeros().scale() > 0) return null;
+            int parsedVersion = versionNumber.intValueExact();
+            JsonElement invitation = value.get("invitation");
+            if (invitation == null || !invitation.isJsonPrimitive() || !invitation.getAsJsonPrimitive().isString()) return null;
+            String encoded = invitation.getAsString();
+            if (encoded.isEmpty() || encoded.length() > com.micaftic.morpher.peer.PeerLimits.INVITE_BYTES) return null;
+            JsonElement expiry = value.get("expires_at_unix_ms");
+            if (expiry == null || !expiry.isJsonPrimitive() || !expiry.getAsJsonPrimitive().isNumber()) return null;
+            long expiresAt = expiry.getAsBigDecimal().longValueExact();
+            if (expiresAt <= 0) return null;
+            JsonElement rawCapabilities = value.get("capabilities");
+            if (rawCapabilities == null || !rawCapabilities.isJsonArray() || rawCapabilities.getAsJsonArray().size() > 32) return null;
+            Set<String> capabilities = new HashSet<>();
+            for (JsonElement capability : rawCapabilities.getAsJsonArray()) {
+                if (!capability.isJsonPrimitive() || !capability.getAsJsonPrimitive().isString() || capability.getAsString().length() > 128) return null;
+                capabilities.add(capability.getAsString());
+            }
+            return new com.micaftic.morpher.peer.PeerDeliveryOffer(parsedVersion, encoded, expiresAt, capabilities);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    /** Registers or renews the publisher's existing invitation. Only the acknowledgement is returned. */
+    public CompletableFuture<com.micaftic.morpher.peer.PeerDeliveryReceipt> putPeerOffer(String identityId, UUID entityUuid, String invitation, JsonObject profileNameProof) {
+        String identity = CloudScopeClient.segment(identityId);
+        Objects.requireNonNull(entityUuid, "entityUuid");
+        if (invitation == null || invitation.length() > com.micaftic.morpher.peer.PeerLimits.INVITE_BYTES || !invitation.startsWith("spm-peer:"))
+            throw new IllegalArgumentException("Invalid peer invitation");
+        com.micaftic.morpher.peer.PeerInvitation.decode(invitation);
+        JsonObject body = new JsonObject();
+        body.addProperty("identity_id", identity);
+        body.addProperty("entity_uuid", entityUuid.toString());
+        body.addProperty("invitation", invitation);
+        if (profileNameProof != null) body.add("profile_name_proof", profileNameProof.deepCopy());
+        return http.visualJson("PUT", "/v1/players/me/peer-offer", body.toString(), 16 * 1024).thenApply(CloudPlayerPresenceClient::parsePeerOfferReceipt);
+    }
+
+    /** Withdraws an offer bound to this identity and entity; safe to repeat and allowed while the server mode is off. */
+    public CompletableFuture<Void> withdrawPeerOffer(String identityId, UUID entityUuid) {
+        String identity = CloudScopeClient.segment(identityId);
+        Objects.requireNonNull(entityUuid, "entityUuid");
+        JsonObject body = new JsonObject();
+        body.addProperty("identity_id", identity);
+        body.addProperty("entity_uuid", entityUuid.toString());
+        return http.visualJson("DELETE", "/v1/players/me/peer-offer", body.toString(), 16 * 1024).thenApply(ignored -> null);
+    }
+
+    static com.micaftic.morpher.peer.PeerDeliveryReceipt parsePeerOfferReceipt(String body) {
+        try {
+            JsonElement raw = JsonParser.parseString(body).getAsJsonObject().get("peer_offer");
+            if (raw == null || !raw.isJsonObject()) throw new IllegalArgumentException("Missing peer_offer receipt");
+            JsonObject value = raw.getAsJsonObject();
+            JsonElement version = value.get("version");
+            JsonElement expiry = value.get("expires_at_unix_ms");
+            JsonElement capabilities = value.get("capabilities");
+            if (version == null || expiry == null || capabilities == null || !version.isJsonPrimitive() || !expiry.isJsonPrimitive()
+                    || !version.getAsJsonPrimitive().isNumber() || !expiry.getAsJsonPrimitive().isNumber() || !capabilities.isJsonArray())
+                throw new IllegalArgumentException("Malformed peer_offer receipt");
+            java.math.BigDecimal versionNumber = version.getAsBigDecimal();
+            if (versionNumber.stripTrailingZeros().scale() > 0) throw new IllegalArgumentException("Malformed peer_offer receipt");
+            long expiresAt = expiry.getAsBigDecimal().longValueExact();
+            Set<String> names = new HashSet<>();
+            if (capabilities.getAsJsonArray().size() > 32) throw new IllegalArgumentException("Malformed peer_offer receipt");
+            for (JsonElement capability : capabilities.getAsJsonArray()) {
+                if (!capability.isJsonPrimitive() || !capability.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("Malformed peer_offer receipt");
+                names.add(capability.getAsString());
+            }
+            var receipt = new com.micaftic.morpher.peer.PeerDeliveryReceipt(versionNumber.intValueExact(), expiresAt, names);
+            if (!receipt.supported() || receipt.expiresAtUnixMs() <= 0) throw new IllegalArgumentException("Unsupported peer_offer receipt");
+            return receipt;
+        } catch (IllegalArgumentException invalid) {
+            throw invalid;
+        } catch (RuntimeException malformed) {
+            throw new IllegalArgumentException("Malformed peer_offer receipt");
+        }
     }
     private static String optional(JsonObject row,String name){return row.has(name)&&!row.get(name).isJsonNull()?row.get(name).getAsString():null;}
 

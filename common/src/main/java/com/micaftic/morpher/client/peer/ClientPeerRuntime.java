@@ -35,6 +35,8 @@ public final class ClientPeerRuntime {
     private static Runnable bootstrapRequest = () -> {};
     private static Object autoConnection, advertisedServer;
     private static boolean autoSuppressed, automatic;
+    private static boolean brokered, brokeredHost, brokeredObserver;
+    private static PeerInvitation brokeredInvitation;
     private static final Map<UUID, String> receiveErrors = new HashMap<>();
     private static Map<UUID, PeerRoomCoordinator.Member> roomMembers = Map.of();
     private static final Map<UUID, PeerObservation.Report> localReports = new ConcurrentHashMap<>();
@@ -155,6 +157,8 @@ public final class ClientPeerRuntime {
     }
     private static void tickAutomatic(Minecraft mc) {
         if(!com.micaftic.morpher.core.network.NetworkAccess.allowsPeer()) return;
+        // Experimental Cloud-brokered hosting takes precedence over an integrated LAN automatic room.
+        if(runtime == null && com.micaftic.morpher.cloud.client.CloudPlayerModelSync.cloudPeerDeliveryMayHost()) return;
         if(autoConnection != mc.getConnection()) {
             autoConnection = mc.getConnection(); autoSuppressed = automaticRetryExhausted = false;
             automaticFailures = 0; nextBootstrap = nextAutomaticAttempt = 0;
@@ -238,6 +242,52 @@ public final class ClientPeerRuntime {
             runtime.host(configured,mc.player.getUUID(),approvedWorldPlayers,invite->invitation=invite.encode());
         }catch(RuntimeException invalid){status=Component.translatable("gui.sparkle_morpher.settings.peer.status.invalid_endpoint").getString();}
     }
+    /** Starts a Cloud-brokered host room with the configured entrances; never replaces an existing room. */
+    public static boolean startBrokeredHost(UUID entityUuid) {
+        Minecraft mc = Minecraft.getInstance();
+        if (runtime != null || entityUuid == null || mc.player == null || mc.level == null || mc.getConnection() == null
+                || PrivacyMode.isActive() || !com.micaftic.morpher.core.network.NetworkAccess.allowsPeer()) return false;
+        final PeerModelEntrances configured;
+        try { configured = PeerModelEntrances.parse(configuredListeners(), configuredEntrances()); }
+        catch (RuntimeException invalid) { status = "请输入可供同伴连接的 LAN/VPN 地址和模型端口"; return false; }
+        if (!begin()) return false;
+        var active = runtime; long token = generation;
+        brokered = true; brokeredHost = true; brokeredObserver = false; brokeredInvitation = null;
+        automatic = false; hosting = true;
+        approvedWorldPlayers = Set.copyOf(currentWorldPlayers(mc));
+        active.host(configured, entityUuid, approvedWorldPlayers, invite -> {
+            if (token == generation && active == runtime && brokered && brokeredHost) brokeredInvitation = invite;
+        });
+        return true;
+    }
+    /** The live brokered invitation, or null when this runtime is not a Cloud-brokered host. Never shown in diagnostics. */
+    public static PeerInvitation brokeredHostInvitation() {
+        var active = runtime;
+        return brokered && brokeredHost && active != null && !active.isClosed() ? brokeredInvitation : null;
+    }
+    public static boolean brokeredHostRunning() {
+        var active = runtime;
+        return brokered && brokeredHost && active != null && !active.isClosed();
+    }
+    public static void stopBrokeredHost() { if (brokered && brokeredHost) disconnect(); }
+    /** Joins an offer received through Cloud for a current-world player; never replaces an existing room. */
+    public static boolean joinBrokered(PeerInvitation invitation) {
+        Minecraft mc = Minecraft.getInstance();
+        if (invitation == null || runtime != null || mc.player == null || mc.level == null || mc.getConnection() == null
+                || PrivacyMode.isActive() || !com.micaftic.morpher.core.network.NetworkAccess.allowsPeer()) return false;
+        if (!begin()) return false;
+        brokered = true; brokeredHost = false; brokeredObserver = true; brokeredInvitation = null;
+        automatic = false; hosting = false;
+        runtime.join(invitation, mc.player.getUUID());
+        return true;
+    }
+    public static boolean brokeredObserverRunning() {
+        var active = runtime;
+        return brokered && brokeredObserver && active != null && !active.isClosed();
+    }
+    public static void stopBrokeredObserver() { if (brokered && brokeredObserver) disconnect(); }
+    /** Current game connection roster used to gate Cloud-brokered offers to same-world players. */
+    public static Set<UUID> currentWorldPlayerIds() { return Set.copyOf(currentWorldPlayers(Minecraft.getInstance())); }
     public static void probeInvitation(String encoded) {probeInvitation(encoded,"");}
     public static void probeInvitation(String encoded,String localRoute) {
         if(!com.micaftic.morpher.core.network.NetworkAccess.allowsPeer()||!probing.compareAndSet(false,true))return;
@@ -425,6 +475,7 @@ public final class ClientPeerRuntime {
         world = connection = null; invitation = lastSelection = null; members = 0; status = "P2P 已退出";
         hosting = false; approvedWorldPlayers = Set.of(); nextPlayerApproval = 0;
         automatic = false;
+        brokered = brokeredHost = brokeredObserver = false; brokeredInvitation = null;
     }
     public static String suggestedEndpoint() {
         try {

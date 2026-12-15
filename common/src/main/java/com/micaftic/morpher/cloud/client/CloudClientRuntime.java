@@ -178,6 +178,19 @@ public final class CloudClientRuntime {
         return requireState().realtime().connect();
     }
 
+    /**
+     * Re-reads /v1/instance for optional policy changes such as a hot-disabled peer_delivery mode.
+     * The returned info is a fresh snapshot, so a state machine can clear a suspension on success.
+     */
+    public static CompletableFuture<CloudInstanceInfo> refreshInstanceInfo() {
+        RuntimeState state = current;
+        if (state == null) return CompletableFuture.failedFuture(new IllegalStateException("Cloud is not configured"));
+        return state.http().discoverInstance().thenApply(info -> {
+            state.instanceInfo = info;
+            return info;
+        });
+    }
+
     public static void networkPolicyChanged() {
         invalidateDisplay();
         for(RuntimeState runtime : INSTANCES.values()) {
