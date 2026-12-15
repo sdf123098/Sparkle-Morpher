@@ -21,7 +21,7 @@ public class AnimationState<TE extends LivingEntity, AE extends HostAnimatable<T
     public AnimationState(String animationName, CodedLoopMode loopType, int priority, BiPredicate<TE, HostActionEvent<AE>> predicate) {
         this.animationName = animationName;
         this.loopType = loopType;
-        this.priority = Mth.clamp(priority, Priority.HIGHEST, Priority.LOWEST);
+        this.priority = Math.clamp(priority, Priority.HIGHEST, Priority.LOWEST);
         this.predicate = predicate;
     }
 

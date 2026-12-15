@@ -341,7 +341,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
                 renderStateMovementSuppressed = true;
             }
             if (!renderStateMovementSuppressed && limbSwingAmount <= 1.0E-4f) {
-                float movementSpeed = Mth.clamp(this.positionTracker.getGroundSpeed(entity, null), 0.0f, 1.0f);
+                float movementSpeed = Math.clamp(this.positionTracker.getGroundSpeed(entity, null), 0.0f, 1.0f);
                 if (movementSpeed > 1.0E-4f) {
                     limbSwingAmount = movementSpeed;
                     limbSwing = this.seekTime * 0.6662f;
@@ -382,7 +382,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
                 : Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
         modelData.headPitch = -modelData.rawHeadPitch;
         modelData.rawNetHeadYaw = netHeadYaw;
-        modelData.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
+        modelData.netHeadYaw = -Math.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
         modelData.lerpBodyRot = lerpBodyRot;
         modelData.lerpedAge = tickCount + partialTick;
 
@@ -545,7 +545,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     private static float sanitizePartialTick(float partialTick) {
-        return Float.isFinite(partialTick) ? Mth.clamp(partialTick, 0.0f, 1.0f) : 0.0f;
+        return Float.isFinite(partialTick) ? Math.clamp(partialTick, 0.0f, 1.0f) : 0.0f;
     }
 
     private String getReuseMissReason(boolean active, int boneCount, int controllerCount) {

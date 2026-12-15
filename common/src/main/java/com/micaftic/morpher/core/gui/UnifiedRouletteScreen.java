@@ -244,7 +244,7 @@ public class UnifiedRouletteScreen extends Screen {
         float ang = (float) Math.atan2(dy, dx);
         if (ang < 0.0f) ang += Pie.tau;
         ang = (ang - sliceStartOffset() + Pie.tau) % Pie.tau;
-        int idx = Mth.clamp((int) (ang / (Pie.tau / 8.0f)), 0, 7);
+        int idx = Math.clamp((int) (ang / (Pie.tau / 8.0f)), 0, 7);
 
         hoveredIndex = -1;
         hoveredGearIndex = -1;
@@ -338,7 +338,7 @@ public class UnifiedRouletteScreen extends Screen {
     private int sliceTextWidth(float labelRadius, float innerEdge) {
         float radiusRoom = Math.min(labelRadius - innerEdge - 4.0f, RouletteTheme.WHEEL_OUTER_R - labelRadius - 6.0f);
         float chord = (float) (2.0d * labelRadius * Math.sin(Pie.tau / 16.0d - RouletteTheme.GAP_ANGLE_PADDING * 2.0f));
-        return Mth.clamp((int) Math.min(chord - 18.0f, radiusRoom * 2.0f + 42.0f), 34, 82);
+        return Math.clamp((int) Math.min(chord - 18.0f, radiusRoom * 2.0f + 42.0f), 34, 82);
     }
 
     private int optionIconSize(int absoluteIdx, boolean submenu, boolean hasGear) {
