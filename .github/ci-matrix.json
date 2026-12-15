@@ -1,24 +1,24 @@
 [
   {
-    "branch": "26.3",
-    "diagnostic_branch": "fa26.3",
+    "branch": "26.4",
+    "diagnostic_branch": "fa26.4",
     "java": "25",
     "build_root": "fabric",
     "compile_task": ":fabric:compileJava",
     "gradle_task": "build",
-    "jar_glob": "fabric/build/libs/sparkle-morpher-*-fa26.3.jar",
+    "jar_glob": "fabric/build/libs/sparkle-morpher-*-fa26.4.jar",
     "mod_meta": "fabric.mod.json",
-    "curseforge_glob": "fabric/build/libs/sparkle-morpher-*-fa26.3-curseforge.jar"
+    "curseforge_glob": "fabric/build/libs/sparkle-morpher-*-fa26.4-curseforge.jar"
   },
   {
-    "branch": "26.3",
-    "diagnostic_branch": "neo26.3",
+    "branch": "26.4",
+    "diagnostic_branch": "neo26.4",
     "java": "25",
     "build_root": "neoforge",
     "compile_task": ":neoforge:compileJava",
     "gradle_task": "build",
-    "jar_glob": "neoforge/build/libs/sparkle-morpher-*-neo26.3.jar",
+    "jar_glob": "neoforge/build/libs/sparkle-morpher-*-neo26.4.jar",
     "mod_meta": "META-INF/neoforge.mods.toml",
-    "curseforge_glob": "neoforge/build/libs/sparkle-morpher-*-neo26.3-curseforge.jar"
+    "curseforge_glob": "neoforge/build/libs/sparkle-morpher-*-neo26.4-curseforge.jar"
   }
 ]
