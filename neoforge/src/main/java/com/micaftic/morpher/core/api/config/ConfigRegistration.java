@@ -1,8 +1,8 @@
 package com.micaftic.morpher.core.api.config;
 
-import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.IConfigSpec;
+import net.neoforged.fml.config.ModConfig;
 
 public final class ConfigRegistration {
     private static ModContainer container;
@@ -14,9 +14,17 @@ public final class ConfigRegistration {
         container = modContainer;
     }
 
-    public static void register(String modId, ModConfig.Type type, Object spec) {
+    public static void register(String modId, ConfigScope scope, Object spec) {
         if (container != null && spec instanceof IConfigSpec configSpec) {
-            container.registerConfig(type, configSpec);
+            container.registerConfig(toLoaderType(scope), configSpec);
         }
+    }
+
+    static ModConfig.Type toLoaderType(ConfigScope scope) {
+        return switch (scope) {
+            case CLIENT -> ModConfig.Type.CLIENT;
+            case LOCAL -> ModConfig.Type.LOCAL;
+            case SYNCED -> ModConfig.Type.SYNCED;
+        };
     }
 }
