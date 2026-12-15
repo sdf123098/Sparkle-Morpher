@@ -9,12 +9,12 @@ import com.google.gson.GsonBuilder;
 import com.micaftic.morpher.core.architectury.platform.Platform;
 import com.micaftic.morpher.core.storage.ModelStoragePaths;
 import net.minecraft.network.chat.Component;
-import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import com.micaftic.morpher.core.api.PlatformAPI;
 import com.micaftic.morpher.core.api.config.ConfigRegistration;
+import com.micaftic.morpher.core.api.config.ConfigScope;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,7 +78,7 @@ public class YesSteveModel {
                 oldConfig.delete();
             }
         }
-        ConfigRegistration.register(MOD_ID, ModConfig.Type.CLIENT, GeneralConfig.buildSpec());
+        ConfigRegistration.register(MOD_ID, ConfigScope.CLIENT, GeneralConfig.buildSpec());
         if (!PlatformAPI.isServer()) {
             // MC 26.x: DeferredRegister.register now requires (String, Supplier) args
             // ModSoundEvents.REGISTER.register("", () -> SoundEvent.createVariableRangeEvent(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(MOD_ID, "")));
