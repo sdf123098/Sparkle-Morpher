@@ -82,9 +82,9 @@ public abstract class OptionRow<T> extends AbstractWidget {
     protected static int blendBg(boolean hover, int base) {
         if (!hover) return base;
         int a = (base >>> 24) & 0xFF;
-        int r = Mth.clamp(((base >> 16) & 0xFF) + 40, 0, 255);
-        int gn = Mth.clamp(((base >> 8) & 0xFF) + 40, 0, 255);
-        int b = Mth.clamp((base & 0xFF) + 40, 0, 255);
+        int r = Math.clamp(((base >> 16) & 0xFF) + 40, 0, 255);
+        int gn = Math.clamp(((base >> 8) & 0xFF) + 40, 0, 255);
+        int b = Math.clamp((base & 0xFF) + 40, 0, 255);
         return (a << 24) | (r << 16) | (gn << 8) | b;
     }
 

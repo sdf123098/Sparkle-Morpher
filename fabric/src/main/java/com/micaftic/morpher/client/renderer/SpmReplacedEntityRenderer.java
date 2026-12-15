@@ -339,8 +339,8 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             return;
         }
         float ticks = (float) entity.getFallFlyingTicks() + partialTicks;
-        float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
-        float target = progress * (-90.0f - Mth.clamp(entity.getXRot(), -90.0f, 90.0f));
+        float progress = Math.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
+        float target = progress * (-90.0f - Math.clamp(entity.getXRot(), -90.0f, 90.0f));
         float appliedByPoseStack = animationHandlesPitch ? 0.0f : target;
         // 静态检测认定「动画接管了俯仰」（作者的 elytra 片段在躯干链上写了旋转）：YSM 原版不加原版俯仰，这里也不补。
         if (animationHandlesPitch) {
@@ -423,7 +423,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
     private static void applyFallFlyingRotation(LivingEntity entity, PoseStack poseStack, float partialTicks,
                                                 boolean autoSpinAttack, boolean animationHandlesPitch) {
         float ticks = (float) entity.getFallFlyingTicks() + partialTicks;
-        float progress = Mth.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
+        float progress = Math.clamp(ticks * ticks / 100.0f, 0.0f, 1.0f);
         if (!autoSpinAttack && !animationHandlesPitch) {
             poseStack.mulPose(Axis.XP.rotationDegrees(progress * (-90.0f - entity.getXRot())));
         }
@@ -434,7 +434,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         if (movementHorizontal > 0.0d && viewHorizontal > 0.0d) {
             double dot = (movement.x * view.x + movement.z * view.z) / Math.sqrt(movementHorizontal * viewHorizontal);
             double cross = movement.x * view.z - movement.z * view.x;
-            poseStack.mulPose(Axis.YP.rotation((float) (Math.signum(cross) * Math.acos(Mth.clamp(dot, -1.0d, 1.0d)))));
+            poseStack.mulPose(Axis.YP.rotation((float) (Math.signum(cross) * Math.acos(Math.clamp(dot, -1.0d, 1.0d)))));
         }
     }
 

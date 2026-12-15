@@ -55,14 +55,14 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
             effects.put(BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value()).toString(), amplifier + 1);
         }
         return new PlayerDisplayState(Math.max(0, entity.experienceLevel), health(entity.getHealth()),
-                health(entity.getMaxHealth()), Mth.clamp(entity.getFoodData().getFoodLevel(), 0, 20),
+                health(entity.getMaxHealth()), Math.clamp(entity.getFoodData().getFoodLevel(), 0, 20),
                 effects, entity.getAbilities().flying, input(entity.xxa), input(entity.yya),
                 input(entity.zza), entity.isBlocking());
     }
     private static Float health(float value) {
         return Float.isFinite(value) && value >= 0 && value <= 1_000_000 ? value : null;
     }
-    private static Float input(float value) { return Float.isFinite(value) ? Mth.clamp(value, -1, 1) : null; }
+    private static Float input(float value) { return Float.isFinite(value) ? Math.clamp(value, -1, 1) : null; }
     private static float inputOrZero(Float value) { return value == null ? 0 : value; }
     public boolean isFlying() { return isLocalPlayer ? entity.getAbilities().flying : Boolean.TRUE.equals(displayState.flying()); }
     public int getExperienceLevel() { return isLocalPlayer ? entity.experienceLevel : displayState.experienceLevel() == null ? 0 : displayState.experienceLevel(); }
@@ -81,7 +81,7 @@ public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
     public int getEffectAmplifier(Holder<MobEffect> mobEffect) {
         if (isLocalPlayer) {
             MobEffectInstance effect = entity.getEffect(mobEffect);
-            return effect == null ? 0 : Mth.clamp(effect.getAmplifier(), 0, 255) + 1;
+            return effect == null ? 0 : Math.clamp(effect.getAmplifier(), 0, 255) + 1;
         }
         var effects = displayState.effectAmplifiers();
         return effects == null ? 0 : effects.getOrDefault(BuiltInRegistries.MOB_EFFECT.getKey(mobEffect.value()).toString(), 0);

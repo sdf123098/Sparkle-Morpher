@@ -64,7 +64,7 @@ public final class VanillaHumanoidPoseSampler {
         Object state = stateClass.getConstructor().newInstance();
         setField(state, "ageInTicks", event.getCurrentTick());
         setField(state, "walkAnimationPos", event.getLimbSwing());
-        setField(state, "walkAnimationSpeed", Mth.clamp(event.getLimbSwingAmount(), 0.0f, 1.0f));
+        setField(state, "walkAnimationSpeed", Math.clamp(event.getLimbSwingAmount(), 0.0f, 1.0f));
         setField(state, "xRot", event.getModelData().headPitch);
         setField(state, "yRot", event.getModelData().netHeadYaw);
         setField(state, "pose", player.getPose());

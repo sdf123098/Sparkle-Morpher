@@ -24,7 +24,7 @@ public class RadioOptionRow extends OptionRow<Integer> {
 
     @Override
     protected int controlWidth() {
-        return Mth.clamp(width / 2, 100, 220);
+        return Math.clamp(width / 2, 100, 220);
     }
 
     @Override
@@ -158,6 +158,6 @@ public class RadioOptionRow extends OptionRow<Integer> {
     private int currentIndex() {
         Integer cur = option.get();
         if (cur == null) return 0;
-        return Mth.clamp(cur, 0, Math.max(0, labels.size() - 1));
+        return Math.clamp(cur, 0, Math.max(0, labels.size() - 1));
     }
 }

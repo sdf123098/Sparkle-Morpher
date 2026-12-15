@@ -100,7 +100,7 @@ public final class HudLayoutScreen extends Screen {
         scaleField = valueField(fx, top + rowGap() * 2, fw, Component.translatable("gui.sparkle_morpher.model_panel.setting.classic_hud_scale"),
                 scaleText(), value -> {
                     try {
-                        playerScale = Mth.clamp(Float.parseFloat(value) * 40f, MIN_SCALE, MAX_SCALE);
+                        playerScale = Math.clamp(Float.parseFloat(value) * 40f, MIN_SCALE, MAX_SCALE);
                         clampOffsets();
                     } catch (NumberFormatException ignored) { }
                 });
@@ -345,7 +345,7 @@ public final class HudLayoutScreen extends Screen {
 
     private void updateScaleFromCorner(double mouseX, double mouseY) {
         float desired = Math.min(Math.abs((float) mouseX - fixedX), Math.abs((float) mouseY - fixedY) * 0.5f);
-        playerScale = Mth.clamp(desired, MIN_SCALE, MAX_SCALE);
+        playerScale = Math.clamp(desired, MIN_SCALE, MAX_SCALE);
         int w = dollW(), h = dollH();
         int x = mouseX < fixedX ? Math.round(fixedX) - w : Math.round(fixedX);
         int y = mouseY < fixedY ? Math.round(fixedY) - h : Math.round(fixedY);
@@ -354,8 +354,8 @@ public final class HudLayoutScreen extends Screen {
 
     private void setPositionFromScreen(double x, double y) {
         int w = dollW(), h = dollH();
-        int px = Mth.clamp((int) Math.round(x), 0, Math.max(0, width - w));
-        int py = Mth.clamp((int) Math.round(y), 0, Math.max(0, height - h));
+        int px = Math.clamp((int) Math.round(x), 0, Math.max(0, width - w));
+        int py = Math.clamp((int) Math.round(y), 0, Math.max(0, height - h));
         PaperDollLayout.Position offset = PaperDollLayout.toOffset(anchor, width, height, px, py, w, h);
         offsetX = clampOffsetX(offset.x());
         offsetY = clampOffsetY(offset.y());
@@ -365,18 +365,18 @@ public final class HudLayoutScreen extends Screen {
         int span = Math.max(0, width - dollW());
         if (anchor.ordinal() % 3 == 1) {
             int half = span / 2;
-            return Mth.clamp(value, -half, half);
+            return Math.clamp(value, -half, half);
         }
-        return Mth.clamp(value, 0, span);
+        return Math.clamp(value, 0, span);
     }
 
     private int clampOffsetY(int value) {
         int span = Math.max(0, height - dollH());
         if (anchor.ordinal() / 3 == 1) {
             int half = span / 2;
-            return Mth.clamp(value, -half, half);
+            return Math.clamp(value, -half, half);
         }
-        return Mth.clamp(value, 0, span);
+        return Math.clamp(value, 0, span);
     }
 
     private void clampOffsets() {
@@ -409,7 +409,7 @@ public final class HudLayoutScreen extends Screen {
             float centerX = (position.x() + right) * 0.5f;
             float centerY = (position.y() + bottom) * 0.5f;
             float step = Math.max(0.5f, playerScale * 0.04f);
-            playerScale = Mth.clamp(playerScale + (float) scrollY * step, MIN_SCALE, MAX_SCALE);
+            playerScale = Math.clamp(playerScale + (float) scrollY * step, MIN_SCALE, MAX_SCALE);
             int w = dollW(), h = dollH();
             setPositionFromScreen(centerX - w * 0.5f, centerY - h * 0.5f);
             return true;
