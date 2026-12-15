@@ -1,0 +1,129 @@
+Sparkle's Morpher (SPM) — NOTICE
+Copyright (c) 2026 Marciken (Micaftic)
+
+This file is the authoritative component-by-component license map. It does not
+replace any license text; it tells you which license applies to which part of
+the tree.
+
+================================================================================
+1. Original Sparkle's Morpher code — MIT License
+================================================================================
+
+Applies to everything written for Sparkle's Morpher:
+
+  common/src/**            Shared mod code
+  fabric/src/**            Fabric platform layer
+  neoforge/src/**          NeoForge platform layer
+  caustica-compat/src/**   Caustica compatibility bridge (26.2 / 26.3)
+  gradle/**  *.gradle      Build logic
+  scripts/**               Release and synchronization tooling
+
+License text: LICENSE (MIT).
+Copyright (c) 2026 Marciken (Micaftic).
+
+================================================================================
+2. spm-core — MIT License, with Apache-2.0 test vectors
+================================================================================
+
+The independent, host-neutral core runtime spm-core (model parsing, animation
+and Molang evaluation, bounded pure-Java Lua 5.3 execution, CPU/SIMD skinning)
+is MIT licensed.
+
+One exception: the synthetic binary fixtures under
+verification/src/test/resources/ysm/ are verbatim copies of material published
+by AndreaFrederica/OhMyYesSteveModel at commit
+d2536542747a1aa5c02594827f579171c525843c. They remain under the Apache License
+2.0 and carry their own LICENSE, provenance manifest and per-file digests in
+that directory. They are NOT covered by spm-core's MIT grant.
+
+See spm-core's THIRD_PARTY_NOTICES.md for the complete split.
+
+================================================================================
+3. Redistributed third-party source — keeps its upstream license
+================================================================================
+
+3.1 org.concentus — BSD 3-Clause
+
+  Paths: common/src/main/java/org/concentus/**
+         (plus vendor copies under fabric/src and neoforge/src)
+
+  Opus / SILK audio codec. SILK portions Copyright (c) 2006-2011 Skype
+  Limited. Opus portions Copyright (c) 2007-2008 CSIRO and
+  Copyright (c) 2007-2011 Xiph.Org Foundation. Originally written by
+  Jean-Marc Valin, Gregory Maxwell, Koen Vos, Timothy B. Terriberry and the
+  Opus open-source contributors; ported to Java by Logan Stromberg.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided the BSD 3-Clause conditions are met:
+  retain the copyright notice, retain the list of conditions, and do not use
+  the names of the copyright holders to endorse or promote derived products
+  without permission. The full text ships in each source file's header.
+
+  This component is NOT MIT and is NOT relicensed by this project.
+
+3.2 org.gagravarr — Apache License 2.0
+
+  Paths: fabric/src/main/java/org/gagravarr/**
+         neoforge/src/main/java/com/micaftic/morpher/internal/vendor/gagravarr/**
+
+  Ogg / Vorbis / Opus / Theora / FLAC container handling.
+  Licensed under the Apache License, Version 2.0.
+
+3.3 Historical OpenYSM sources — MIT (no longer present)
+
+  Sparkle's Morpher <= 2.3.2 was based on the MIT-licensed OpenYSM codebase
+  and used OpenYSMDev/YSMParser and OpenYSMDev/openysm.cpp (both MIT).
+  As of 2.4.0 those portions were fully removed and replaced by spm-core.
+  No OpenYSM, GeckoLib3 or YSMParser source file remains in this tree.
+
+================================================================================
+4. Format and behavior references — specification only, no code incorporated
+================================================================================
+
+  YesSteveModel/YesSteveModel          Apache-2.0   specification only
+  AndreaFrederica/OhMyYesSteveModel    Apache-2.0   historical format specs and
+                                                    the Apache-2.0 test vectors
+                                                    described in Section 2
+  JannisX11/blockbench                 GPL-3.0      specification only
+  KhronosGroup/glTF                    CC-BY-4.0    specification only
+  FiguraMC/Figura                      LGPL-2.1     historical revision,
+                                                    specification only
+
+No source code, binary, artwork or runtime tree from these projects is
+included in this product beyond the explicitly listed Apache-2.0 fixtures.
+
+================================================================================
+5. Build tooling — not part of the product license
+================================================================================
+
+  gradle/wrapper/gradle-wrapper.jar, gradlew    Apache-2.0 (Gradle)
+  Fabric Loom, NeoForge ModDevGradle             build-time only
+
+External Maven/Gradle dependencies are consumed as ordinary artifacts and are
+not relicensed by this project.
+
+================================================================================
+6. Model assets — NOT covered by this license
+================================================================================
+
+Model resources (.ysm, .bbmodel, .geo.json, .gltf / .glb, .figura, textures,
+sounds) authored by third parties are distributed by their respective authors
+and remain under those authors' own licenses and usage terms. Nothing in
+LICENSE or in this NOTICE grants any right to such assets. Builtin sample
+models created for this project fall under Section 1.
+
+================================================================================
+7. Trademarks
+================================================================================
+
+"Sparkle's Morpher", "SPM" and the associated logo are trademarks of the
+copyright holder. The MIT License conveys copyright permissions only and grants
+no trademark rights.
+
+Minecraft is a trademark of Mojang Studios / Microsoft. Fabric and NeoForge are
+projects of their respective maintainers. This project is not affiliated with,
+endorsed by, or sponsored by any of them.
+
+================================================================================
+
+Questions about licensing: open an issue on the project repository.

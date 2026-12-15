@@ -1,0 +1,13 @@
+dependencies {
+    compileOnly "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
+
+    modCompileOnly "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+    testRuntimeOnly "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+
+    compileOnly "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
+}
+
+// R1.3：删除失效的 compileNative 任务（if(true) return false 永不执行）。
+// native 构建/校验属于 spm-core 仓库与 gradle/verify-native-abi.gradle，不在此处。
+// 注意：本文件当前未被 settings.gradle include（common 源码经 fabric sourceSets 挂靠），
+// 保留 dependencies 声明仅作参考。

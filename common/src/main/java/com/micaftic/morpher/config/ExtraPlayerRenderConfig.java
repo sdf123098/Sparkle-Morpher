@@ -1,0 +1,69 @@
+package com.micaftic.morpher.config;
+
+import com.micaftic.morpher.client.renderer.preview.PaperDollLayout;
+import com.micaftic.morpher.core.architectury.platform.Platform;
+import com.micaftic.morpher.core.api.config.ConfigSpecBuilder;
+import com.micaftic.morpher.core.api.config.ConfigValue;
+
+public class ExtraPlayerRenderConfig {
+
+    public static ConfigValue<Boolean> DISABLE_PLAYER_RENDER;
+
+    /** HUD 布局（键名保持 PlayerPosX/... 不变，兼容既有配置文件）。 */
+    public static HudLayoutConfig CLASSIC_HUD_LAYOUT;
+
+    /** HUD 小人头部朝向模式（默认 STRAIGHT，等价历史行为）。 */
+    public static ConfigValue<HeadMode> CLASSIC_HUD_HEAD_MODE;
+
+    /** HUD 小人锚点（默认 TOP_LEFT，等价历史「绝对像素位置」）。 */
+    public static ConfigValue<PaperDollLayout.Anchor> CLASSIC_HUD_ANCHOR;
+
+    /** 第三人称（F5）时隐藏HUD 小人。 */
+    public static ConfigValue<Boolean> CLASSIC_HUD_HIDE_IN_THIRD_PERSON;
+
+    /** HUD 小人空闲自动隐藏秒数（0 = 不自动隐藏）。 */
+    public static ConfigValue<Integer> CLASSIC_HUD_AUTO_HIDE_IDLE_SECONDS;
+
+    /** HUD 小人仅在动作中显示（动作可见性；优先于 auto-hide）。 */
+    public static ConfigValue<Boolean> CLASSIC_HUD_SHOW_ON_ACTION_ONLY;
+
+    /** HUD 小人骑乘时随载具 yaw 对齐。 */
+    public static ConfigValue<Boolean> CLASSIC_HUD_ALIGN_WITH_VEHICLE;
+
+    /** HUD 自评估动画采样帧率（0 = 每帧）。 */
+    public static ConfigValue<Integer> CLASSIC_HUD_ANIMATION_SAMPLE_FPS;
+
+    /**
+     * HUD 小人头部朝向模式（路线图 §22.2 head mode）。
+     *
+     * <p>{@code STRAIGHT}：头部与身体同向（历史固定行为，默认）；
+     * {@code FOLLOW}：头部跟随玩家真实视线（相对身体 yaw 限制 ±85°）。</p>
+     */
+    public enum HeadMode {
+        STRAIGHT,
+        FOLLOW
+    }
+
+    public static void define(ConfigSpecBuilder builder) {
+        builder.push("extra_player_render");
+        builder.comment("Legacy inverse switch for HUD rendering");
+        DISABLE_PLAYER_RENDER = builder.define("DisablePlayerRender", false);
+        builder.comment("HUD layout: position, continuous scale and yaw");
+        CLASSIC_HUD_LAYOUT = HudLayoutConfig.define(builder, "", 10, 10, 40.0d, 5.0d);
+        builder.comment("HUD doll head mode: STRAIGHT (head faces same way as body) or FOLLOW (head tracks the player's look direction)");
+        CLASSIC_HUD_HEAD_MODE = builder.defineEnum("ClassicHudHeadMode", HeadMode.STRAIGHT);
+        builder.comment("HUD doll anchor corner; the X/Y layout values become offsets from this anchor (TOP_LEFT keeps legacy absolute positions)");
+        CLASSIC_HUD_ANCHOR = builder.defineEnum("ClassicHudAnchor", PaperDollLayout.Anchor.TOP_LEFT);
+        builder.comment("Hide the HUD doll in third-person view (F5)");
+        CLASSIC_HUD_HIDE_IN_THIRD_PERSON = builder.define("ClassicHudHideInThirdPerson", false);
+        builder.comment("Auto-hide the HUD doll after this many idle seconds (0 disables auto-hide)");
+        CLASSIC_HUD_AUTO_HIDE_IDLE_SECONDS = builder.defineInRange("ClassicHudAutoHideIdleSeconds", 0, 0, 3600);
+        builder.comment("Show the HUD doll only while the player is performing an action");
+        CLASSIC_HUD_SHOW_ON_ACTION_ONLY = builder.define("ClassicHudShowOnActionOnly", false);
+        builder.comment("Align the HUD doll with the ridden vehicle's yaw");
+        CLASSIC_HUD_ALIGN_WITH_VEHICLE = builder.define("ClassicHudAlignWithVehicle", false);
+        builder.comment("HUD animation sampling rate. Only applies when the HUD evaluates the animation itself (player not rendered in world). 0 = unlimited.");
+        CLASSIC_HUD_ANIMATION_SAMPLE_FPS = builder.defineInRange("ClassicHudAnimationSampleFps", 60, 0, 480);
+        builder.pop();
+    }
+}
