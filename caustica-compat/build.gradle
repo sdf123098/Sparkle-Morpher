@@ -2,7 +2,7 @@ base {
     archivesName = 'sparkle-morpher-caustica-compat'
 }
 
-def releaseArchiveName = "sparkle-morpher-caustica-compat-${project.version}-fa26.3"
+def releaseArchiveName = "sparkle-morpher-caustica-compat-${project.version}-fa${rootProject.minecraft_version}"
 
 dependencies {
     implementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"

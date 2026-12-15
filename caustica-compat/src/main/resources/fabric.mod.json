@@ -16,8 +16,8 @@
     "sparkle_morpher_caustica_compat.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.19.5",
-    "minecraft": ">=26.3 <26.4",
+    "fabricloader": ">=0.20.1",
+    "minecraft": ">=26.4 <26.5",
     "java": ">=25",
     "fabric-api": "*",
     "sparkle_morpher": ">=1.1.5"

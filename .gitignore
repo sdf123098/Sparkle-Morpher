@@ -142,3 +142,7 @@ __pycache__/
 token/
 $HOME/.gradle/
 /logs/
+
+# Local toolchain downloads (not part of the repository)
+.tooling/
+

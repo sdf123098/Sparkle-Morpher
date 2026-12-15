@@ -25,20 +25,8 @@ repositories {
         name = "NeoForge Releases"
         url = "https://maven.neoforged.net/releases"
     }
-    maven { url = "https://jitpack.io" }
     mavenCentral()
-
-    def projectLocalMaven = maven {
-        name = "Project Local Maven"
-        url = uri("local-maven")
-    }
-    remove(projectLocalMaven)
-    add(0, projectLocalMaven)
-
-    maven {
-        name = "BMCLAPI Minecraft Libraries"
-        url = "https://bmclapi2.bangbang93.com/maven"
-    }
+    maven { url = "https://jitpack.io" }
     maven {
         name = "Aliyun Public"
         url = "https://maven.aliyun.com/repository/public"
@@ -46,14 +34,6 @@ repositories {
     maven {
         name = "Aliyun Central"
         url = "https://maven.aliyun.com/repository/central"
-    }
-}
-
- ["BMCLAPI Minecraft Libraries", "Aliyun Central", "Aliyun Public", "Project Local Maven", "NeoForge Releases"].each { repoName ->
-    def repo = repositories.findByName(repoName)
-    if (repo != null) {
-        repositories.remove(repo)
-        repositories.add(0, repo)
     }
 }
 
@@ -217,4 +197,3 @@ tasks.register("printRepositories") {
 apply from: rootProject.file('gradle/spm-core-host.gradle')
 
 apply from: rootProject.file('gradle/verify-distribution.gradle')
-

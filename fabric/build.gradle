@@ -13,6 +13,14 @@ configurations {
         canBeResolved = true
         canBeConsumed = false
     }
+    // Optional TaCZ compile-time only classpath. Kept in its own resolvable configuration
+    // because Loom 1.20 asks every module dependency for variant-aware mod metadata, while
+    // the unofficial TaCZ release repo is artifact-only (no Gradle/Maven variants).
+    taczCompile {
+        canBeResolved = true
+        canBeConsumed = false
+        transitive = false
+    }
 }
 
 def releaseArchiveName = "${rootProject.archives_name}-${project.version}-fa${rootProject.minecraft_version}"
@@ -63,7 +71,8 @@ test {
 def taczReleases = [
         '26.1.2': ['26.1.2的mod文件_R3_HOTFIX-2', 'TACZ-Refabricated-26.1.2-1.1.8+fabric.26.1.2.R3-hotfix2'],
         '26.2': ['26.2_R3-HOTFIX-3', 'TACZ-Refabricated-26.2-1.1.8+fabric.26.2.R3-hotfix3'],
-        '26.3': ['26.3_R1_HOTFIX', 'TACZ-Refabricated-26.3-1.1.8+fabric.26.3.R1-hotfix']
+        '26.3': ['26.3_R1_HOTFIX', 'TACZ-Refabricated-26.3-1.1.8+fabric.26.3.R1-hotfix'],
+        '26.4': ['26.4的mod文件_1.2.0_R1', 'TACZ-Refabricated-26.4-1.2.0+fabric.26.4.R1']
 ]
 def taczRelease = taczReleases[rootProject.minecraft_version]
 repositories {
@@ -81,9 +90,11 @@ repositories {
 }
 
 dependencies {
-    // Loom 1.17 for unobfuscated 26.3 uses the standard compileOnly configuration.
-    add(configurations.findByName('modCompileOnly') == null ? 'compileOnly' : 'modCompileOnly',
-            "tacz-refabricated:${taczRelease[1]}:${taczRelease[0]}@jar") { transitive = false }
+    // Optional TaCZ API (never bundled). Resolved through the dedicated artifact-only
+    // configuration above and exposed to javac as plain files, so Loom does not treat the
+    // third-party JAR as a mod variant to remap.
+    taczCompile("tacz-refabricated:${taczRelease[1]}:${taczRelease[0]}@jar")
+    compileOnly files(configurations.taczCompile)
     implementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
@@ -98,8 +109,10 @@ dependencies {
     implementation "net.fabricmc.fabric-api:fabric-api:$rootProject.fabric_api_version"
 
 
-    implementation "curse.maven:forge-config-api-port-547434:$rootProject.forge_config_api_port_curse_file_id"
-    include "curse.maven:forge-config-api-port-547434:$rootProject.forge_config_api_port_curse_file_id"
+    // Fabric needs the v6 build. Pin the Modrinth version ID; the numeric 26.4.1
+    // coordinate is the NeoForge variant. Keep it nested so standalone installs work.
+    implementation "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+    include "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
 
 
     implementation "com.electronwill.night-config:core:3.9.0"
@@ -168,4 +181,3 @@ tasks.named('jar', Jar) {
 apply from: rootProject.file('gradle/spm-core-host.gradle')
 
 apply from: rootProject.file('gradle/verify-distribution.gradle')
-

@@ -1,9 +1,9 @@
 plugins {
     // Both loader toolchains are declared here and only applied by the subproject
     // that owns them: fabric-loom for :fabric/:caustica-compat, moddev for :neoforge.
-    id 'net.fabricmc.fabric-loom' version '1.17.21' apply false
+    id 'net.fabricmc.fabric-loom' version '1.20.1' apply false
     id 'com.gradleup.shadow' version '9.0.0-beta4' apply false
-    id 'net.neoforged.moddev' version '2.0.148' apply false
+    id 'net.neoforged.moddev' version '2.0.150' apply false
 }
 
 apply from: rootProject.file('gradle/distribution.gradle')
