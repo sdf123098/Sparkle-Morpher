@@ -38,6 +38,9 @@
     "fabric-api": "*",
     "architectury": ">=13.0.8"
   },
+  "breaks": {
+    "foxmodelloader": "*"
+  },
   "suggests": {
     "modmenu": "*",
     "touhou_little_maid": "*",
