@@ -47,8 +47,8 @@ public class SecondOrder implements IPhysics {
         if (analytic) { updateAnalytic(timeStep); return; }
 
         timeStep = Math.min(timeStep, MAX_TIME_STEP);
-        float frequency = Mth.clamp(finiteOrZero(this.frequency), MIN_FREQUENCY, 5.0f);
-        float coefficient = Mth.clamp(finiteOrZero(this.coefficient), 0.0f, 1.0f);
+        float frequency = Math.clamp(finiteOrZero(this.frequency), MIN_FREQUENCY, 5.0f);
+        float coefficient = Math.clamp(finiteOrZero(this.coefficient), 0.0f, 1.0f);
         float response = finiteOrZero(this.response);
 
         float k1 = coefficient / Mth.PI / frequency;
@@ -69,7 +69,7 @@ public class SecondOrder implements IPhysics {
         if (!Float.isFinite(maxTimeStep) || maxTimeStep <= 0.0f) {
             maxTimeStep = timeStep;
         }
-        int cycleTime = Mth.clamp((int) Math.ceil(timeStep / maxTimeStep), 1, MAX_CYCLES);
+        int cycleTime = Math.clamp((int) Math.ceil(timeStep / maxTimeStep), 1, MAX_CYCLES);
         timeStep = timeStep / cycleTime;
 
         float lastSimulationDot = Float.isFinite(this.lastSimulationDot) ? this.lastSimulationDot : 0.0f;

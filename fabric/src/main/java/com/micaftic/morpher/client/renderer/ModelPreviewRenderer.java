@@ -106,8 +106,8 @@ public final class ModelPreviewRenderer {
         float centerY = (top + bottom) * 0.5f;
         float halfWidth = Math.max(1.0f, (right - left) * 0.5f);
         float halfHeight = Math.max(1.0f, (bottom - top) * 0.5f);
-        float normalizedYaw = applyPreviewMouseDeadzone(Mth.clamp((centerX - mouseX) / halfWidth, -1.0f, 1.0f));
-        float normalizedPitch = applyPreviewMouseDeadzone(Mth.clamp((centerY - mouseY) / halfHeight, -1.0f, 1.0f));
+        float normalizedYaw = applyPreviewMouseDeadzone(Math.clamp((centerX - mouseX) / halfWidth, -1.0f, 1.0f));
+        float normalizedPitch = applyPreviewMouseDeadzone(Math.clamp((centerY - mouseY) / halfHeight, -1.0f, 1.0f));
         float yaw = normalizedYaw * MODEL_PREVIEW_MOUSE_YAW_DEGREES;
         float pitch = normalizedPitch * MODEL_PREVIEW_MOUSE_PITCH_DEGREES;
         return new PreviewMouseRotation(yaw, pitch);
@@ -118,11 +118,11 @@ public final class ModelPreviewRenderer {
     }
 
     private static float getExtraPlayerHeadYawOffset(LivingEntity entity) {
-        return Mth.clamp(Mth.wrapDegrees(entity.yHeadRot - entity.yBodyRot), -EXTRA_PLAYER_HEAD_YAW_LIMIT, EXTRA_PLAYER_HEAD_YAW_LIMIT);
+        return Math.clamp(Mth.wrapDegrees(entity.yHeadRot - entity.yBodyRot), -EXTRA_PLAYER_HEAD_YAW_LIMIT, EXTRA_PLAYER_HEAD_YAW_LIMIT);
     }
 
     private static float getExtraPlayerHeadYawOffsetO(LivingEntity entity) {
-        return Mth.clamp(Mth.wrapDegrees(entity.yHeadRotO - entity.yBodyRotO), -EXTRA_PLAYER_HEAD_YAW_LIMIT, EXTRA_PLAYER_HEAD_YAW_LIMIT);
+        return Math.clamp(Mth.wrapDegrees(entity.yHeadRotO - entity.yBodyRotO), -EXTRA_PLAYER_HEAD_YAW_LIMIT, EXTRA_PLAYER_HEAD_YAW_LIMIT);
     }
 
     public static void setPreviewMode(boolean previewMode) {

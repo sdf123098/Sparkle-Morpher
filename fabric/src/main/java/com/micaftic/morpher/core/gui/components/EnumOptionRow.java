@@ -21,7 +21,7 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
 
     @Override
     protected int controlWidth() {
-        return Mth.clamp(width / 2, 100, 220);
+        return Math.clamp(width / 2, 100, 220);
     }
 
     @Override

@@ -33,7 +33,7 @@ public final class Pie {
     private static void drawFallback(GuiGraphics graphics, float centerX, float centerY, float innerRadius, float outerRadius, float startAngle, float endAngle, int rgba) {
         float inner = Math.max(0.0f, innerRadius);
         float span = endAngle - startAngle;
-        int steps = Mth.clamp(Math.round(Math.abs(span) / 0.08f), 2, 96);
+        int steps = Math.clamp(Math.round(Math.abs(span) / 0.08f), 2, 96);
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();

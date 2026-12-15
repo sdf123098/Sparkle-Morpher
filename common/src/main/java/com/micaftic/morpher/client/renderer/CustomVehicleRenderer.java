@@ -39,7 +39,7 @@ public class CustomVehicleRenderer {
             Entity vehicle = entity.getVehicle();
             if (vehicle instanceof LivingEntity livingVehicle) {
                 float vehicleBodyYaw = Mth.rotLerp(partialTick, livingVehicle.yBodyRotO, livingVehicle.yBodyRot);
-                float yawDiff = Mth.clamp(Mth.wrapDegrees(headYaw - vehicleBodyYaw), -85.0f, 85.0f);
+                float yawDiff = Math.clamp(Mth.wrapDegrees(headYaw - vehicleBodyYaw), -85.0f, 85.0f);
                 bodyYaw = headYaw - yawDiff;
 
                 if (yawDiff * yawDiff > 2500.0f) {

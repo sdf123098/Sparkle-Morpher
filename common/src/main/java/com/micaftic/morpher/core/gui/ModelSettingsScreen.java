@@ -118,7 +118,7 @@ public class ModelSettingsScreen extends OptionScreen {
     private int previewWidth() {
         if (compactTabs) {
             int panelW = panelRight - panelLeft;
-            return Mth.clamp(panelW / 3, 150, 220);
+            return Math.clamp(panelW / 3, 150, 220);
         }
         return 200;
     }
@@ -142,7 +142,7 @@ public class ModelSettingsScreen extends OptionScreen {
         groupRight = Math.min(contentRight, groupLeft + Math.max(1, groups.size()) * 98 - 6);
         groupBottom = groupTop + 22;
         groupLayout = ModelSettingsGroupLayout.create(groupLeft, groupRight, groups.size(), 6);
-        groupScrollOffset = Mth.clamp(groupScrollOffset, 0, groupLayout.maxScroll());
+        groupScrollOffset = Math.clamp(groupScrollOffset, 0, groupLayout.maxScroll());
         rowsLeft = contentLeft + 10;
         rowsTop = groupBottom + 14;
         int previewW = Math.round((contentRight - contentLeft) * .24318f);
@@ -252,7 +252,7 @@ public class ModelSettingsScreen extends OptionScreen {
 
     private void renderGroupChips(GuiGraphics g, int mouseX, int mouseY) {
         if (groups.isEmpty()) return;
-        groupScrollOffset = Mth.clamp(groupScrollOffset, 0, groupLayout.maxScroll());
+        groupScrollOffset = Math.clamp(groupScrollOffset, 0, groupLayout.maxScroll());
         int contentMouseX = mouseX + groupScrollOffset;
         g.enableScissor(groupLeft, groupTop, groupRight, groupBottom);
         g.pose().pushPose();
@@ -284,7 +284,7 @@ public class ModelSettingsScreen extends OptionScreen {
         int rowH = rowHeight();
         int visible = Math.max(1, (rowsBottom - rowsTop) / rowH);
         maxRowScroll = Math.max(0, items.size() - visible);
-        rowScrollOffset = Mth.clamp(rowScrollOffset, 0, maxRowScroll);
+        rowScrollOffset = Math.clamp(rowScrollOffset, 0, maxRowScroll);
         int y = rowsTop;
         g.enableScissor(rowsLeft, rowsTop, rowsRight, rowsBottom);
         for (int i = rowScrollOffset; i < items.size() && y + rowH <= rowsBottom; i++) {
@@ -334,7 +334,7 @@ public class ModelSettingsScreen extends OptionScreen {
         DropdownBounds b = dropdownBounds(item);
         if (b == null) return;
         int maxScroll = Math.max(0, b.total - b.visible);
-        dropdownScroll = Mth.clamp(dropdownScroll, 0, maxScroll);
+        dropdownScroll = Math.clamp(dropdownScroll, 0, maxScroll);
         boolean scrollable = maxScroll > 0;
         int listW = scrollable ? b.w - 3 : b.w;
 
@@ -470,7 +470,7 @@ public class ModelSettingsScreen extends OptionScreen {
                 if (b != null) {
                     int maxScroll = Math.max(0, b.total - b.visible);
                     int deltaItems = (int) ((dropdownPressY - mouseY) / DD_ITEM_H);
-                    dropdownScroll = Mth.clamp(dropdownScrollAtPress + deltaItems, 0, maxScroll);
+                    dropdownScroll = Math.clamp(dropdownScrollAtPress + deltaItems, 0, maxScroll);
                 }
             }
             return true;
@@ -478,7 +478,7 @@ public class ModelSettingsScreen extends OptionScreen {
         if (draggingPreview && button == draggingButton) {
             if (button == 0) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
             } else if (button == 1) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
@@ -496,23 +496,23 @@ public class ModelSettingsScreen extends OptionScreen {
                 DropdownBounds b = dropdownBounds(items.get(openDropdown));
                 if (b != null && RoulettePanelStyle.inside(mouseX, mouseY, b.x, b.y, b.w, b.h)) {
                     int maxScroll = Math.max(0, b.total - b.visible);
-                    dropdownScroll = Mth.clamp((int) (dropdownScroll - scrollY), 0, maxScroll);
+                    dropdownScroll = Math.clamp((int) (dropdownScroll - scrollY), 0, maxScroll);
                     return true;
                 }
             }
         }
         if (renderPreview && isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + scrollY * 0.1)), 30.0f, 400.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + scrollY * 0.1)), 30.0f, 400.0f);
             return true;
         }
         if (RoulettePanelStyle.inside(mouseX, mouseY, groupLeft, groupTop, groupRight - groupLeft, groupBottom - groupTop)
                 && groupLayout.maxScroll() > 0) {
-            groupScrollOffset = Mth.clamp((int) (groupScrollOffset - scrollY * 20), 0, groupLayout.maxScroll());
+            groupScrollOffset = Math.clamp((int) (groupScrollOffset - scrollY * 20), 0, groupLayout.maxScroll());
             openDropdown = -1;
             return true;
         }
         if (RoulettePanelStyle.inside(mouseX, mouseY, rowsLeft, rowsTop, rowsRight - rowsLeft, rowsBottom - rowsTop) && maxRowScroll > 0) {
-            rowScrollOffset = Mth.clamp((int) (rowScrollOffset - scrollY), 0, maxRowScroll);
+            rowScrollOffset = Math.clamp((int) (rowScrollOffset - scrollY), 0, maxRowScroll);
             openDropdown = -1;
             return true;
         }
@@ -546,11 +546,11 @@ public class ModelSettingsScreen extends OptionScreen {
     private void applyScrollDrag(double dragX, double dragY) {
         if (dragTarget == DragTarget.ROWS) {
             int rows = dragScroll.steps(dragX, dragY, Math.max(1, rowHeight()));
-            if (rows != 0) rowScrollOffset = Mth.clamp(rowScrollOffset - rows, 0, maxRowScroll);
+            if (rows != 0) rowScrollOffset = Math.clamp(rowScrollOffset - rows, 0, maxRowScroll);
         } else if (dragTarget == DragTarget.GROUPS) {
             double pixels = dragScroll.dragHorizontal(dragX, dragY);
             if (pixels != 0.0) {
-                groupScrollOffset = Mth.clamp((int) Math.round(groupScrollOffset - pixels), 0, groupLayout.maxScroll());
+                groupScrollOffset = Math.clamp((int) Math.round(groupScrollOffset - pixels), 0, groupLayout.maxScroll());
             }
         }
     }
@@ -651,6 +651,7 @@ public class ModelSettingsScreen extends OptionScreen {
         int x = rowsRight - controlW;
 
         int total = item.labels.size();
+        if (total <= 0) return null;
         // Vertical span the popup may occupy: inside the panel, below the title
         // bar and above the bottom edge.
         int maxTop = panelTop + 24;
@@ -679,7 +680,7 @@ public class ModelSettingsScreen extends OptionScreen {
             avail = spaceAbove;
         }
 
-        int visible = Mth.clamp((avail - 2) / DD_ITEM_H, 1, total);
+        int visible = Math.clamp((avail - 2) / DD_ITEM_H, 1, total);
         int h = visible * DD_ITEM_H + 2;
         int y = openDown ? controlBottom : controlTop - h;
         return new DropdownBounds(x, y, controlW, h, visible, total);
@@ -712,11 +713,11 @@ public class ModelSettingsScreen extends OptionScreen {
     }
 
     private static double clampToStep(double value, double min, double max, double step) {
-        double clamped = Mth.clamp(value, min, max);
+        double clamped = Math.clamp(value, min, max);
         if (step > 0.0d) {
             clamped = step * Math.round(clamped / step);
         }
-        return Mth.clamp(clamped, min, max);
+        return Math.clamp(clamped, min, max);
     }
 
     private enum SettingKind {
@@ -731,7 +732,13 @@ public class ModelSettingsScreen extends OptionScreen {
         }
 
         static SettingItem range(Option<Double> option, double min, double max, double step) {
-            return new SettingItem(SettingKind.RANGE, option, Math.min(min, max), Math.max(min, max), Math.max(step, 0.0d), List.of());
+            double low = Math.min(min, max);
+            double high = Math.max(min, max);
+            if (Double.isNaN(low) || Double.isNaN(high)) {
+                low = 0.0d;
+                high = 0.0d;
+            }
+            return new SettingItem(SettingKind.RANGE, option, low, high, Math.max(step, 0.0d), List.of());
         }
 
         static SettingItem radio(Option<Integer> option, List<String> labels) {

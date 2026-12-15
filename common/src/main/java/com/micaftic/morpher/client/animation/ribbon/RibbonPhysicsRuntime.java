@@ -386,7 +386,7 @@ public final class RibbonPhysicsRuntime {
                 RibbonPhysicsSolver.clamp(forward, -MAX_INPUT_ACCEL, MAX_INPUT_ACCEL),
                 RibbonPhysicsSolver.clamp(this.accelY, -MAX_INPUT_ACCEL, MAX_INPUT_ACCEL),
                 RibbonPhysicsSolver.clamp(right, -MAX_INPUT_ACCEL, MAX_INPUT_ACCEL),
-                Mth.clamp(this.yawRate, -1200.0f, 1200.0f));
+                Math.clamp(this.yawRate, -1200.0f, 1200.0f));
     }
 
     // ── 写姿态 ──────────────────────────────────────────────────────────
