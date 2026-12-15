@@ -178,7 +178,7 @@ public final class HudPoseCache {
         if (!Float.isFinite(value)) {
             return 0.0f;
         }
-        return Mth.clamp(value, 0.0f, 1.0f);
+        return Math.clamp(value, 0.0f, 1.0f);
     }
 
     private static String modelIdOf(HostAnimatable<?> animatable) {

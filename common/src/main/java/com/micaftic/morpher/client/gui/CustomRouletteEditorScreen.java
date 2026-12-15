@@ -145,7 +145,7 @@ public class CustomRouletteEditorScreen extends Screen {
     private void renderListShell(GuiGraphicsExtractor g,int x,int y,int w,int h,Component title){RoulettePanelStyle.fill(g,x,y,w,24,0x0CFFFFFF);g.text(font,title,x+10,y+8,RoulettePanelStyle.MUTED,false);}
 
     private void renderLeftList(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h){
-        hoveredLeftIndex=-1;Set<String> added=addedKeys();leftScroll=Mth.clamp(leftScroll,0,maxLeftScroll(h));String query=search==null?"":search.getValue().strip().toLowerCase(java.util.Locale.ROOT);int logical=0;g.enableScissor(x,y,x+w,y+h);
+        hoveredLeftIndex=-1;Set<String> added=addedKeys();leftScroll=Math.clamp(leftScroll,0,maxLeftScroll(h));String query=search==null?"":search.getValue().strip().toLowerCase(java.util.Locale.ROOT);int logical=0;g.enableScissor(x,y,x+w,y+h);
         for(int i=0;i<availableAnimations.size();i++){var entry=availableAnimations.get(i);String label=listLabel(entry);if(!query.isBlank()&&!label.toLowerCase(java.util.Locale.ROOT).contains(query))continue;int yy=y+logical++*ENTRY_H-leftScroll;if(yy<y-ENTRY_H||yy>=y+h)continue;boolean hover=RoulettePanelStyle.inside(mx,my,x,yy,w,ENTRY_H),already=added.contains(keyOf(entry));if(hover)hoveredLeftIndex=i;if(hover||already)RoulettePanelStyle.roundedFill(g,x+2,yy,w-4,ENTRY_H-2,4,hover?0x18FFFFFF:0x08FFFFFF);RoulettePanelStyle.fill(g,x,yy+ENTRY_H-1,w,1,0x14FFFFFF);g.text(font,Component.literal(RoulettePanelStyle.trim(font,label,w-20)),x+10,yy+11,already?RoulettePanelStyle.MUTED:RoulettePanelStyle.TEXT,false);}
         g.disableScissor();renderScrollbar(g,x+w-3,y,h,leftScroll,maxLeftScroll(h),logical*ENTRY_H);
     }
@@ -154,7 +154,7 @@ public class CustomRouletteEditorScreen extends Screen {
         hoveredRightIndex = -1;
         hoveredRightKind = 0;
         hoveredRightExtra = -1;
-        rightScroll = Mth.clamp(rightScroll, 0, maxRightScroll(h));
+        rightScroll = Math.clamp(rightScroll, 0, maxRightScroll(h));
 
         g.enableScissor(x, y, x + w, y + h);
         int logical = 0;
@@ -400,8 +400,8 @@ public class CustomRouletteEditorScreen extends Screen {
         int pixels=(int)Math.round(scrollDrag.drag(dragX,dragY));
         if(pixels==0)return;
         int h=bodyHeight();
-        if(dragTarget==DragTarget.LEFT_LIST)leftScroll=Mth.clamp(leftScroll-pixels,0,maxLeftScroll(h));
-        else if(dragTarget==DragTarget.RIGHT_LIST)rightScroll=Mth.clamp(rightScroll-pixels,0,maxRightScroll(h));
+        if(dragTarget==DragTarget.LEFT_LIST)leftScroll=Math.clamp(leftScroll-pixels,0,maxLeftScroll(h));
+        else if(dragTarget==DragTarget.RIGHT_LIST)rightScroll=Math.clamp(rightScroll-pixels,0,maxRightScroll(h));
     }
 
     @Override
@@ -469,11 +469,11 @@ public class CustomRouletteEditorScreen extends Screen {
         int bodyTop = listTop + 24;
         int bodyH = listBottom - listTop - 24;
         if (RoulettePanelStyle.inside(mouseX, mouseY, leftX, bodyTop, listW, bodyH)) {
-            leftScroll = Mth.clamp(leftScroll - (int) (scrollY * ENTRY_H), 0, maxLeftScroll(bodyH));
+            leftScroll = Math.clamp(leftScroll - (int) (scrollY * ENTRY_H), 0, maxLeftScroll(bodyH));
             return true;
         }
         if (RoulettePanelStyle.inside(mouseX, mouseY, rightX, bodyTop, listW, bodyH)) {
-            rightScroll = Mth.clamp(rightScroll - (int) (scrollY * ENTRY_H), 0, maxRightScroll(bodyH));
+            rightScroll = Math.clamp(rightScroll - (int) (scrollY * ENTRY_H), 0, maxRightScroll(bodyH));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);

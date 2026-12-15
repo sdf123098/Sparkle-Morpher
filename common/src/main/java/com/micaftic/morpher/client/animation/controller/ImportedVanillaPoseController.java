@@ -190,7 +190,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         pose.headY = (float) Math.toRadians(event.getModelData().netHeadYaw);
 
         float limbSwing = event.getLimbSwing();
-        float limbSwingAmount = Mth.clamp(event.getLimbSwingAmount(), 0.0f, 1.0f);
+        float limbSwingAmount = Math.clamp(event.getLimbSwingAmount(), 0.0f, 1.0f);
         boolean moving = limbSwingAmount > 0.05f;
 
         if (player.isSwimming()) {
@@ -414,7 +414,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         }
         if ("crossbow".equals(itemType)) {
             pose.name = "use_crossbow";
-            float pull = Mth.clamp(InputStateKey.getTicksUsingItem(player, event.getPartialTick()) / 20.0f, 0.0f, 1.0f);
+            float pull = Math.clamp(InputStateKey.getTicksUsingItem(player, event.getPartialTick()) / 20.0f, 0.0f, 1.0f);
             setArm(pose, arm, 1.2f + pose.headX, pose.headY + (arm == HumanoidArm.RIGHT ? -0.35f : 0.35f), arm == HumanoidArm.RIGHT ? 0.15f : -0.15f);
             setArm(pose, other, 0.95f + pose.headX, pose.headY + (other == HumanoidArm.RIGHT ? -0.65f : 0.65f) * pull, other == HumanoidArm.RIGHT ? 0.25f : -0.25f);
             return;
@@ -452,7 +452,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
 
     private static void applyGenericUsePose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose, HumanoidArm arm) {
         float ticks = InputStateKey.getTicksUsingItem(player, event.getPartialTick());
-        float progress = Mth.clamp(ticks / 10.0f, 0.0f, 1.0f);
+        float progress = Math.clamp(ticks / 10.0f, 0.0f, 1.0f);
         float reach = player.isUsingItem() ? 1.0f : Mth.sin(progress * (float) Math.PI);
         applyGenericSwingPose(pose, arm, reach, Mth.sin(progress * (float) Math.PI));
     }
@@ -497,7 +497,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
 
     // 戳刺：在自然持握基础上做小幅前刺，不整臂上抬。
     private static void applySpearThrustPose(PoseValues pose, HumanoidArm arm, float swing) {
-        float ext = Mth.clamp(swing, 0.0f, 1.0f);
+        float ext = Math.clamp(swing, 0.0f, 1.0f);
         pose.name = "thrust_spear";
         setArm(pose, arm, SPEAR_HOLD_ARM_X + SPEAR_THRUST_ARM_X * ext, 0.0f,
                 arm == HumanoidArm.RIGHT ? SPEAR_HOLD_ARM_Z : -SPEAR_HOLD_ARM_Z);
@@ -529,7 +529,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
             return attack;
         }
         if (InputStateKey.isSwinging(player, hand)) {
-            return Mth.clamp(InputStateKey.getSwingTicks(player, partialTick) / 6.0f, 0.0f, 1.0f);
+            return Math.clamp(InputStateKey.getSwingTicks(player, partialTick) / 6.0f, 0.0f, 1.0f);
         }
         return 0.0f;
     }

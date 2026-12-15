@@ -1417,8 +1417,8 @@ public final class HostMolangBindings {
                             AudioPlayerManager mgr = (flags & 2) == 2 ? globalAudio : entityAudio;
                             mgr.playSound(animatable, soundId, soundName, (flags & 1) == 1, instance -> {
                                 if (instance != null) {
-                                    instance.setVolume(Mth.clamp(volume, 0.0f, 1.0f));
-                                    instance.setPitch(Mth.clamp(pitch, 0.0f, 2.0f));
+                                    instance.setVolume(Math.clamp(volume, 0.0f, 1.0f));
+                                    instance.setPitch(Math.clamp(pitch, 0.0f, 2.0f));
                                     if ((flags & 4) == 4) {
                                         instance.setLooping(true);
                                     }
