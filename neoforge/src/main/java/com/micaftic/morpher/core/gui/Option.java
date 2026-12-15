@@ -1,6 +1,7 @@
 package com.micaftic.morpher.core.gui;
 
 import net.minecraft.network.chat.Component;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -26,19 +27,19 @@ public class Option<T> {
         this.pending = getter.get();
     }
 
-    public static Option<Boolean> ofBoolean(String key, net.neoforged.neoforge.common.ModConfigSpec.BooleanValue cfg) {
+    public static Option<Boolean> ofBoolean(String key, ConfigValue<Boolean> cfg) {
         return new Option<>(key, cfg::get, cfg::set, cfg::save);
     }
 
-    public static Option<Double> ofDouble(String key, net.neoforged.neoforge.common.ModConfigSpec.DoubleValue cfg) {
+    public static Option<Double> ofDouble(String key, ConfigValue<Double> cfg) {
         return new Option<>(key, cfg::get, cfg::set, cfg::save);
     }
 
-    public static Option<Double> ofInt(String key, net.neoforged.neoforge.common.ModConfigSpec.IntValue cfg) {
+    public static Option<Double> ofInt(String key, ConfigValue<Integer> cfg) {
         return new Option<>(key, () -> cfg.get().doubleValue(), value -> cfg.set(value.intValue()), cfg::save);
     }
 
-    public static <E extends Enum<E>> Option<E> ofEnum(String key, net.neoforged.neoforge.common.ModConfigSpec.EnumValue<E> cfg) {
+    public static <E extends Enum<E>> Option<E> ofEnum(String key, ConfigValue<E> cfg) {
         return new Option<>(key, cfg::get, cfg::set, cfg::save);
     }
 

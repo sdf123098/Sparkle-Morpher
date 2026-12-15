@@ -2,11 +2,11 @@ package com.micaftic.morpher.core.config;
 
 import com.micaftic.morpher.client.action.ActionEngineMode;
 import com.micaftic.morpher.config.GeneralConfig;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 import com.micaftic.morpher.core.render.NativeSimdPolicy;
-import net.neoforged.neoforge.common.ModConfigSpec;
 import org.jetbrains.annotations.Nullable;
 
-/** Stable policy boundary over legacy NeoForge ConfigSpec values. */
+/** Stable policy boundary over the neutral config values. */
 public final class ConfigPolicies {
     private static volatile RenderPolicy cachedRender;
     private static volatile MemoryPolicy cachedMemory;
@@ -248,10 +248,10 @@ public final class ConfigPolicies {
     }
 
     private static NativeSimdPolicy nativeSimdPolicy(GeneralConfig.NativeSimdPolicy value) { return value == null ? NativeSimdPolicy.OFF : NativeSimdPolicy.valueOf(value.name()); }
-    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static int integer(ModConfigSpec.IntValue value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+    private static boolean bool(ConfigValue<Boolean> value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static int integer(ConfigValue<Integer> value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static double decimal(ConfigValue<Double> value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static <T> T value(ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
 
     /** [FP-COMPAT] first-person arm diagnostics; default false keeps release builds silent. */
     public static boolean firstPersonRenderDiagnostics() {

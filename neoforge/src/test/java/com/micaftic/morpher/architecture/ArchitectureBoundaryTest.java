@@ -31,9 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li><b>平台 API 边界</b>（仅多模块 fabric common 启用；NeoForge 单体分支整个
  *       源码就是 loader 代码，此规则不适用）：{@code net.fabricmc.fabric.*} /
  *       {@code net.neoforged.neoforge.*} / {@code net.minecraftforge.*} 只允许出现在
- *       平台适配边界（{@code core.architectury}、{@code client.event} 事件绑定层、
- *       {@code config} 配置边界），以及配置库类型白名单（ModConfigSpec /
- *       ForgeConfigSpec）与 loader 入口类白名单（YesSteveModel / ConfigRegistration）。</li>
+ *       平台适配边界（{@code core.architectury}、{@code client.event} 事件绑定层）与
+ *       loader 入口类白名单（YesSteveModel / ConfigRegistration）。配置值通过中性
+ *       {@code ConfigValue<T>} 暴露，{@code ModConfigSpec} 只允许在 loader adapter 内。</li>
  * </ol>
  *
  * <p>策略：第一版用「边界包 + 白名单」而非全量清零——现有历史引用允许保留，
@@ -46,10 +46,6 @@ class ArchitectureBoundaryTest {
     private static final Pattern FABRIC_REF = Pattern.compile("net/fabricmc/fabric/[A-Za-z0-9_$]+(?:/[A-Za-z0-9_$]+)*");
     private static final Pattern NEO_REF = Pattern.compile("net/neoforged/neoforge/[A-Za-z0-9_$]+(?:/[A-Za-z0-9_$]+)*");
     private static final Pattern FORGE_REF = Pattern.compile("net/minecraftforge/[A-Za-z0-9_$]+(?:/[A-Za-z0-9_$]+)*");
-
-    /** 配置库类型：可在任意包引用（forge-config-api-port 提供）。 */
-    private static final String NEO_MOD_CONFIG_SPEC = "net/neoforged/neoforge/common/ModConfigSpec";
-    private static final String FORGE_CONFIG_SPEC = "net/minecraftforge/common/ForgeConfigSpec";
 
     /** loader 入口类：允许 forge fml 生命周期引用。 */
     private static final String ENTRY_YES_STEVE_MODEL = "com/micaftic/morpher/YesSteveModel";
@@ -97,21 +93,15 @@ class ArchitectureBoundaryTest {
                         "fabric-api 只允许在平台适配边界（core.architectury/client.event/config）"));
             }
             for (String ref : cf.references(NEO_REF)) {
-                if (ref.equals(NEO_MOD_CONFIG_SPEC) || ref.startsWith(NEO_MOD_CONFIG_SPEC + "$")) {
-                    continue; // 配置库类型白名单
-                }
                 violations.add(new Violation(cf.className, displayReference(ref),
-                        "NeoForge API 只允许在平台适配边界或 ModConfigSpec 白名单"));
+                        "NeoForge API 只允许在平台适配边界；配置值请通过中性 ConfigValue/ConfigSpec"));
             }
             for (String ref : cf.references(FORGE_REF)) {
-                if (ref.equals(FORGE_CONFIG_SPEC) || ref.startsWith(FORGE_CONFIG_SPEC + "$")) {
-                    continue; // 配置库类型白名单
-                }
                 if (entryClass && ref.startsWith("net/minecraftforge/fml/")) {
                     continue; // loader 入口白名单
                 }
                 violations.add(new Violation(cf.className, displayReference(ref),
-                        "Forge API 只允许在平台适配边界、ForgeConfigSpec 白名单或 loader 入口"));
+                        "Forge API 只允许在平台适配边界或 loader 入口；配置值请通过中性 ConfigValue/ConfigSpec"));
             }
         }
         assertTrue(violations.isEmpty(), describe("平台 API 边界", violations));

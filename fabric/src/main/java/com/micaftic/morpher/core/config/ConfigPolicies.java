@@ -2,12 +2,12 @@ package com.micaftic.morpher.core.config;
 
 import com.micaftic.morpher.client.action.ActionEngineMode;
 import com.micaftic.morpher.config.GeneralConfig;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 import com.micaftic.morpher.core.render.NativeSimdPolicy;
-import net.minecraftforge.common.ForgeConfigSpec;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Stable policy boundary over the legacy Forge Config API values.
+ * Stable policy boundary over the neutral config values.
  * The legacy key names remain defined by the existing config classes.
  */
 public final class ConfigPolicies {
@@ -257,7 +257,7 @@ public final class ConfigPolicies {
         return next;
     }
 
-    private static boolean bool(ForgeConfigSpec.BooleanValue value, boolean fallback) {
+    private static boolean bool(ConfigValue<Boolean> value, boolean fallback) {
         if (value == null) return fallback;
         try {
             return value.get();
@@ -266,7 +266,7 @@ public final class ConfigPolicies {
         }
     }
 
-    private static int integer(ForgeConfigSpec.IntValue value, int fallback) {
+    private static int integer(ConfigValue<Integer> value, int fallback) {
         if (value == null) return fallback;
         try {
             return value.get();
@@ -275,7 +275,7 @@ public final class ConfigPolicies {
         }
     }
 
-    private static double decimal(ForgeConfigSpec.DoubleValue value, double fallback) {
+    private static double decimal(ConfigValue<Double> value, double fallback) {
         if (value == null) return fallback;
         try {
             return value.get();
@@ -284,7 +284,7 @@ public final class ConfigPolicies {
         }
     }
 
-    private static <T> T value(ForgeConfigSpec.ConfigValue<T> value, T fallback) {
+    private static <T> T value(ConfigValue<T> value, T fallback) {
         if (value == null) return fallback;
         try {
             T result = value.get();

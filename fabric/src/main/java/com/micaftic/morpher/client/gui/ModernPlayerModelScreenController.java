@@ -36,7 +36,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.common.ForgeConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -1094,7 +1094,7 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     // 内部工具（从 Screen 搬运，逻辑不变）
     // ================================================================
 
-    private static boolean safeBool(ForgeConfigSpec.BooleanValue value) {
+    private static boolean safeBool(ConfigValue<Boolean> value) {
         try {
             return value.get();
         } catch (Exception e) {

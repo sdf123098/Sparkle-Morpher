@@ -1,12 +1,7 @@
 {
   "formatVersion": 1,
   "commonLoaderApiAllowlist": {
-    "1.21.1": [
-      "net.fabricmc.api.EnvType",
-      "net.fabricmc.api.Environment",
-      "net.minecraftforge.common.ForgeConfigSpec",
-      "net.minecraftforge.fml.config.ModConfig"
-    ],
+    "1.21.1": [],
     "26.2": [
       "net.neoforged.neoforge.common.ModConfigSpec"
     ],
@@ -393,7 +388,6 @@
     }
   }
 }
-
 
 
 

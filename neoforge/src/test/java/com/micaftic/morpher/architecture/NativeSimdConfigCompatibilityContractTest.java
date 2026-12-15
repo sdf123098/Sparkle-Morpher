@@ -15,7 +15,8 @@ class NativeSimdConfigCompatibilityContractTest {
                 "com/micaftic/morpher/config/GeneralConfig.java");
         assertTrue(config.contains("enum NativeSimdPolicy"));
         assertTrue(config.contains("NATIVE_SIMD_POLICY"));
-        assertTrue(config.contains("safeGet(net.neoforged.neoforge.common.ModConfigSpec.EnumValue"));
+        assertTrue(config.contains("safeGet(ConfigValue<Boolean> value, boolean defaultValue)"));
+        assertTrue(config.contains("safeGet(ConfigValue<T> value, T defaultValue)"));
 
         String log = RepoSourceLookup.readSource("com/micaftic/morpher/core/gpu/GpuDebugLog.java");
         assertTrue(log.contains("static void error"));

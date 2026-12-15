@@ -1,123 +1,126 @@
 package com.micaftic.morpher.config;
 
 import com.micaftic.morpher.client.action.ActionEngineMode;
-import net.minecraftforge.common.ForgeConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigAccess;
+import com.micaftic.morpher.core.api.config.ConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigSpecBuilder;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 
 public class GeneralConfig {
 
-    public static ForgeConfigSpec.BooleanValue DISCLAIMER_SHOW;
+    public static ConfigValue<Boolean> DISCLAIMER_SHOW;
 
-    public static ForgeConfigSpec.BooleanValue PRINT_ANIMATION_ROULETTE_MSG;
+    public static ConfigValue<Boolean> PRINT_ANIMATION_ROULETTE_MSG;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_SELF_MODEL;
+    public static ConfigValue<Boolean> DISABLE_SELF_MODEL;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_OTHER_MODEL;
+    public static ConfigValue<Boolean> DISABLE_OTHER_MODEL;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_SELF_HANDS;
+    public static ConfigValue<Boolean> DISABLE_SELF_HANDS;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_PROJECTILE_MODEL;
+    public static ConfigValue<Boolean> DISABLE_PROJECTILE_MODEL;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_VEHICLE_MODEL;
+    public static ConfigValue<Boolean> DISABLE_VEHICLE_MODEL;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_EXTERNAL_FP_ANIM;
+    public static ConfigValue<Boolean> DISABLE_EXTERNAL_FP_ANIM;
 
-    public static ForgeConfigSpec.BooleanValue USE_COMPATIBILITY_RENDERER;
+    public static ConfigValue<Boolean> USE_COMPATIBILITY_RENDERER;
 
-    public static ForgeConfigSpec.DoubleValue SOUND_VOLUME;
+    public static ConfigValue<Double> SOUND_VOLUME;
 
-    public static ForgeConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
-    public static ForgeConfigSpec.EnumValue<ModelPickerStyle> MODEL_PICKER_STYLE;
+    public static ConfigValue<Boolean> SHOW_MODEL_ID_FIRST;
+    public static ConfigValue<ModelPickerStyle> MODEL_PICKER_STYLE;
 
-    public static ForgeConfigSpec.EnumValue<CardAnimationMode> CARD_ANIMATION_MODE;
+    public static ConfigValue<CardAnimationMode> CARD_ANIMATION_MODE;
 
-    public static ForgeConfigSpec.BooleanValue SOPHISTICATEDBACKPACK;
+    public static ConfigValue<Boolean> SOPHISTICATEDBACKPACK;
 
-    public static ForgeConfigSpec.BooleanValue PARCOOL;
+    public static ConfigValue<Boolean> PARCOOL;
 
-    public static ForgeConfigSpec.BooleanValue USE_GPU_RENDERER;
+    public static ConfigValue<Boolean> USE_GPU_RENDERER;
 
-    public static ForgeConfigSpec.EnumValue<NativeSimdPolicy> NATIVE_SIMD_POLICY;
+    public static ConfigValue<NativeSimdPolicy> NATIVE_SIMD_POLICY;
 
-    public static ForgeConfigSpec.BooleanValue DISABLE_MODEL_GLOW_IN_SHADERPACK;
+    public static ConfigValue<Boolean> DISABLE_MODEL_GLOW_IN_SHADERPACK;
     /** Glow bones in a translucent-emissive pass so soft alpha edges survive; see GlowAdditiveRenderTypes. */
-    public static ForgeConfigSpec.BooleanValue GLOW_ADDITIVE_BLEND;
-    public static ForgeConfigSpec.BooleanValue DISABLE_MODEL_FACE_CULLING;
+    public static ConfigValue<Boolean> GLOW_ADDITIVE_BLEND;
+    public static ConfigValue<Boolean> DISABLE_MODEL_FACE_CULLING;
 
-    public static ForgeConfigSpec.BooleanValue ANIMATION_DISTANCE_LOD;
+    public static ConfigValue<Boolean> ANIMATION_DISTANCE_LOD;
 
     /**
      * Cap the 60 Hz animation steps one render frame may execute and drop the remainder, instead of
      * catching up the whole wall-clock delta inside a single frame. Default false = full catch-up,
      * exactly the behaviour before this switch existed.
      */
-    public static ForgeConfigSpec.BooleanValue ANIMATION_STEP_BUDGET;
+    public static ConfigValue<Boolean> ANIMATION_STEP_BUDGET;
 
     /**
      * Timeline-script instruction ceiling per 60 Hz step (spm-core {@code TimelineBudget}). A looping
      * script clip shorter than one step (YSM ribbon/cloth physics) that exceeds it is spread over
      * several steps and the skipped cycles are dropped, never replayed. 0 disables the ceiling.
      */
-    public static ForgeConfigSpec.IntValue ANIMATION_TIMELINE_BUDGET;
+    public static ConfigValue<Integer> ANIMATION_TIMELINE_BUDGET;
 
-    public static ForgeConfigSpec.EnumValue<ActionEngineMode> ACTION_ENGINE_MODE;
+    public static ConfigValue<ActionEngineMode> ACTION_ENGINE_MODE;
 
-    public static ForgeConfigSpec.BooleanValue EXPERIMENTAL_JAVA_VECTOR_RENDERER;
+    public static ConfigValue<Boolean> EXPERIMENTAL_JAVA_VECTOR_RENDERER;
 
-    public static ForgeConfigSpec.EnumValue<RouletteContentMode> ROULETTE_CONTENT_MODE;
+    public static ConfigValue<RouletteContentMode> ROULETTE_CONTENT_MODE;
 
-    public static ForgeConfigSpec.BooleanValue ANIMATION_FRAME_PROFILER;
+    public static ConfigValue<Boolean> ANIMATION_FRAME_PROFILER;
 
-    public static ForgeConfigSpec.BooleanValue ANIMATION_DEBUG_LOG;
+    public static ConfigValue<Boolean> ANIMATION_DEBUG_LOG;
 
-    public static ForgeConfigSpec.BooleanValue NEUTRALIZE_INERT_ANIMATION_CLIPS;
+    public static ConfigValue<Boolean> NEUTRALIZE_INERT_ANIMATION_CLIPS;
 
-    public static ForgeConfigSpec.BooleanValue ENGINE_BASIC_ACTION_FALLBACK;
+    public static ConfigValue<Boolean> ENGINE_BASIC_ACTION_FALLBACK;
 
 
-    public static ForgeConfigSpec.BooleanValue FIRST_PERSON_RENDER_DIAGNOSTICS;
+    public static ConfigValue<Boolean> FIRST_PERSON_RENDER_DIAGNOSTICS;
 
-    public static ForgeConfigSpec.BooleanValue FIRST_PERSON_PUNCHY_ARM_BRIDGE;
+    public static ConfigValue<Boolean> FIRST_PERSON_PUNCHY_ARM_BRIDGE;
 
-    public static ForgeConfigSpec.BooleanValue DEVELOPER_STATE_WRITEBACK;
+    public static ConfigValue<Boolean> DEVELOPER_STATE_WRITEBACK;
 
-    public static ForgeConfigSpec.BooleanValue ANIMATION_ROULETTE_DEBUG_LOG;
+    public static ConfigValue<Boolean> ANIMATION_ROULETTE_DEBUG_LOG;
 
-    public static ForgeConfigSpec.BooleanValue INPUT_STATE_DEBUG_LOG;
+    public static ConfigValue<Boolean> INPUT_STATE_DEBUG_LOG;
 
-    public static ForgeConfigSpec.BooleanValue WARN_REPEATED_ANIMATION_EVALUATION;
+    public static ConfigValue<Boolean> WARN_REPEATED_ANIMATION_EVALUATION;
 
-    public static ForgeConfigSpec.BooleanValue RESOURCE_STATION_MONITOR_LOG;
+    public static ConfigValue<Boolean> RESOURCE_STATION_MONITOR_LOG;
 
-    public static ForgeConfigSpec.BooleanValue NETWORK_ONLINE_DEBUG_LOG;
+    public static ConfigValue<Boolean> NETWORK_ONLINE_DEBUG_LOG;
 
-    public static ForgeConfigSpec.BooleanValue MODEL_MEMORY_PROFILER;
+    public static ConfigValue<Boolean> MODEL_MEMORY_PROFILER;
 
-    public static ForgeConfigSpec.BooleanValue MODEL_IMPORT_PERFORMANCE_LOG;
+    public static ConfigValue<Boolean> MODEL_IMPORT_PERFORMANCE_LOG;
 
-    public static ForgeConfigSpec.IntValue AUDIO_CACHE_MAX_BYTES;
+    public static ConfigValue<Integer> AUDIO_CACHE_MAX_BYTES;
 
-    public static ForgeConfigSpec.IntValue MAX_CACHED_GPU_MODELS;
+    public static ConfigValue<Integer> MAX_CACHED_GPU_MODELS;
 
-    public static ForgeConfigSpec.BooleanValue LAZY_MODEL_LOADING;
+    public static ConfigValue<Boolean> LAZY_MODEL_LOADING;
 
-    public static ForgeConfigSpec.BooleanValue CLOUD_CDN_CACHE;
+    public static ConfigValue<Boolean> CLOUD_CDN_CACHE;
 
-    public static ForgeConfigSpec.BooleanValue CLOUD_DISK_CACHE;
+    public static ConfigValue<Boolean> CLOUD_DISK_CACHE;
 
-    public static ForgeConfigSpec.IntValue CLOUD_DISK_CACHE_MEGABYTES;
+    public static ConfigValue<Integer> CLOUD_DISK_CACHE_MEGABYTES;
 
-    public static ForgeConfigSpec.EnumValue<com.micaftic.morpher.cloud.client.CloudClientPerformance.Preset> CLOUD_PERFORMANCE_PRESET;
-    public static ForgeConfigSpec.IntValue CLOUD_UPLOAD_CONCURRENCY;
-    public static ForgeConfigSpec.IntValue CLOUD_PROCESSING_CONCURRENCY;
+    public static ConfigValue<com.micaftic.morpher.cloud.client.CloudClientPerformance.Preset> CLOUD_PERFORMANCE_PRESET;
+    public static ConfigValue<Integer> CLOUD_UPLOAD_CONCURRENCY;
+    public static ConfigValue<Integer> CLOUD_PROCESSING_CONCURRENCY;
 
-    public static ForgeConfigSpec.BooleanValue PRIVACY_MODE;
-    public static ForgeConfigSpec.EnumValue<com.micaftic.morpher.core.network.NetworkPreset> NETWORK_PRESET;
-    public static ForgeConfigSpec.ConfigValue<String> PEER_LISTENERS;
-    public static ForgeConfigSpec.ConfigValue<String> PEER_ENTRANCES;
+    public static ConfigValue<Boolean> PRIVACY_MODE;
+    public static ConfigValue<com.micaftic.morpher.core.network.NetworkPreset> NETWORK_PRESET;
+    public static ConfigValue<String> PEER_LISTENERS;
+    public static ConfigValue<String> PEER_ENTRANCES;
 
-    public static ForgeConfigSpec.IntValue MAX_RESIDENT_CPU_MODELS;
+    public static ConfigValue<Integer> MAX_RESIDENT_CPU_MODELS;
 
-    public static ForgeConfigSpec.IntValue UNUSED_MODEL_TTL_SECONDS;
+    public static ConfigValue<Integer> UNUSED_MODEL_TTL_SECONDS;
 
     public enum RouletteContentMode {
         ORIGINAL,
@@ -149,7 +152,7 @@ public class GeneralConfig {
         OFF
     }
 
-    public static boolean safeGet(ForgeConfigSpec.BooleanValue value, boolean defaultValue) {
+    public static boolean safeGet(ConfigValue<Boolean> value, boolean defaultValue) {
         if (value == null) {
             return defaultValue;
         }
@@ -160,7 +163,7 @@ public class GeneralConfig {
         }
     }
 
-    public static <T extends Enum<T>> T safeGet(ForgeConfigSpec.EnumValue<T> value, T defaultValue) {
+    public static <T extends Enum<T>> T safeGet(ConfigValue<T> value, T defaultValue) {
         if (value == null) {
             return defaultValue;
         }
@@ -171,7 +174,7 @@ public class GeneralConfig {
         }
     }
 
-    public static int safeInt(ForgeConfigSpec.IntValue value, int defaultValue) {
+    public static int safeInt(ConfigValue<Integer> value, int defaultValue) {
         if (value == null) {
             return defaultValue;
         }
@@ -182,14 +185,14 @@ public class GeneralConfig {
         }
     }
 
-    public static ForgeConfigSpec buildSpec() {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+    public static ConfigSpec buildSpec() {
+        ConfigSpecBuilder builder = ConfigAccess.builder();
         defineGeneral(builder);
         ExtraPlayerRenderConfig.define(builder);
         return builder.build();
     }
 
-    public static void defineGeneral(ForgeConfigSpec.Builder builder) {
+    public static void defineGeneral(ConfigSpecBuilder builder) {
         builder.push("general");
         builder.comment("Whether to display disclaimer GUI");
         DISCLAIMER_SHOW = builder.define("DisclaimerShow", false);
