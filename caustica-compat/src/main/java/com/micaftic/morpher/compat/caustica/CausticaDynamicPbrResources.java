@@ -13,7 +13,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackLocationInfo;
@@ -151,10 +150,10 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
         markTextureInactive(location);
     }
 
-    private static void registerResources(Collection<? extends TextureResources> textures) {
+    private static void registerResources(Collection<OuterFileTexture> textures) {
         if (textures == null) return;
-        for (TextureResources texture : textures) {
-            if (texture instanceof OuterFileTexture outer && !outer.getSuffixTextures().isEmpty()) {
+        for (OuterFileTexture outer : textures) {
+            if (outer != null && !outer.getSuffixTextures().isEmpty()) {
                 Identifier location = materialLocation(outer);
                 if (location != null) register(location, outer);
             }
@@ -166,9 +165,10 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
 
         String basePath = textureLocation.getPath();
         boolean changed = putIfChanged(resource(textureLocation, basePath + ".png"), texture.getResourceData());
-        for (Map.Entry<ShadersTextureType, ? extends TextureResources> entry
+        for (Map.Entry<ShadersTextureType, OuterFileTexture> entry
                 : texture.getSuffixTextures().entrySet()) {
-            if (!(entry.getValue() instanceof OuterFileTexture suffixTexture)) continue;
+            OuterFileTexture suffixTexture = entry.getValue();
+            if (suffixTexture == null) continue;
             String suffix = entry.getKey() == ShadersTextureType.NORMAL ? "_n"
                     : entry.getKey() == ShadersTextureType.SPECULAR ? "_s" : null;
             if (suffix != null) {
@@ -360,8 +360,8 @@ public final class CausticaDynamicPbrResources implements ClientRenderCompatibil
     }
 
     private static byte[] resourceData(OuterFileTexture texture, ShadersTextureType type) {
-        TextureResources suffix = texture.getSuffixTextures().get(type);
-        return suffix instanceof OuterFileTexture outer ? outer.getResourceData() : null;
+        OuterFileTexture suffix = texture.getSuffixTextures().get(type);
+        return suffix != null ? suffix.getResourceData() : null;
     }
 
     private static int loadPersistedResources() {
