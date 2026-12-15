@@ -38,14 +38,22 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             int renderPartMask) {
         boolean shaderPackInUse = OculusCompat.isShaderPackInUse()
                 && !com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
-        // 2026-12-14：不再限定 Vulkan。OpenGL 后端也走 Blaze3D（骨骼数据走 uniform texel buffer），
-        // 这条判断留在这里会让 GL 静默返回 false —— 实测症状正是「发饰在 OpenGL 下暗」：
-        // 回落 Java 桥后 boneVisible 把发光骨剔除，而 blaze3d 路径不检查它。
-        if (!Blaze3DRenderPath.isEnabled() || shaderPackInUse
-                || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
+        // Both OpenGL and Vulkan share the Blaze3D texel-buffer channel. Only the explicit
+        // bone-storage rollback or renderer policy gates select the Java bridge.
+        if (!Blaze3DRenderPath.isEnabled()) {
+            if (!Blaze3DBoneStorageMode.isTexelEnabled() && model != null && model.bakedBones != null) {
+                Blaze3DBoneTelemetry.recordCpuFallback(model.bakedBones.size());
+            }
+            return false;
+        }
+        if (shaderPackInUse || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
         var prepared = Blaze3DRenderPath.prepare(model, pose, bones, state, renderPartMask, packedLight, packedOverlay,
                 r, g, b, a, texture, renderType.hasBlending(), bonePass, renderType.isOutline());
-        if (prepared == null) return false;
+        if (prepared == null) {
+            // prepare() owns failure telemetry (texture/device/upload/snapshot); the gates above
+            // are the only returns that have not recorded a rejected submission yet.
+            return false;
+        }
         Draw draw = new Draw(renderType, prepared);
         if (renderType.isOutline()) collection.outline.submit(draw);
         else if (renderType.hasBlending()) collection.translucentCustomGeometry.submit(draw);

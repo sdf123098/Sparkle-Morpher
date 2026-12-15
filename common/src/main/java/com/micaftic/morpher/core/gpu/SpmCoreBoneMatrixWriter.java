@@ -327,7 +327,7 @@ public final class SpmCoreBoneMatrixWriter {
      * Evaluates local bone matrices in place and writes 144B/bone GPU records directly into {@code out}
      * without intermediate {@link Matrix4f}/{@link Matrix3f} object staging.
      *
-     * @param floatTail {@code true} for Blaze3D SSBO float layout; {@code false} for OpenGL int tail layout.
+     * @param floatTail {@code true} for Blaze3D float-tail layout; {@code false} for OpenGL int tail layout.
      */
     public static boolean writeEvaluated(
             BuiltModel model,
@@ -346,7 +346,7 @@ public final class SpmCoreBoneMatrixWriter {
      * Evaluates local bone matrices in place and writes 144B/bone GPU records directly into {@code out}
      * for the requested {@link BoneRenderPass} without mutating persistent native-cached output in place.
      *
-     * @param floatTail {@code true} for Blaze3D SSBO float layout; {@code false} for OpenGL int tail layout.
+     * @param floatTail {@code true} for Blaze3D float-tail layout; {@code false} for OpenGL int tail layout.
      * @param bonePass pass filter ({@link BoneRenderPass#ALL}, {@link BoneRenderPass#NON_GLOW}, or {@link BoneRenderPass#GLOW}).
      */
     public static boolean writeEvaluated(
@@ -541,7 +541,7 @@ public final class SpmCoreBoneMatrixWriter {
      * the caller can fall through to Java. That covers a missing library, a platform without a
      * native build, a skeleton the native side rejected, and a frame the native side refused.
      *
-     * @param floatTail {@code true} for the Blaze3D SSBO float tail, {@code false} for the OpenGL
+     * @param floatTail {@code true} for the Blaze3D float tail, {@code false} for the OpenGL
      *     int tail
      */
     private static boolean writeEvaluatedNative(
@@ -882,7 +882,7 @@ public final class SpmCoreBoneMatrixWriter {
 
     /**
      * Writes the 16-byte per-bone tail: {@code [packedLight, hidden, emissive, glow]}, as four
-     * floats for the Blaze3D SSBO layout or four ints for the OpenGL layout.
+     * floats for the Blaze3D layout or four ints for the legacy integer-tail layout.
      *
      * <p>{@code emissive} and {@code glow} are separate on purpose: an emissive bone only drops the
      * directional light term (vanilla emissive eyes stay lightmap-lit), whereas a glowing bone is

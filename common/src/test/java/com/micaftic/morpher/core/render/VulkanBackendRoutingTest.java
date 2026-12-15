@@ -25,9 +25,8 @@ class VulkanBackendRoutingTest {
 
     @Test
     void usesBlaze3DOnOpenGlToo() {
-        // 2026-12-14：OpenGL 设备也走 Blaze3D。raw GpuRenderPath 在 26.x 上是死路径
-        // （hasSubmitContext 恒真），而 Blaze3D 的骨骼通道换成 uniform texel buffer 后两端通用，
-        // 于是 OpenGL 与 Vulkan 共用同一份 blaze3d_bone_skin 着色器（发光语义不再分叉）。
+        // OpenGL and Vulkan share Blaze3D and the same texel vertex/fragment stages,
+        // including glow semantics; raw OpenGL capability is not part of the decision.
         assertTrue(RenderBackendDecision.supportsBlaze3DPortablePath(caps(true, true), true));
     }
 

@@ -8,104 +8,78 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.List;
+import java.util.function.IntFunction;
 
 /**
- * Blaze3D-owned model mesh resources for Minecraft's modern graphics backend.
- * This deliberately does not expose OpenGL object ids, so it can be used when
- * Minecraft runs through Vulkan.
+ * Blaze3D-owned model mesh resources shared by OpenGL and Vulkan.
+ * Index ranges are grouped by bone texel page, opacity and part mask. The
+ * vertex {@code BoneId} stays global and each page draw supplies its {@code pageBase}.
  */
 public final class Blaze3DModelMesh implements AutoCloseable {
-    static final int BONE_MATRIX_BYTES = 144;
-    static final int BONE_MATRIX_TEXELS = 9;
-    /** Vulkan 要求顶点步长 4 字节对齐：Position(12)+UV0(8)+Normal(4)+BoneId(4)+Cullable(4)=32。 */
+    static final int BONE_MATRIX_BYTES = Blaze3DBonePages.BONE_BYTES;
+    static final int BONE_MATRIX_TEXELS = Blaze3DBonePages.TEXELS_PER_BONE;
+    /** Position(12)+UV0(8)+Normal(4)+BoneId(4)+Cullable(4)=32, 4-byte aligned for Vulkan. */
     static final int VERTEX_STRIDE = 32;
-    /**
-     * OpenGL 骨骼缓冲的轮换槽位数。
-     *
-     * <p>GL 的 uniform texel buffer 按整个 texture view 绑定，不吃切片偏移，所以每次 draw 需要独立的
-     * buffer。每 draw 新建并立即释放会把仍在 GPU 管线里的数据删掉，永久保留又会泄漏，
-     * 于是按槽位轮换：一个槽位要等 {@code GL_BONE_RING} 次 draw 之后才被释放/覆盖，
-     * 覆盖了 RenderPearl 允许的 2 帧在飞窗口。</p>
-     */
     static final int GL_BONE_RING = 4;
 
     public final GpuBuffer vertexBuffer;
     public final GpuBuffer indexBuffer;
-    public final GpuBuffer boneMatrixBuffer;
     public final ByteBuffer perFrameBoneBuffer;
     public final int vertexCount;
     public final int indexCount;
     public final int boneCount;
-    public final int translucentStart, translucentCount;
-    public final int partMask1Start, partMask1Count;
-    public final int partMask2Start, partMask2Count;
-    public final int partMask3Start, partMask3Count;
-    public final int partMask1TransStart, partMask1TransCount;
-    public final int partMask2TransStart, partMask2TransCount;
-    public final int partMask3TransStart, partMask3TransCount;
+    public final int pageCount;
     public final long estimatedBytes;
 
-    /** OpenGL texel-buffer 骨骼缓冲轮换槽位（Vulkan 后端不使用）。 */
-    private final GpuBuffer[] glBoneRing = new GpuBuffer[GL_BONE_RING];
+    private final List<Blaze3DDrawPlan.Segment> segments;
+    private final List<Blaze3DDrawPlan.DrawCommand>[] cutoutPlans;
+    private final List<Blaze3DDrawPlan.DrawCommand>[] translucentPlans;
+    private final GpuBuffer[][] glBoneRing = new GpuBuffer[GL_BONE_RING][];
     private int glBoneCursor;
-
     private boolean closed;
 
     Blaze3DModelMesh(
             GpuBuffer vertexBuffer,
             GpuBuffer indexBuffer,
-            GpuBuffer boneMatrixBuffer,
             int vertexCount,
             int indexCount,
             int boneCount,
-            int translucentStart,
-            int translucentCount,
-            int pm1s,
-            int pm1c,
-            int pm2s,
-            int pm2c,
-            int pm3s,
-            int pm3c,
-            int pm1ts,
-            int pm1tc,
-            int pm2ts,
-            int pm2tc,
-            int pm3ts,
-            int pm3tc
+            List<Blaze3DDrawPlan.Segment> segments
     ) {
         this.vertexBuffer = vertexBuffer;
         this.indexBuffer = indexBuffer;
-        this.boneMatrixBuffer = boneMatrixBuffer;
         this.vertexCount = vertexCount;
         this.indexCount = indexCount;
         this.boneCount = boneCount;
-        this.translucentStart = translucentStart;
-        this.translucentCount = translucentCount;
-        this.partMask1Start = pm1s;
-        this.partMask1Count = pm1c;
-        this.partMask2Start = pm2s;
-        this.partMask2Count = pm2c;
-        this.partMask3Start = pm3s;
-        this.partMask3Count = pm3c;
-        this.partMask1TransStart = pm1ts;
-        this.partMask1TransCount = pm1tc;
-        this.partMask2TransStart = pm2ts;
-        this.partMask2TransCount = pm2tc;
-        this.partMask3TransStart = pm3ts;
-        this.partMask3TransCount = pm3tc;
+        this.pageCount = Blaze3DBonePages.pageCount(boneCount);
+        this.segments = List.copyOf(segments);
+        this.cutoutPlans = buildPlans(this.segments, false);
+        this.translucentPlans = buildPlans(this.segments, true);
         this.estimatedBytes = estimateBytes(vertexCount, indexCount, boneCount);
-        this.perFrameBoneBuffer = MemoryUtil.memAlloc(boneCount * BONE_MATRIX_BYTES).order(ByteOrder.nativeOrder());
+        this.perFrameBoneBuffer = MemoryUtil.memAlloc(Math.multiplyExact(boneCount, BONE_MATRIX_BYTES))
+                .order(ByteOrder.nativeOrder());
         ResourceLifecycleStats.onDirectBufferAllocated(null, (long) boneCount * BONE_MATRIX_BYTES);
         ResourceLifecycleStats.onGpuMeshCreated(null, this.estimatedBytes);
-        ModelMemoryProfiler.log("blaze3d-mesh-built bones=" + boneCount + " vertices=" + vertexCount + " indices=" + indexCount + " translucentIndices=" + translucentCount, null);
+        ModelMemoryProfiler.log("blaze3d-mesh-built bones=" + boneCount + " pages=" + pageCount
+                + " vertices=" + vertexCount + " indices=" + indexCount, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Blaze3DDrawPlan.DrawCommand>[] buildPlans(
+            List<Blaze3DDrawPlan.Segment> segments, boolean translucentOnly) {
+        List<Blaze3DDrawPlan.DrawCommand>[] plans = new List[4];
+        for (int mask = 0; mask < plans.length; mask++) {
+            plans[mask] = Blaze3DDrawPlan.commands(segments, mask, translucentOnly);
+        }
+        return plans;
     }
 
     private static long estimateBytes(int vertexCount, int indexCount, int boneCount) {
         long vertexBytes = (long) vertexCount * VERTEX_STRIDE;
         long indexBytes = (long) indexCount * Integer.BYTES;
-        long boneBytes = (long) boneCount * BONE_MATRIX_BYTES;
         long perFrameBoneBytes = (long) boneCount * BONE_MATRIX_BYTES;
-        return vertexBytes + indexBytes + boneBytes + perFrameBoneBytes;
+        return vertexBytes + indexBytes + perFrameBoneBytes;
     }
 
     public GpuBufferSlice vertexSlice() {
@@ -116,63 +90,80 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         return indexBuffer.slice();
     }
 
-    public GpuBufferSlice boneMatrixSlice() {
-        return boneMatrixBuffer.slice();
-    }
-
-    public int indexOffsetBytes(int renderPartMask) {
-        if (renderPartMask == 0) return 0;
-        if (renderPartMask == 1) return partMask1Start * Integer.BYTES;
-        if (renderPartMask == 2) return partMask2Start * Integer.BYTES;
-        if (renderPartMask == 3) return partMask3Start * Integer.BYTES;
-        return 0;
+    public List<Blaze3DDrawPlan.DrawCommand> drawCommands(int renderPartMask, boolean translucentOnly) {
+        if (renderPartMask < 0 || renderPartMask > 3) {
+            return List.of();
+        }
+        return (translucentOnly ? translucentPlans : cutoutPlans)[renderPartMask];
     }
 
     public int indexDrawCount(int renderPartMask) {
-        if (renderPartMask == 0) return indexCount;
-        if (renderPartMask == 1) return partMask1Count + partMask1TransCount;
-        if (renderPartMask == 2) return partMask2Count + partMask2TransCount;
-        if (renderPartMask == 3) return partMask3Count + partMask3TransCount;
-        return 0;
-    }
-
-    public int translucentIndexStart(int renderPartMask) {
-        if (renderPartMask == 0) return translucentStart;
-        if (renderPartMask == 1) return partMask1TransStart;
-        if (renderPartMask == 2) return partMask2TransStart;
-        if (renderPartMask == 3) return partMask3TransStart;
-        return 0;
+        int count = 0;
+        for (Blaze3DDrawPlan.DrawCommand command : drawCommands(renderPartMask, false)) {
+            count += command.indexCount();
+        }
+        return count;
     }
 
     public int translucentIndexCount(int renderPartMask) {
-        if (renderPartMask == 0) return translucentCount;
-        if (renderPartMask == 1) return partMask1TransCount;
-        if (renderPartMask == 2) return partMask2TransCount;
-        if (renderPartMask == 3) return partMask3TransCount;
-        return 0;
+        int count = 0;
+        for (Blaze3DDrawPlan.DrawCommand command : drawCommands(renderPartMask, true)) {
+            count += command.indexCount();
+        }
+        return count;
     }
 
     public boolean hasTranslucentIndices(int renderPartMask) {
-        if (translucentIndexCount(renderPartMask) > 0) return true;
-        return (renderPartMask == 1 || renderPartMask == 2) && partMask3TransCount > 0;
+        return !drawCommands(renderPartMask, true).isEmpty();
     }
 
     /**
-     * 取一个 OpenGL 骨骼缓冲槽位：调用方传入「新建缓冲」的工厂，本方法负责在轮换到该槽位时释放上一个缓冲。
-     *
-     * <p>槽位轮换而不是「用完全局释放」，是为了让被 GPU 引用的缓冲至少再活 {@link #GL_BONE_RING} 次
-     * draw：立即 close 会让已在管线里的一帧读到已删除对象，永不 close 就是每帧每 draw 泄漏一块缓冲。</p>
+     * Rotates one full set of per-page OpenGL texel buffers into a ring slot.
+     * OpenGL binds the whole buffer (RenderPearl's GL backend ignores a buffer
+     * slice offset), so every page is its own immutable buffer with offset 0.
      */
-    public GpuBuffer rotateGlBoneBuffer(java.util.function.Supplier<GpuBuffer> factory) {
+    public GpuBuffer[] rotateGlBoneBuffers(int pages, IntFunction<GpuBuffer> factory) {
+        if (pages <= 0) {
+            return new GpuBuffer[0];
+        }
+        if (pages > pageCount) {
+            throw new IllegalArgumentException("No bone page geometry for " + pages + "/" + pageCount);
+        }
+        GpuBuffer[] created = new GpuBuffer[pages];
+        try {
+            for (int page = 0; page < pages; page++) {
+                created[page] = factory.apply(page);
+                if (created[page] == null) {
+                    throw new IllegalStateException("Null OpenGL bone page buffer " + page);
+                }
+            }
+        } catch (Throwable failure) {
+            for (GpuBuffer buffer : created) {
+                if (buffer != null) {
+                    try {
+                        buffer.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            throw failure;
+        }
         int slot = glBoneCursor;
         glBoneCursor = (glBoneCursor + 1) % GL_BONE_RING;
-        GpuBuffer created = factory.get();
-        GpuBuffer previous = glBoneRing[slot];
+        GpuBuffer[] previous = glBoneRing[slot];
         glBoneRing[slot] = created;
-        if (previous != null && previous != created) {
-            previous.close();
+        if (previous != null) {
+            for (GpuBuffer buffer : previous) {
+                if (buffer != null) {
+                    buffer.close();
+                }
+            }
         }
         return created;
+    }
+
+    public List<Blaze3DDrawPlan.Segment> segments() {
+        return segments;
     }
 
     @Override
@@ -181,18 +172,21 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         closed = true;
         vertexBuffer.close();
         indexBuffer.close();
-        boneMatrixBuffer.close();
         for (int i = 0; i < glBoneRing.length; i++) {
-            GpuBuffer bone = glBoneRing[i];
+            GpuBuffer[] pages = glBoneRing[i];
             glBoneRing[i] = null;
-            if (bone != null) {
-                bone.close();
+            if (pages != null) {
+                for (GpuBuffer page : pages) {
+                    if (page != null) {
+                        page.close();
+                    }
+                }
             }
         }
         MemoryUtil.memFree(perFrameBoneBuffer);
         ResourceLifecycleStats.onDirectBufferFreed(null, (long) boneCount * BONE_MATRIX_BYTES);
         ResourceLifecycleStats.onGpuMeshDisposed(null, this.estimatedBytes);
-        ModelMemoryProfiler.log("blaze3d-mesh-disposed bones=" + boneCount + " vertices=" + vertexCount + " indices=" + indexCount, null);
+        ModelMemoryProfiler.log("blaze3d-mesh-disposed bones=" + boneCount + " pages=" + pageCount
+                + " vertices=" + vertexCount + " indices=" + indexCount, null);
     }
 }
-
