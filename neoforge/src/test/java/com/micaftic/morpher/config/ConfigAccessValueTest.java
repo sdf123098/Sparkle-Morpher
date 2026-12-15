@@ -13,7 +13,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -99,11 +98,12 @@ class ConfigAccessValueTest {
     }
 
     private static void canonical(StringBuilder out, String prefix, com.electronwill.nightconfig.core.UnmodifiableConfig config) {
-        for (Map.Entry<String, Object> entry : config.valueMap().entrySet()) {
+        for (com.electronwill.nightconfig.core.UnmodifiableConfig.Entry entry : config.entrySet()) {
             String path = prefix.isEmpty() ? entry.getKey() : prefix + "." + entry.getKey();
-            if (entry.getValue() instanceof com.electronwill.nightconfig.core.UnmodifiableConfig nested) {
+            Object entryValue = entry.getValue();
+            if (entryValue instanceof com.electronwill.nightconfig.core.UnmodifiableConfig nested) {
                 canonical(out, path, nested);
-            } else if (entry.getValue() instanceof ModConfigSpec.ConfigValue<?> value) {
+            } else if (entryValue instanceof ModConfigSpec.ConfigValue<?> value) {
                 ModConfigSpec.ValueSpec valueSpec = value.getSpec();
                 String comment = valueSpec.getComment();
                 String escaped = comment == null ? "<null>" : comment.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r");
@@ -115,7 +115,7 @@ class ConfigAccessValueTest {
                         .append(" | range=").append(range)
                         .append(" | class=").append(valueSpec.getClazz().getName()).append('\n');
             } else {
-                out.append(path).append(" | UNKNOWN ").append(entry.getValue()).append('\n');
+                out.append(path).append(" | UNKNOWN ").append(entryValue).append('\n');
             }
         }
     }
