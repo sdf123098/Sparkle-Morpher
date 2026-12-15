@@ -621,6 +621,16 @@ public final class ModernPlayerModelScreenController {
         return ClientModelManager.getModelContext(modelId).orElse(null);
     }
 
+    /** Passive render lookup: never schedules parsing or refreshes residency. */
+    public ModelAssembly residentAssemblyOrNull(String modelId) {
+        return ClientModelManager.residentAssemblyOrNull(modelId);
+    }
+
+    /** Explicit user gesture (250 ms card hover): starts the manager's single-flight load. */
+    public void requestPreviewLoad(String modelId) {
+        ClientModelManager.getModelContext(modelId);
+    }
+
     public boolean isAuthModel(String modelId) {
         return ClientModelManager.isAuthModel(modelId);
     }
