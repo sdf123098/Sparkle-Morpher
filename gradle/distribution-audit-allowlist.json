@@ -10,9 +10,7 @@
     "26.2": [
       "net.neoforged.neoforge.common.ModConfigSpec"
     ],
-    "26.3": [
-      "net.neoforged.neoforge.common.ModConfigSpec"
-    ]
+    "26.3": []
   },
   "temporaryOwnedUpstreamNamespaceClasses": {
     "fa1.21.1": [],

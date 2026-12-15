@@ -4,7 +4,7 @@ import com.micaftic.morpher.client.action.ActionEngineMode;
 import com.micaftic.morpher.config.GeneralConfig;
 import com.micaftic.morpher.core.render.NativeSimdPolicy;
 import com.micaftic.morpher.core.render.NativeSimdValidationMode;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import com.micaftic.morpher.core.api.config.ConfigValue;
 import com.micaftic.morpher.core.render.SmRenderBackendMode;
 import org.jetbrains.annotations.Nullable;
 
@@ -286,10 +286,10 @@ public final class ConfigPolicies {
 
     private static NativeSimdPolicy nativeSimdPolicy(GeneralConfig.NativeSimdPolicy value) { return value == null ? NativeSimdPolicy.OFF : NativeSimdPolicy.valueOf(value.name()); }
     private static NativeSimdValidationMode nativeSimdValidationMode(GeneralConfig.NativeSimdValidationMode value) { return value == null ? NativeSimdValidationMode.OFF : NativeSimdValidationMode.valueOf(value.name()); }
-    private static boolean bool(ModConfigSpec.BooleanValue value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static int integer(ModConfigSpec.IntValue value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static double decimal(ModConfigSpec.DoubleValue value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
-    private static <T> T value(ModConfigSpec.ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
+    private static boolean bool(ConfigValue<Boolean> value, boolean fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static int integer(ConfigValue<Integer> value, int fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static double decimal(ConfigValue<Double> value, double fallback) { if (value == null) return fallback; try { return value.get(); } catch (Exception ignored) { return fallback; } }
+    private static <T> T value(ConfigValue<T> value, T fallback) { if (value == null) return fallback; try { T result = value.get(); return result == null ? fallback : result; } catch (Exception ignored) { return fallback; } }
 
     public record Snapshot(RenderPolicy render, MemoryPolicy memory, DiagnosticsPolicy diagnostics, PrivacyPolicy privacy) { }
     public record RenderPolicy(boolean disableSelfModel, boolean disableOtherModel, boolean disableSelfHands, boolean disableProjectileModel, boolean disableVehicleModel, boolean disableExternalFirstPersonAnimation, boolean useCompatibilityRenderer, boolean useGpuRenderer, boolean disableModelGlowInShaderpack, boolean glowAdditiveBlend, boolean animationDistanceLod) { }
