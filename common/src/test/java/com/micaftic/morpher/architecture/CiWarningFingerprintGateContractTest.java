@@ -27,12 +27,23 @@ class CiWarningFingerprintGateContractTest {
         assertTrue(build.contains("check-javac-warning-fingerprints.ps1"));
         var baselines = JsonParser.parseString(Files.readString(repoRoot.resolve(
                 "gradle/diagnostic-warning-baselines.json"))).getAsJsonObject().getAsJsonArray("baselines");
-        org.junit.jupiter.api.Assertions.assertEquals(16, baselines.size());
+        var expected = new java.util.HashSet<String>();
+        for (String version : java.util.List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4")) {
+            for (String dist : java.util.List.of("native", "curseforge")) {
+                expected.add("fa" + version + ":fabric:compileJava/" + dist);
+                expected.add("neo" + version + ":neoforge:compileJava/" + dist);
+            }
+        }
         for (var baseline : baselines) {
+            var row = baseline.getAsJsonObject();
+            String key = row.get("branch").getAsString() + row.get("task").getAsString()
+                    + "/" + row.get("dist").getAsString();
+            assertTrue(expected.remove(key), "Unexpected or duplicate warning baseline " + key);
             org.junit.jupiter.api.Assertions.assertEquals(0,
                     baseline.getAsJsonObject().getAsJsonArray("fingerprints").size(),
                     "Resolved source warnings must not remain allowed in CI");
         }
+        assertTrue(expected.isEmpty(), "Missing warning baselines " + expected);
         assertTrue(Files.isRegularFile(repoRoot.resolve("scripts/check-javac-warning-fingerprints.ps1")));
         assertTrue(Files.isRegularFile(repoRoot.resolve("gradle/diagnostic-warning-baselines.json")));
     }
