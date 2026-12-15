@@ -7,7 +7,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
 import net.neoforged.neoforge.client.event.lifecycle.ClientStoppingEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -52,7 +52,7 @@ public final class CoreSceneNeoForgeLifecycle {
         MinecraftCoreSceneHost.drive();
     }
 
-    private static void hud(RenderGuiEvent.Post event) {
+    private static void hud(RenderHudEvent.Post event) {
         MinecraftCoreSceneHost.drive();
         MinecraftCoreSceneHost.renderDiagnostics(event.getGuiGraphics());
     }

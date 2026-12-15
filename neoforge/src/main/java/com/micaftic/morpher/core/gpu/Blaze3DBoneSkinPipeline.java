@@ -54,7 +54,6 @@ public final class Blaze3DBoneSkinPipeline {
             com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "core/blaze3d_bone_outline"),
             ColorTargetState.DEFAULT, true);
 
-    @SuppressWarnings("deprecation") // NeoForge 把 String 重载标了过时；Identifier 重载会被拼进含冒号的路径
     private static final AtomicBoolean pipelinesPrecompiled = new AtomicBoolean(false);
     private static final AtomicBoolean precompileWarned = new AtomicBoolean(false);
 
@@ -72,11 +71,11 @@ public final class Blaze3DBoneSkinPipeline {
             // 只预编译当前后端真正会用的那一对：GL 3.3 上 SSBO 版着色器（#version 430 + std430）
             // 根本编不过，无条件预编译会把失败日志刷屏并使 pipelinesPrecompiled 永远为 false。
             if (false) {
-                RenderSystem.getCompiledPipeline(GL_PIPELINE);
-                RenderSystem.getCompiledPipeline(GL_TRANSLUCENT_PIPELINE);
+                RenderSystem.getCompiledPipeline(GL_PIPELINE, null);
+                RenderSystem.getCompiledPipeline(GL_TRANSLUCENT_PIPELINE, null);
             } else {
-                RenderSystem.getCompiledPipeline(PIPELINE);
-                RenderSystem.getCompiledPipeline(TRANSLUCENT_PIPELINE);
+                RenderSystem.getCompiledPipeline(PIPELINE, null);
+                RenderSystem.getCompiledPipeline(TRANSLUCENT_PIPELINE, null);
             }
             pipelinesPrecompiled.set(true);
         } catch (Throwable t) {

@@ -5,6 +5,8 @@ import com.google.common.cache.CacheBuilder;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.spm.core.scene.MolangValue;
+
+
 import net.minecraft.client.Minecraft;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -21,12 +23,14 @@ import org.apache.commons.lang3.StringUtils;
 import org.joml.Vector3d;
 
 import java.util.concurrent.ExecutionException;
+
+
 public class ParticleEffectUtil {
     private static final Cache<String, ParticleOptions> particleCache = CacheBuilder.newBuilder().expireAfterAccess(java.time.Duration.ofSeconds(60)).build();
 
     public static boolean canSpawnAnimationParticle(Entity entity, String particleId) throws ExecutionException {
         return particleCache.get(particleId, () ->
-                ParticleArgument.readParticle(new StringReader(particleId), entity.level().registryAccess())) != null;
+                com.micaftic.morpher.util.ParticleOptionsParser.parse(entity.level(), particleId)) != null;
     }
 
     public static void spawnAnimationParticle(Entity entity, String particleId, Vector3d offset, RandomSource random)
@@ -67,7 +71,7 @@ public class ParticleEffectUtil {
 
     private static void spawnParticles(Entity entity, String particleId, Vector3d offset, Vector3d delta, double speed, int count, int lifetime, boolean isAbsolute, RandomSource random) throws ExecutionException, CommandSyntaxException {
         ParticleOptions particleOptions = particleCache.get(particleId, () -> {
-            return ParticleArgument.readParticle(new StringReader(particleId), entity.level().registryAccess());
+            return com.micaftic.morpher.util.ParticleOptionsParser.parse(entity.level(), particleId);
         });
 
         if (particleOptions == null) {

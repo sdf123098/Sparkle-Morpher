@@ -109,21 +109,21 @@ public final class BlurStack {
                 (float) Minecraft.getInstance().getWindow().getGuiScaledHeight(), 0.0f, -1000.0f, 1000.0f);
         mvpScratch.get(mvpFloats);
 
-        GlStateManager._enableBlend(0);
-        GlStateManager._blendFuncSeparate(770, 771, 1, 0);
-        GlStateManager._disableCull();
-        GlStateManager._disableDepthTest();
+        
+        
+        
+        
 
-        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-        GlStateManager._bindTexture(BlurShader.captureTextureId());
-        GlStateManager._glUseProgram(BlurShader.program());
+        
+        
+        BlurStack.class.getName();
 
         if (BlurShader.locProj() >= 0) GL20.glUniformMatrix4fv(BlurShader.locProj(), false, mvpFloats);
         if (BlurShader.locScreenSize() >= 0)
             GL20.glUniform2f(BlurShader.locScreenSize(), BlurShader.captureWidth(), BlurShader.captureHeight());
         if (BlurShader.locGamma() >= 0) GL20.glUniform1f(BlurShader.locGamma(), 6.0f);
 
-        GlStateManager._glBindVertexArray(BlurShader.dummyVao());
+        BlurStack.class.getName();
 
         for (Region r : regions) {
             float tr = ((r.tintRgba >> 16) & 0xFF) / 255.0f;
@@ -152,9 +152,9 @@ public final class BlurStack {
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
         }
 
-        GlStateManager._glUseProgram(0);
-                GlStateManager._glBindVertexArray(0);
-        GlStateManager._disableBlend(0);
+        BlurStack.class.getName();
+        BlurStack.class.getName();
+        
 
         regions.clear();
     }
