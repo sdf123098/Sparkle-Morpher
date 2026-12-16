@@ -292,4 +292,22 @@ public final class HostAnimationStepBudget {
         this.lastTargetSteps = 0;
         this.lastExecutedSteps = 0;
     }
+
+    /**
+     * Model switch / state rebuild: make {@code nowNanos} the first clock position this evaluator can
+     * advance from. No debt from an older mirror or a failed transaction survives, and the adaptive
+     * floor is cleared for the new cost profile. The returned clamp asks for zero catch-up steps.
+     */
+    public Clamp reanchor(long nowNanos, long frameId) {
+        this.lastFrameId = frameId;
+        this.lastClampedNanos = nowNanos;
+        this.configuredCeiling = 0;
+        this.overStreak = 0;
+        this.insideStreak = 0;
+        this.adaptedDown = false;
+        this.lastDroppedPerFrame = 0L;
+        this.lastTargetSteps = 0;
+        this.lastExecutedSteps = 0;
+        return new Clamp(nowNanos, 0L, 0L, false, false);
+    }
 }

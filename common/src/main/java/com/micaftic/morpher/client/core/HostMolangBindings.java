@@ -915,6 +915,12 @@ public final class HostMolangBindings {
             "ysm.bone_pivot_abs", "ysm.bone_rot", "ysm.bone_pos", "ysm.bone_scale",
             // Physics filters: their argument list carries a per-frame scalar, so the key never repeats.
             "query.mod.ysm.first_order", "query.mod.ysm.second_order",
+            // Side-effect calls: the core stamps occurrence (effect queue position) into Call, so the
+            // exact key changes with every particle already queued in the same controller scope.
+            // The provider returns true without dispatching; dispatch still happens once, only after
+            // the frame commits, from EffectCommand. This removes the 8 whole-frame re-evaluations.
+            "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds",
+            "ysm.particle", "ysm.abs_particle",
             // ctrl.*: pure functions of (event, arguments), scope-independent.
             "ctrl.hold", "ctrl.use", "ctrl.swing", "ctrl.armor", "ctrl.ride");
 

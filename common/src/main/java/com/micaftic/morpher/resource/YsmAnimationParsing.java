@@ -89,7 +89,8 @@ public final class YsmAnimationParsing {
                     for (Map.Entry<String, JsonElement> sfxEntry : sfxObj.entrySet()) {
                         RawYsmModel.RawSoundEffect sfx = new RawYsmModel.RawSoundEffect();
                         sfx.timestamp = Float.parseFloat(sfxEntry.getKey());
-                        sfx.effectName = YsmJsonSupport.getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
+                        sfx.effectName = sfxEntry.getValue().isJsonPrimitive() ? sfxEntry.getValue().getAsString()
+                                : YsmJsonSupport.getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
                         anim.soundEffects.add(sfx);
                     }
                 }
