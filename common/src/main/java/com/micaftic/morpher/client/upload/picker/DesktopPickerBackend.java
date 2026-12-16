@@ -115,7 +115,7 @@ public final class DesktopPickerBackend {
         try {
             Class<?> filterClass = Class.forName("javax.swing.filechooser.FileNameExtensionFilter");
             Object filter = filterClass.getConstructor(String.class, String[].class)
-                    .newInstance(FilePickerCoordinator.FILE_FILTER_DESCRIPTION, new String[]{"ysm", "zip", "bbmodel", "gltf", "glb", "figura"});
+                    .newInstance(FilePickerCoordinator.FILE_FILTER_DESCRIPTION, new String[]{"ysm", "mxc", "zip", "bbmodel", "gltf", "glb", "figura"});
             chooserClass.getMethod("setFileFilter", Class.forName("javax.swing.filechooser.FileFilter")).invoke(chooser, filter);
         } catch (Throwable t) {
             FilePickerCoordinator.rememberPickerProbe("Swing file filter unavailable: " + FilePickerCoordinator.safeMessage(t));

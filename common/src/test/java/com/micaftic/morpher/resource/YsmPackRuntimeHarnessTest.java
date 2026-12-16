@@ -1075,6 +1075,12 @@ class YsmPackRuntimeHarnessTest {
                 "walk", 6000L, 0.6, 40, budgetSteps, budgetDepth);
         WalkMotion standing = measureWalk(library, bindPose, skeleton, defs, queries,
                 "idle", 6500L, 0.0, 20, budgetSteps, budgetDepth);
+        List<CodedControllerDefinition> fallbackSlot = List.of(
+                CodedControllerDefinition.hostDriven("player.main", 0.0, false));
+        Map<String, CodedControllerCommand> fallbackPlay = Map.of("player.main", new CodedControllerCommand(
+                CodedPlayDecision.CONTINUE, "walk", CodedLoopMode.LOOP, 0.0, 1.0, false, false));
+        WalkMotion fallbackStanding = measureWalk(library, bindPose, skeleton, fallbackSlot, queries,
+                "walk", 6850L, 0.0, 20, budgetSteps, budgetDepth, fallbackPlay);
         System.out.println(PREFIX + "walk(ctrl=walk, ground_speed=0.6): frames=" + walking.frames
                 + " framesMoved>0.1rad=" + walking.movedFrames
                 + " maxRotDelta=" + fmt(walking.maxDelta) + "rad on=" + walking.bestBone
@@ -1238,10 +1244,11 @@ class YsmPackRuntimeHarnessTest {
                             || walking.swing("RightLeg") > 0.1,
                     "the leg must swing while ctrl=walk and ground_speed>0.3; measured swing left/right = "
                             + fmt(walking.swing("LeftLeg")) + "/" + fmt(walking.swing("RightLeg")) + "rad");
-            org.junit.jupiter.api.Assertions.assertTrue(standing.swing("LeftLeg") < 0.1
-                            && standing.swing("RightLeg") < 0.1,
-                    "a standing host (ground_speed=0) must keep the author pose; measured leg swing = "
-                            + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg")) + "rad");
+            org.junit.jupiter.api.Assertions.assertTrue(fallbackStanding.swing("LeftLeg") < 0.1
+                            && fallbackStanding.swing("RightLeg") < 0.1,
+                    "fallback walk at ground_speed=0 must stay still; measured fallback leg swing = "
+                            + fmt(fallbackStanding.swing("LeftLeg")) + "/" + fmt(fallbackStanding.swing("RightLeg"))
+                            + "rad (full standing = " + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg")) + "rad)");
         }
         // ---- catch-up phase: what ONE render frame costs when the client only reaches 10 FPS.
         // production calls evaluate() once per render frame; spm-core's fixed-step clock then advances

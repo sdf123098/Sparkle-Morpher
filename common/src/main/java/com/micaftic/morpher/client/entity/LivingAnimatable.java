@@ -304,6 +304,15 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends SpmEntity
     }
 
     @Override
+    protected @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime resolveCoreClipRuntime() {
+        ModelAssembly assembly = getModelAssembly();
+        if (assembly == null || assembly.getAnimationBundle() == null) {
+            return null;
+        }
+        return assembly.getAnimationBundle().getCoreClipRuntime();
+    }
+
+    @Override
     protected java.util.Collection<String> collectTrackedLocatorBones() {
         ModelAssembly assembly = getModelAssembly();
         if (assembly == null || assembly.getAnimationBundle() == null) {

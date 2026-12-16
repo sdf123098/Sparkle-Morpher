@@ -18,6 +18,7 @@ import com.micaftic.morpher.resource.bbmodel.ImportedHumanoidNormalizer;
 import com.micaftic.morpher.resource.bbmodel.LocatorInference;
 import com.micaftic.morpher.resource.bundle.AnimationMapper;
 import com.micaftic.morpher.resource.bundle.GeometryBaker;
+import com.micaftic.morpher.resource.bundle.TextureDecoder;
 import com.micaftic.morpher.resource.models.AuthorInfo;
 import com.micaftic.morpher.resource.models.GeometryDescription;
 import com.micaftic.morpher.resource.models.MainModelInfo;
@@ -115,18 +116,18 @@ public final class CoreModelImporter {
         raw.footer = new RawYsmModel.RawFooter();
 
         if (source.kind() == dev.spm.core.api.ModelSourceKind.YSM_V3_CONTAINER) {
-            var adapted = MxcSceneAdapter.apply(document.metadata(), raw);
+            var adapted = MxcSceneAdapter.apply(source, raw);
             LocatorInference.ensureElytraLocator(geometry);
             LocatorInference.ensureHandLocators(geometry);
             var capabilities = AnimationCapabilityProfile.fromSummary(source.summary().orElse(null));
-            return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, true),
-                    List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
-                    capabilities, adapted, null);
+            return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, true, null),
+                List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
+                capabilities, adapted, null);
         }
         BbmodelAnimationLibrary library = source.animationLibrary();
-        RawYsmModel.RawAnimationFile animationFile = CoreAnimationAdapter.adaptToFile(document, library);
+        RawYsmModel.RawAnimationFile animationFile = CoreClipRuntime.metadataOnlyFile(library);
         if (!animationFile.animations.isEmpty()) {
-            raw.mainEntity.animationFiles.put(CoreAnimationAdapter.ANIMATION_FILE_KEY, animationFile);
+            raw.mainEntity.animationFiles.put(CoreClipRuntime.ANIMATION_FILE_KEY, animationFile);
         }
 
         // 控制器：内核 BbmodelControllerLibrary 保住的作者状态机（含作者权重与作者混合/脚本字段）。
@@ -169,10 +170,27 @@ public final class CoreModelImporter {
         ImportedActionPresetInstaller.ensureVanillaFallbackAnimations(raw);
         ImportedHumanoidNormalizer.putImportedRouletteDefaults(raw);
         applyFiguraPayload(raw, source);
+        applyCoreArchivePayload(raw, source);
 
-        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, false),
+        CoreClipRuntime clipRuntime = CoreClipRuntime.of(document, library);
+        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, false, clipRuntime),
                 List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
-                capabilities, controllers, CoreClipRuntime.of(document, library));
+                capabilities, controllers, clipRuntime);
+    }
+
+    /** Preserves Core source bytes for C6 cache round-trips via YSMBinarySerializer/Deserializer. */
+    private static void applyCoreArchivePayload(RawYsmModel raw, CoreModelSource source) {
+        byte[] bytes = source.sourceBytes();
+        if (bytes == null || bytes.length == 0) {
+            return;
+        }
+        String sourceName = source.sourceName() != null ? source.sourceName() : "model.bbmodel";
+        raw.coreArchiveBytes = bytes;
+        raw.coreArchiveSourceName = sourceName;
+        raw.functionFiles.put(CoreClipRuntime.CACHE_ARCHIVE_BYTES_KEY,
+                new RawYsmModel.RawDataFile("", bytes));
+        raw.functionFiles.put(CoreClipRuntime.CACHE_ARCHIVE_NAME_KEY,
+                new RawYsmModel.RawDataFile("", sourceName.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     /** figura 归档字节交给运行时桥（Lua 姿态修正）用——与 legacy 链写入的字段一致。 */
@@ -185,7 +203,8 @@ public final class CoreModelImporter {
     }
 
     private static ClientModelInfo buildBundle(RawYsmModel raw, CoreTextureBinder.BoundTextures textures,
-                                               String modelId, AnimationCapabilityProfile capabilities, boolean mxc) {
+                                               String modelId, AnimationCapabilityProfile capabilities, boolean mxc,
+                                               @org.jetbrains.annotations.Nullable CoreClipRuntime clipRuntime) {
         RawYsmModel.RawGeometry geometry = raw.mainEntity.mainModel;
         GeometryDescription context = textures.description();
         Map<String, String> parentMap = CoreGeometryBaker.parentMap(geometry);
@@ -212,6 +231,9 @@ public final class CoreModelImporter {
                 // 只有内核导入的模型才有实测能力；内建预设/兜底动作不挂，避免把「模型没有 cue」
                 // 错读成「这条预设 clip 没有 cue」。
                 clip.setCapabilities(isCoreClip(entry.getKey()) ? capabilities : null);
+                if (isCoreClip(entry.getKey()) && clipRuntime != null && clipRuntime.contains(animation.name)) {
+                    clip.setCoreRuntime(clipRuntime);
+                }
                 clips.put(animation.name, clip);
             }
             if (!clips.isEmpty()) {
@@ -243,6 +265,7 @@ public final class CoreModelImporter {
         MainModelData mainModelData = new MainModelData(
                 new BuiltModel[]{mainMesh, armMesh}, animations, controllerSets,
                 textureMap, handLocators, modelId);
+        mainModelData.setCoreClipRuntime(clipRuntime);
 
         ModelMetadata info = mxc
                 ? com.micaftic.morpher.resource.bundle.GuiConfigMapper.buildModelInfo(raw)
@@ -254,12 +277,45 @@ public final class CoreModelImporter {
         return new ClientModelInfo(mainModelData,
                 new com.micaftic.morpher.client.core.HostAnimationAssets.ProjectileBundleSpec[0],
                 new com.micaftic.morpher.client.core.HostAnimationAssets.VehicleBundleSpec[0],
-                extraResources, info, new LinkedHashMap<>(), Map.copyOf(textures.textures()));
+                extraResources, info, buildAvatarTextures(raw, modelId), buildExtraTextures(raw, textures));
+    }
+
+    private static Map<String, OuterFileTexture> buildAvatarTextures(RawYsmModel raw, String modelId) {
+        Map<String, OuterFileTexture> avatars = new LinkedHashMap<>();
+        if (raw.metadata != null && raw.metadata.authors != null) {
+            for (RawYsmModel.RawMetadata.Author author : raw.metadata.authors) {
+                if (author == null || author.avatarImage == null || author.avatarImage.data == null) {
+                    continue;
+                }
+                byte[] png = TextureDecoder.toPng(author.avatarImage.data, author.avatarImage.format,
+                        author.avatarImage.width, author.avatarImage.height);
+                String name = (author.avatarImage.name != null && !author.avatarImage.name.isBlank())
+                        ? author.avatarImage.name : author.name;
+                if (name != null && !name.isBlank()) {
+                    avatars.put(name, new OuterFileTexture(png, modelId));
+                }
+            }
+        }
+        return avatars;
+    }
+
+    private static Map<String, OuterFileTexture> buildExtraTextures(
+            RawYsmModel raw, CoreTextureBinder.BoundTextures bound) {
+        Map<String, OuterFileTexture> result = new LinkedHashMap<>(bound.textures());
+        if (raw.properties != null && raw.properties.backgroundImages != null) {
+            for (RawYsmModel.RawImage img : raw.properties.backgroundImages) {
+                if (img != null && img.name != null && !img.name.isEmpty() && img.data != null) {
+                    byte[] png = TextureDecoder.toPng(img.data, img.format, img.width, img.height);
+                    result.put(img.name, new OuterFileTexture(png, img.name));
+                }
+            }
+        }
+        return Map.copyOf(result);
     }
 
     /** 动画文件键是否来自内核（只有它带实测能力；vanilla 兜底/轮盘预设是宿主自造）。 */
     private static boolean isCoreClip(String animationFileKey) {
-        return CoreAnimationAdapter.ANIMATION_FILE_KEY.equals(animationFileKey);
+        return CoreClipRuntime.ANIMATION_FILE_KEY.equals(animationFileKey);
     }
 
     /**
