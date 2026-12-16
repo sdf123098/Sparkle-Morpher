@@ -32,6 +32,7 @@ public final class MemoryModelParser {
 
     public enum Kind {
         YSM,
+        MXC,
         ZIP,
         BBMODEL,
         BEDROCK_GEO,
@@ -44,6 +45,7 @@ public final class MemoryModelParser {
 
     public static Kind detectKind(String fileName) {
         String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".mxc")) return Kind.MXC;
         if (lower.endsWith(".ysm")) return Kind.YSM;
         if (lower.endsWith(".zip") || lower.endsWith(".figura")) return Kind.ZIP;
         if (lower.endsWith(".bbmodel")) return Kind.BBMODEL;
@@ -64,7 +66,7 @@ public final class MemoryModelParser {
         return switch (detectKind(fileName)) {
             case YSM -> parseYsm(data, fileName);
             case ZIP -> parseZip(data, fileName);
-            case BBMODEL -> CoreModelImporter.importModel(data, fileName);
+            case BBMODEL, MXC -> CoreModelImporter.importModel(data, fileName);
             case BEDROCK_GEO -> parseBedrockGeo(data, fileName);
             case GLTF -> throw new IllegalArgumentException(
                     "glTF must be parsed through the glTF pipeline: " + fileName);

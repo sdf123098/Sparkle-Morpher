@@ -621,6 +621,16 @@ public final class ModernPlayerModelScreenController {
         return ClientModelManager.getModelContext(modelId).orElse(null);
     }
 
+    /** Passive render lookup: never schedules parsing or refreshes residency. */
+    public ModelAssembly residentAssemblyOrNull(String modelId) {
+        return ClientModelManager.residentAssemblyOrNull(modelId);
+    }
+
+    /** Explicit user gesture (250 ms card hover): starts the manager's single-flight load. */
+    public void requestPreviewLoad(String modelId) {
+        ClientModelManager.getModelContext(modelId);
+    }
+
     public boolean isAuthModel(String modelId) {
         return ClientModelManager.isAuthModel(modelId);
     }
@@ -1118,7 +1128,7 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     /** 去掉导入文件名末尾的模型扩展名（原 Screen 内 {@code stripImportExtension}）。 */
     static String stripImportExtension(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
+        for (String extension : new String[]{".ysm", ".mxc", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
             if (lower.endsWith(extension)) {
                 return fileName.substring(0, fileName.length() - extension.length());
             }
