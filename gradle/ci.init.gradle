@@ -9,8 +9,11 @@ def useUpstream = { repositories ->
                 repo.url = new URI('https://libraries.minecraft.net/')
             } else if (address.startsWith('https://maven.aliyun.com/repository/gradle-plugin')) {
                 repo.url = new URI('https://plugins.gradle.org/m2/')
-            } else if (address.startsWith('https://maven.aliyun.com/repository/')) {
-                repo.url = new URI('https://repo.maven.apache.org/maven2/')
+            } else if (address.startsWith('https://maven.aliyun.com/repository/') ||
+                    address == 'https://repo.maven.apache.org/maven2' ||
+                    address == 'https://repo.maven.apache.org/maven2/') {
+                // Resolve Central through its Google mirror to avoid shared runner HTTP 429s.
+                repo.url = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
             }
         }
     }
