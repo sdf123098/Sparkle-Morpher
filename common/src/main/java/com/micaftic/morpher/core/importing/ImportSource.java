@@ -8,7 +8,7 @@ import java.util.Objects;
 public record ImportSource(String fileName, Format format, Kind kind, Path authorizedRoot) {
     public enum Kind { PICKED_BYTES, DOWNLOADED_BYTES, LOCAL_PATH, ARCHIVE_ENTRY }
 
-    public enum Format { YSM, ZIP, BBMODEL, BEDROCK_GEOMETRY, GLTF, GLB }
+    public enum Format { YSM, MXC, ZIP, BBMODEL, BEDROCK_GEOMETRY, GLTF, GLB }
 
     public ImportSource {
         if (fileName == null || fileName.isBlank()) throw new IllegalArgumentException("fileName is required");
@@ -29,6 +29,7 @@ public record ImportSource(String fileName, Format format, Kind kind, Path autho
 
     public static Format formatFromName(String fileName) {
         String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".mxc")) return Format.MXC;
         if (lower.endsWith(".ysm")) return Format.YSM;
         if (lower.endsWith(".zip") || lower.endsWith(".figura")) return Format.ZIP;
         if (lower.endsWith(".bbmodel")) return Format.BBMODEL;

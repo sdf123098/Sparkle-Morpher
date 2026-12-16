@@ -14,7 +14,7 @@ import java.util.concurrent.CompletableFuture;
  * 过滤器模式、回退顺序与错误抑制（suppressed）行为原样保留。
  */
 public final class DesktopPickerBackend {
-    private static final String FILE_FILTER_PATTERN = "*.ysm;*.zip;*.bbmodel;*.gltf;*.glb;*.figura";
+    private static final String FILE_FILTER_PATTERN = "*.ysm;*.mxc;*.zip;*.bbmodel;*.gltf;*.glb;*.figura";
 
     static boolean tryStartJvmFileDialog() {
         if (FilePickerCoordinator.isAndroidRuntime()) {

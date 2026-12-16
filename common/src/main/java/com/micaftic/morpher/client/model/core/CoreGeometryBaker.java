@@ -207,7 +207,7 @@ public final class CoreGeometryBaker {
      */
     static boolean ysmBoneSpace(ModelDocument document) {
         String format = document.sourceFormat() == null ? "" : document.sourceFormat().toLowerCase(java.util.Locale.ROOT);
-        return format.startsWith("bedrock");
+        return format.startsWith("bedrock") || format.equals("ysm-v3");
     }
 
     /** 骨骼名 → 父骨名的表（{@code GeometryBaker} 的 locator / partMask 判定需要）。 */

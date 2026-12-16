@@ -92,6 +92,9 @@ public final class CoreModelImporter {
     /** 已打开的内核句柄 → 宿主模型（句柄仍由调用方持有并关闭）。 */
     public static Assembly assemble(CoreModelSource source, String requestedModelId) {
         ModelDocument document = source.document();
+        if (source.kind() == dev.spm.core.api.ModelSourceKind.YSM_V3_CONTAINER) {
+            for (String note : source.diagnostics()) YesSteveModel.LOGGER.warn("[SM-MXC] {}", note);
+        }
         String modelId = (requestedModelId == null || requestedModelId.isBlank())
                 ? defaultModelId(document, source.sourceName()) : requestedModelId;
 
@@ -111,6 +114,15 @@ public final class CoreModelImporter {
         raw.mainEntity.textures.putAll(textures.rawTextures());
         raw.footer = new RawYsmModel.RawFooter();
 
+        if (source.kind() == dev.spm.core.api.ModelSourceKind.YSM_V3_CONTAINER) {
+            var adapted = MxcSceneAdapter.apply(document.metadata(), raw);
+            LocatorInference.ensureElytraLocator(geometry);
+            LocatorInference.ensureHandLocators(geometry);
+            var capabilities = AnimationCapabilityProfile.fromSummary(source.summary().orElse(null));
+            return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, true),
+                    List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
+                    capabilities, adapted, null);
+        }
         BbmodelAnimationLibrary library = source.animationLibrary();
         RawYsmModel.RawAnimationFile animationFile = CoreAnimationAdapter.adaptToFile(document, library);
         if (!animationFile.animations.isEmpty()) {
@@ -158,7 +170,7 @@ public final class CoreModelImporter {
         ImportedHumanoidNormalizer.putImportedRouletteDefaults(raw);
         applyFiguraPayload(raw, source);
 
-        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities),
+        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, false),
                 List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
                 capabilities, controllers, CoreClipRuntime.of(document, library));
     }
@@ -173,7 +185,7 @@ public final class CoreModelImporter {
     }
 
     private static ClientModelInfo buildBundle(RawYsmModel raw, CoreTextureBinder.BoundTextures textures,
-                                               String modelId, AnimationCapabilityProfile capabilities) {
+                                               String modelId, AnimationCapabilityProfile capabilities, boolean mxc) {
         RawYsmModel.RawGeometry geometry = raw.mainEntity.mainModel;
         GeometryDescription context = textures.description();
         Map<String, String> parentMap = CoreGeometryBaker.parentMap(geometry);
@@ -232,8 +244,12 @@ public final class CoreModelImporter {
                 new BuiltModel[]{mainMesh, armMesh}, animations, controllerSets,
                 textureMap, handLocators, modelId);
 
-        ModelMetadata info = buildMetadata(raw, geometry, textureMap);
-        ExtraResourceBundleSpec extraResources = new ExtraResourceBundleSpec(
+        ModelMetadata info = mxc
+                ? com.micaftic.morpher.resource.bundle.GuiConfigMapper.buildModelInfo(raw)
+                : buildMetadata(raw, geometry, textureMap);
+        ExtraResourceBundleSpec extraResources = !raw.functionFiles.isEmpty()
+                ? com.micaftic.morpher.resource.bundle.ClientModelBundleAssembler.buildExtraResources(raw)
+                : new ExtraResourceBundleSpec(
                 new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
         return new ClientModelInfo(mainModelData,
                 new com.micaftic.morpher.client.core.HostAnimationAssets.ProjectileBundleSpec[0],
@@ -359,7 +375,7 @@ public final class CoreModelImporter {
             // 只剥「文件扩展名」后缀：作者写的 identifier（例如 bedrock 的 geometry.model）不是文件名，
             // 原样保留，否则宿主模型 id 会与作者给出的标识漂移。
             String lower = tail.toLowerCase(java.util.Locale.ROOT);
-            for (String suffix : new String[]{".geo.json", ".bbmodel", ".figura", ".json"}) {
+            for (String suffix : new String[]{".geo.json", ".mxc", ".bbmodel", ".figura", ".json"}) {
                 if (lower.endsWith(suffix)) {
                     tail = tail.substring(0, tail.length() - suffix.length());
                     break;
@@ -371,7 +387,7 @@ public final class CoreModelImporter {
         }
         String name = sourceName == null ? "model" : sourceName;
         String lowerName = name.toLowerCase(java.util.Locale.ROOT);
-        for (String suffix : new String[]{".geo.json", ".bbmodel", ".figura", ".json"}) {
+        for (String suffix : new String[]{".geo.json", ".mxc", ".bbmodel", ".figura", ".json"}) {
             if (lowerName.endsWith(suffix)) {
                 return name.substring(0, name.length() - suffix.length());
             }
