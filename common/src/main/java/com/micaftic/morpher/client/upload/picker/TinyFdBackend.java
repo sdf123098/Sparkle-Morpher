@@ -72,13 +72,15 @@ public final class TinyFdBackend {
         java.nio.ByteBuffer bbmodelPattern = (java.nio.ByteBuffer) memUTF8.invoke(null, "*.bbmodel");
         java.nio.ByteBuffer gltfPattern = (java.nio.ByteBuffer) memUTF8.invoke(null, "*.gltf");
         java.nio.ByteBuffer glbPattern = (java.nio.ByteBuffer) memUTF8.invoke(null, "*.glb");
-        Object filters = memAllocPointer.invoke(null, 5);
+        java.nio.ByteBuffer mxcPattern = (java.nio.ByteBuffer) memUTF8.invoke(null, "*.mxc");
+        Object filters = memAllocPointer.invoke(null, 6);
         try {
             pointerPut.invoke(filters, 0, ysmPattern);
             pointerPut.invoke(filters, 1, zipPattern);
             pointerPut.invoke(filters, 2, bbmodelPattern);
             pointerPut.invoke(filters, 3, gltfPattern);
             pointerPut.invoke(filters, 4, glbPattern);
+            pointerPut.invoke(filters, 5, mxcPattern);
             return (String) open.invoke(null,
                     Component.translatable("gui.sparkle_morpher.import.title").getString(),
                     "",
@@ -94,6 +96,7 @@ public final class TinyFdBackend {
                 memFreeBuffer.invoke(null, bbmodelPattern);
                 memFreeBuffer.invoke(null, gltfPattern);
                 memFreeBuffer.invoke(null, glbPattern);
+                memFreeBuffer.invoke(null, mxcPattern);
             }
         }
     }

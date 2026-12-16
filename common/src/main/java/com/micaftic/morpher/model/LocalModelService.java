@@ -449,6 +449,7 @@ public final class LocalModelService {
     private static RawYsmModel parseUploadedModel(byte[] raw, String source, LocalModelScanner.Kind importKind) throws Exception {
         return switch (importKind) {
             case YSM -> parseBinaryModel(raw, source);
+            case MXC -> com.micaftic.morpher.client.model.core.CoreModelImporter.importModel(raw, source);
             case ZIP -> parseArchiveModel(raw, source);
             case BBMODEL -> parseBbModelImport(raw, source);
             case GLTF, GLB -> throw new IllegalArgumentException("glTF uploads are client-local only for now: " + source);

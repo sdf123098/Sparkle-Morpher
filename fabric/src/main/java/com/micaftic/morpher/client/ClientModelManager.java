@@ -419,6 +419,24 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
        return Optional.ofNullable(assembly);
     }
 
+    /**
+     * Pure read for card artwork, placeholders and catalogs. Unlike {@link #getModelContext}, it
+     * never schedules parsing, never refreshes the LRU timestamp and never unwraps a lazy shell.
+     * Only a fully resident assembly is returned.
+     */
+    public static @Nullable ModelAssembly residentAssemblyOrNull(String id) {
+        String modelKey = LocalModelCatalog.canonicalKey(id);
+        if (modelKey == null) {
+            return null;
+        }
+        ModelAssembly assembly = RESIDENCY.assemblies().get(modelKey);
+        if (assembly == null || assembly instanceof LazyModelAssembly
+                || !assembly.getPresentationCapabilities().runtimeResident()) {
+            return null;
+        }
+        return assembly;
+    }
+
     public static boolean isModelLoadPending(String modelId) {
         String modelKey = LocalModelCatalog.canonicalKey(modelId);
         if (modelKey == null) {
@@ -2225,7 +2243,4 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
     public static int getPendingModelCount() {
         return pendingModelQueue.size();
     }
-
-    
-
 }

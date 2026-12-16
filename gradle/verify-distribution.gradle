@@ -205,6 +205,8 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
     description = 'Audits the exact remapped/NeoForge release JAR selected by its archiveFile provider.'
     inputs.file(finalJarFile)
     inputs.file(distributionAuditFile)
+    def embeddedCoreVersion = project.ext.spmCoreEmbeddedVersion
+    inputs.property('embeddedCoreVersion', embeddedCoreVersion)
     inputs.files(distributionBuildScripts)
     inputs.property('distribution', distributionName)
     inputs.property('modVersion', distributionProjectVersion)
@@ -243,6 +245,22 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             def registeredEmbedded = auditAllowlist.registeredEmbeddedLibraries[repoTag]
             if (registeredEmbedded == null) throw new GradleException("No embedded-library allowlist registered for ${repoTag}")
             def buildScripts = distributionBuildScripts.findAll { it.isFile() }.collect { it.getText('UTF-8') }
+            // The JSON inventory covers the 16 legacy modules. Core 1.4.0 also ships MXC.
+            if (embeddedCoreVersion == '1.4.0') {
+                def legacyCore = registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }
+                if (legacyCore.size() != 16) throw new GradleException("Invalid legacy Core inventory for ${repoTag}")
+                legacyCore.each { coordinate ->
+                    String module = coordinate.substring('dev.spm.core:'.length())
+                    def previous = registeredEmbedded.patterns.findAll { pattern -> (module + '-1.3.24.jar') ==~ pattern }
+                    if (previous.size() != 1) throw new GradleException("Missing or ambiguous Core pattern for ${coordinate}")
+                    registeredEmbedded.patterns.removeAll(previous)
+                }
+                registeredEmbedded.coordinates.add('dev.spm.core:format-mxc')
+                registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }.each { coordinate ->
+                    String module = coordinate.substring('dev.spm.core:'.length())
+                    registeredEmbedded.patterns.add('^' + java.util.regex.Pattern.quote(module + '-' + embeddedCoreVersion + '.jar') + '$')
+                }
+            }
             registeredEmbedded.coordinates.each { coordinate ->
                 if (!buildScripts.any { it.contains(coordinate.toString()) }) {
                     throw new GradleException("Embedded dependency ${coordinate} has no source build declaration for ${repoTag}")

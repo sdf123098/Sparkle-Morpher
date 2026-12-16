@@ -139,7 +139,7 @@ public final class ResourceImportCoordinator {
     }
 
     static void removeSiblingModelFiles(Path customRoot, String modelId, Path keepTarget) throws IOException {
-        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
+        for (String extension : new String[]{".ysm", ".mxc", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
             Path sibling = ModelStoragePaths.custom().resolve(modelId + extension).toAbsolutePath().normalize();
             if (sibling.startsWith(customRoot) && !sibling.equals(keepTarget)) {
                 Files.deleteIfExists(sibling);
@@ -152,6 +152,7 @@ public final class ResourceImportCoordinator {
         if (lower.endsWith(".zip")) {
             return ".zip";
         }
+        if (lower.endsWith(".mxc")) return ".mxc";
         if (lower.endsWith(".bbmodel")) {
             return ".bbmodel";
         }
@@ -169,7 +170,7 @@ public final class ResourceImportCoordinator {
 
     static String stripKnownImportExtension(String modelId) {
         String lower = modelId == null ? "" : modelId.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
+        for (String extension : new String[]{".ysm", ".mxc", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
             if (lower.endsWith(extension)) {
                 return modelId.substring(0, modelId.length() - extension.length());
             }

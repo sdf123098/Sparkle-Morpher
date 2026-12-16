@@ -259,6 +259,7 @@ public class ModernPlayerModelScreen extends Screen {
     private String previewModelId = "";
     private String previewTextureId = "";
     private String pendingModelApplyId;
+    private final LazyCardHoverGate cardHoverGate = new LazyCardHoverGate();
     /**
      * 1.2.7 §24.7：本屏的服务层。所有对底层系统（资源站网络、下载队列、导入/上传会话、
      * 模型目录读写、配置持久化）的调用都经此转发 —— Screen 不再直接操作底层系统。
@@ -723,6 +724,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public void removed() {
+        this.cardHoverGate.clear();
         peerInvitationDraft = "";
         if (peerInvitationBox != null) peerInvitationBox.setValue("");
         if (cloudIdentityFlow != null) cloudIdentityFlow.invalidate();
@@ -1222,13 +1224,11 @@ public class ModernPlayerModelScreen extends Screen {
         }
         CloudModelPage page = cloudGridPage(w, h);
         java.util.List<CloudAssetSummary> pageEntries = visible.subList(page.start(), page.end());
-        boolean thumbnailCards = gridMode(w, h) == ModelPickerLayout.GridMode.CARDS;
-        if (thumbnailCards)
-            com.micaftic.morpher.cloud.client.CloudThumbnailService.request(
-                    CloudClientRuntime.state(this.controller.cloudInstanceId()), pageEntries);
-        this.controller.requestCloudPreviews(thumbnailCards
-                ? com.micaftic.morpher.cloud.client.CloudThumbnailService.withoutReadyThumbnails(pageEntries)
-                : pageEntries);
+        // Cloud browsing is thumbnail-only in both grids. Real-time previews used to materialize
+        // every visible non-public row (and the whole page in LIST mode). Model bytes now start
+        // only on the explicit apply click below, never in a frame loop.
+        com.micaftic.morpher.cloud.client.CloudThumbnailService.request(
+                CloudClientRuntime.state(this.controller.cloudInstanceId()), pageEntries);
         g.enableScissor(x, y, x + w, y + h);
         if (gridMode(w, h) == ModelPickerLayout.GridMode.CARDS) {
             ModelPickerLayout.Cards cards = ModelPickerLayout.cards(w, h, visible.size(), denseModelToolbar());
@@ -1297,7 +1297,7 @@ public class ModernPlayerModelScreen extends Screen {
         int coverH = artwork.coverHeight(ch,ModelPickerLayout.nameBandH(ch));
         int nameH = ch-coverH;
         roundedFill(g,cx,cy,cw,ch,UiElementLayout.CARD_RADIUS,selected?CARD_SELECT:hover?CARD_BASE_HOVER:CARD_BASE);
-        ModelAssembly assembly = this.controller.assemblyOrNull(modelId);
+        ModelAssembly assembly = this.controller.residentAssemblyOrNull(modelId);
         OuterFileTexture thumbnail = com.micaftic.morpher.cloud.client.CloudThumbnailService.texture(entry.ref());
         if (thumbnail != null && drawCoverImage(g, thumbnail, cx, cy, cw, coverH)) {
             // Static Cloud card image: no model bytes were downloaded for this card.
@@ -1582,6 +1582,10 @@ public class ModernPlayerModelScreen extends Screen {
     private void renderStandardModelCardFace(GuiGraphics g, ModelEntry entry, int slot, int cx, int cy, int cw, int ch,
                                              boolean hover, boolean selected, AbstractTexture fallbackCover) {
         boolean folder = entry.folder(), locked = !folder && entry.locked();
+        if (!folder && !locked && !entry.modelId().isBlank()
+                && this.cardHoverGate.update(entry.modelId(), hover, System.nanoTime())) {
+            this.controller.requestPreviewLoad(entry.modelId());
+        }
         var artwork = folder || locked || entry.modelId().isBlank() ? ModelCardArtwork.NONE : modelCardArtwork(entry.modelId());
         int coverH = artwork.coverHeight(ch, ModelPickerLayout.nameBandH(ch));
         int nameH = ch - coverH;
@@ -1631,7 +1635,7 @@ public class ModernPlayerModelScreen extends Screen {
      */
     private void renderCardMonster(GuiGraphics g,int slot,String modelId,int cx,int cy,int cw,int ch,int coverH,boolean hover,boolean selected){
         if(cw<18||coverH<26)return;
-        ModelAssembly assembly=this.controller.assemblyOrNull(modelId);
+        ModelAssembly assembly=this.controller.residentAssemblyOrNull(modelId);
         if(assembly==null){drawCardLoading(g,cx,cy,cw,coverH);return;}
         var assets=assembly.getTextureRegistry();
         renderCardStage(g,cx+1,cy+1,cw-2,coverH-2);
@@ -1641,7 +1645,9 @@ public class ModernPlayerModelScreen extends Screen {
         int canvasH=art.canvasHeightForCard(ch,coverH);
         drawCardArtwork(g,assets.getGuiBackground(),cx+1,cy+1,cw-2,canvasH-2);
         int figureH=frame.figureHeight(canvasH,coverH);
-        if(!assembly.getPresentationCapabilities().cardPreviewAvailable()||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
+        if(!com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.liveCardPreviewEnabled()
+                ||!assembly.getPresentationCapabilities().cardPreviewAvailable()
+                ||!renderCardFigure(g,slot,modelId,assembly,cx,cy,cw,figureH,hover,selected))
             drawIconScaled(g,IconGlyph.MODEL,cx+cw/2-7,cy+coverH/2-7,14);
         drawCardArtwork(g,assets.getGuiForeground(),cx+1,cy+1,cw-2,canvasH-2);
     }
@@ -1651,7 +1657,7 @@ public class ModernPlayerModelScreen extends Screen {
         synchronized(CARD_ARTWORK){return CARD_ARTWORK.computeIfAbsent(texture,key->ModelCardArtwork.read(outer.getResourceData()));}
     }
     private ModelCardArtwork modelCardArtwork(String modelId){
-        var assembly=controller.assemblyOrNull(modelId);
+        var assembly=controller.residentAssemblyOrNull(modelId);
         if(assembly==null)return ModelCardArtwork.NONE;
         var assets=assembly.getTextureRegistry();
         var art=cardArtwork(assets.getGuiForeground());
@@ -1827,7 +1833,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void renderModelDetails(GuiGraphics g,int mx,int my,int x,int y,int w,int h,float partialTick){
         glassPanel(g,x,y,w,h);drawMuted(g,Component.translatable("gui.sparkle_morpher.ui.preview"),x+6,y+7);
-        ModelAssembly assembly=selectedAssembly();
+        ModelAssembly assembly=this.controller.residentAssemblyOrNull(STATE.selectedModelId);
         if(assembly==null){drawMuted(g,Component.literal(trim(Component.translatable("gui.sparkle_morpher.model_panel.select_model").getString(),w-12)),x+6,y+24);return;}
         var d=ModelDetailLayout.measure(y,h,w,false);
         renderSelectedModelPreview(g,assembly,STATE.selectedModelId,x+5,d.previewY(),w-10,d.previewHeight(),mx,my,partialTick);

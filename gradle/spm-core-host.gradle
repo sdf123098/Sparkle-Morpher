@@ -35,6 +35,10 @@ def coreModules = ['dev.spm.core:acceleration-api', 'dev.spm.core:api', 'dev.spm
                    'dev.spm.core:format-ysm', 'dev.spm.core:native-jni', 'dev.spm.core:parser',
                    'dev.spm.core:render-cpu', 'dev.spm.core:runtime', 'dev.spm.core:scene',
                    'dev.spm.core:script-lua']
+if (coreVersion == '1.4.0') {
+    coreModules.add('dev.spm.core:format-mxc')
+}
+ext.spmCoreEmbeddedVersion = coreVersion
 def verificationArtifacts = configurations.create('spmCoreVerification') {
     canBeConsumed = false
     canBeResolved = true
@@ -51,11 +55,15 @@ coreModules.each { module ->
 def expectedCoreHashes = corePin.sha256.collectEntries { module, hash ->
     [("${module}-${coreVersion}.jar".toString()): hash.toString()]
 }
+def expectedCoreNames = coreModules.collect { it.substring(it.indexOf(':') + 1) + '-' + coreVersion + '.jar' } as Set
 def verifyCore = tasks.register('verifySpmCoreArtifacts') {
     group = 'verification'
     inputs.file(rootProject.file('gradle/spm-core-artifacts.json'))
     inputs.files(verificationArtifacts)
     doLast {
+        if ((verificationArtifacts.files*.name as Set) != expectedCoreNames) {
+            throw new GradleException("Unexpected Core module inventory for ${coreVersion}")
+        }
         if (localCoreRepo != null) {
             // A local Core tree is by definition not the pinned artifact, so its hashes cannot
             // match. The override is explicit and logged; the release path below still enforces

@@ -127,6 +127,7 @@ public final class CoreModelSource implements AutoCloseable {
      * {@link PackageClassifier#classify(Set)}。**宿主不再自己做任何条目名判定。**
      */
     public static ModelSourceKind classify(byte[] data, String sourceName) {
+        if (entryName(sourceName).toLowerCase(java.util.Locale.ROOT).endsWith(".mxc")) return ModelSourceKind.YSM_V3_CONTAINER;
         if (data != null && isZipMagic(data)) {
             try {
                 return PackageClassifier.read(data, DecodePolicy.localModel()).kind();
@@ -161,7 +162,7 @@ public final class CoreModelSource implements AutoCloseable {
             // V3D：**实验性**。宿主没有 v3d 的几何投影保证（未做双跑对照），只是原样交给内核
             // AUTO 适配器；导入成功不等于渲染语义正确。UI/日志可见性由 CoreModelImporter 的
             // 「experimental route」告警承担。
-            case V3D_PACKAGE, UNKNOWN -> HostRoute.KERNEL_AS_IS;
+            case YSM_V3_CONTAINER, V3D_PACKAGE, UNKNOWN -> HostRoute.KERNEL_AS_IS;
         };
     }
 
@@ -249,7 +250,8 @@ public final class CoreModelSource implements AutoCloseable {
                     selected = model;
                     continue;
                 }
-                if (compareModels(candidate, selected.asset().document(), model.key(), selected.key()) < 0) {
+                if (kind == ModelSourceKind.YSM_V3_CONTAINER ? model.key().equals("main")
+                        : compareModels(candidate, selected.asset().document(), model.key(), selected.key()) < 0) {
                     selected = model;
                 }
             }
@@ -305,6 +307,7 @@ public final class CoreModelSource implements AutoCloseable {
      */
     private static FormatHint hintFor(ModelSourceKind kind, String entryName) {
         return switch (kind) {
+            case YSM_V3_CONTAINER -> FormatHint.YSM_V3;
             case BBMODEL_PROJECT, BBMODEL_PACK -> FormatHint.BBMODEL;
             case FIGURA_AVATAR, FIGURA_NBT -> FormatHint.FIGURA;
             case V3D_PACKAGE, UNKNOWN -> {
