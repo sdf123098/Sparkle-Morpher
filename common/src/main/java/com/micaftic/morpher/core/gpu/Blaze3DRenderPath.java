@@ -1,91 +1,96 @@
 package com.micaftic.morpher.core.gpu;
 
-//Pending port: implement Impl with vanilla GUI pass boundary hooks
-
 import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.core.render.Blaze3D26_2Capability;
 import com.micaftic.morpher.core.render.SmGraphicsBackend;
 import com.micaftic.morpher.core.render.SmGraphicsBackendDetector;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import net.minecraft.client.renderer.texture.TextureHandle;
-import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
-import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalDouble;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Official Blaze3D/Vulkan GPU model renderer.
+ * Official Blaze3D GPU model renderer shared by OpenGL and Vulkan on Minecraft 26.4.
+ *
+ * <p>Both backends bind the official {@code TEXEL_BUFFER} channel
+ * ({@code RGBA32_FLOAT}, {@code USAGE_UNIFORM_TEXEL_BUFFER}) with the shared
+ * {@code samplerBuffer}/{@code texelFetch} vertex shader. A model is split
+ * statically into pages of at most {@link Blaze3DBonePages#MAX_BONES_PER_PAGE}
+ * bones. Each page draw binds that page's texel buffer and passes its base
+ * index through a 4-byte push constant; model size never selects the CPU path.</p>
  */
 public final class Blaze3DRenderPath {
     private static final AtomicBoolean warnedIncompleteDrawPath = new AtomicBoolean(false);
     private static final AtomicBoolean warnedRuntimeFailure = new AtomicBoolean(false);
-    private static final Map<BuiltModel, Blaze3DModelMesh> meshCache = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final AtomicBoolean warnedLegacyStorage = new AtomicBoolean(false);
+    private static final Map<BuiltModel, Blaze3DModelMesh> meshCache =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
-    /**
-     * {@code DynamicTransforms.ModelOffset} is this path's only carrier for the packed
-     * {@code OverlayTexture} coordinate, and the bone-skin fragment stage samples {@code Sampler1} from
-     * {@code int(round(ModelOffset.x))}.
-     *
-     * <p>Zeroing it (the 2026-12-08 "no model offset" fix) broke that channel: the fragment stage then
-     * sampled overlay texel {@code (0, 0)}, which is the overlay atlas' damage-flash red, so every model
-     * came out flushed red. The invariant that keeps the carrier safe is that no shader used by
-     * {@link Blaze3DBoneSkinPipeline} reads {@code ModelOffset} as a translation — every transform comes
-     * from the bone matrices. A future pipeline that pulls in a vanilla position snippet has to move the
-     * overlay to its own channel before reusing {@code ModelOffset}.</p>
-     */
     private static final AtomicBoolean warnedStaleDynamicTransform = new AtomicBoolean(false);
-    private static final AtomicBoolean reportedStorageDraw = new AtomicBoolean();
+    private static final AtomicBoolean reportedTexelDraw = new AtomicBoolean();
+    private static final ThreadLocal<ByteBuffer> PAGE_BASE_BUFFER =
+            ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(Integer.BYTES).order(ByteOrder.nativeOrder()));
 
     private Blaze3DRenderPath() {
     }
 
     public static boolean isEnabled() {
+        if (!Blaze3DBoneStorageMode.isTexelEnabled()) {
+            if (warnedLegacyStorage.compareAndSet(false, true)) {
+                GpuDebugLog.warn("Bone storage mode '{}' selects the explicit CPU rollback path; "
+                                + "set -D{}=texel for GPU texel skinning",
+                        Blaze3DBoneStorageMode.configuredValue(), Blaze3DBoneStorageMode.PROPERTY);
+            }
+            return false;
+        }
         var render = ConfigPolicies.render();
         if (!render.useGpuRenderer() || render.useCompatibilityRenderer()) {
             return false;
         }
-        // 2026-12-14：OpenGL 后端也走 Blaze3D（骨骼数据改走 uniform texel buffer，两端通用）。
-        // raw GpuRenderPath 在 26.x 上本来就是死路径（hasSubmitContext 恒真），这条统一路径
-        // 让两种后端共用同一份 blaze3d_bone_skin 着色器，发光语义不会再分叉。
         var graphics = ConfigPolicies.graphics();
         return graphics.backendMode() != com.micaftic.morpher.core.render.SmRenderBackendMode.VANILLA_PIPELINE_ONLY
                 && graphics.backendMode() != com.micaftic.morpher.core.render.SmRenderBackendMode.DISABLED_GPU_ACCELERATION;
     }
 
-    /** Legacy alias kept for compatibility; Blaze3D/Vulkan GPU rendering is now official. */
+    /** Legacy alias kept for compatibility; Blaze3D GPU rendering is now official. */
     public static boolean isExperimentalEnabled() {
         return isEnabled();
     }
 
     public static boolean hasStableGraphicsApi() {
-        Blaze3D26_2Capability.Report report = Blaze3D26_2Capability.report();
+        return hasStableGraphicsApi(Blaze3D26_2Capability.report())
+                && Blaze3DBoneStorage.supports(Blaze3DBoneStorage.DESCRIPTOR_TYPE,
+                Blaze3DBoneStorage.FORMAT, Blaze3DBoneStorage.USAGE);
+    }
+
+    static boolean hasStableGraphicsApi(Blaze3D26_2Capability.Report report) {
         return report.stableGraphicsApiPresent()
                 && report.createBufferPresent()
                 && report.compilePipelinePresent()
@@ -93,161 +98,168 @@ public final class Blaze3DRenderPath {
                 && report.drawIndexedPresent();
     }
 
-    /** Prepare/upload a separate bone snapshot before Minecraft starts executing feature passes. */
+    private static boolean vulkanBackend() {
+        return SmGraphicsBackendDetector.currentBackend() == SmGraphicsBackend.VULKAN;
+    }
+
+    /**
+     * Prepare/upload a separate bone snapshot before Minecraft starts executing feature passes.
+     * Vulkan uses frame-fenced arena slices; OpenGL rotates whole per-page buffers per draw.
+     */
     public static PreparedDraw prepare(BuiltModel model, PoseStack.Pose pose, float[] boneParams,
             float[] stateBuffer, int renderPartMask, int packedLight, int packedOverlay,
             float r, float g, float b, float a, Identifier texture, boolean translucent,
             com.micaftic.morpher.client.render.ModelRendererBridge.BoneRenderPass bonePass, boolean outline) {
-        if (!isEnabled() || model == null || texture == null) return null;
+        if (!isEnabled() || model == null || texture == null || model.bakedBones == null || model.bakedBones.isEmpty()) return null;
         try {
             RenderSystem.assertOnRenderThread();
+            if (!hasStableGraphicsApi()) return null;
             Blaze3DModelMesh mesh = getOrBuildMesh(model);
             if (mesh == null) return null;
-            ByteBuffer bones = mesh.perFrameBoneBuffer;
-            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer, packedLight, bones, bonePass)) return null;
             Minecraft mc = Minecraft.getInstance();
-            var modelTexture = mc.getTextureManager().getTexture(texture);
+            TextureHandle modelTexture = mc.getTextureManager().getTexture(texture);
             var overlayTexture = mc.gameRenderer.overlayTexture();
             var lightmap = mc.gameRenderer.lightmap();
             if (modelTexture == null || modelTexture.textureView() == null || modelTexture.sampler() == null
-                    || overlayTexture == null || overlayTexture.getTextureView() == null || lightmap == null) return null;
-            bones.position(0);
-            long boneBytes = (long) model.bakedBones.size() * 144L;
-            long boneOffset;
-            GpuBuffer glBone = null;
-            if (useTexelBoneBuffer()) {
-                // GL：每 draw 一块独立 buffer，offset 恒 0（texel buffer 不吃切片偏移）。
-                // 缓冲由 mesh 的 4 槽位轮换持有并择机释放，见 Blaze3DModelMesh#rotateGlBoneBuffer。
-                final ByteBuffer boneSnapshot = bones;
-                glBone = mesh.rotateGlBoneBuffer(() -> RenderSystem.getDevice().createBuffer(
-                        () -> "spm-bone-gl", VulkanBoneStorage.bufferUsage(), boneSnapshot));
-                boneOffset = 0L;
-            } else {
-                boneOffset = VulkanBoneArena.allocate(boneBytes);
-                if (boneOffset < 0L) {
-                    // Arena unavailable or this frame overflowed: CPU skinning takes over this draw.
-                    return null;
-                }
-                VulkanBoneArena.upload(boneOffset, bones);
+                    || overlayTexture == null || overlayTexture.getTextureView() == null || lightmap == null) {
+                return null;
             }
-            return new PreparedDraw(mesh, boneOffset, boneBytes, glBone, new Vector4f(r, g, b, a), packedOverlay, modelTexture, modelTexture.sampler(), overlayTexture.getTextureView(), lightmap, renderPartMask,
-                    materialPipeline(translucent, outline),
-                    new com.mojang.renderpearl.util.ScissorState());
+            int boneCount = model.bakedBones.size();
+            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer,
+                    packedLight, mesh.perFrameBoneBuffer, bonePass)) {
+                return prepareCpuFallback(boneCount);
+            }
+            ByteBuffer bones = mesh.perFrameBoneBuffer;
+            bones.position(0);
+            BoneBindings bindings = uploadBonePages(mesh, bones, boneCount);
+            if (bindings == null) {
+                return prepareCpuFallback(boneCount);
+            }
+            RenderPipeline pipeline = outline
+                    ? Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE
+                    : translucent ? translucentPipeline() : opaquePipeline();
+            return new PreparedDraw(mesh, bindings, new Vector4f(r, g, b, a), packedOverlay,
+                    modelTexture.textureView(), modelTexture.sampler(), overlayTexture.getTextureView(),
+                    lightmap, renderPartMask, pipeline, new com.mojang.renderpearl.util.ScissorState());
         } catch (Throwable failure) {
-            com.micaftic.morpher.YesSteveModel.LOGGER.error("[SM-VULKAN-SSBO] prepare failed; GPU skinning chain was not accepted", failure);
-            return null;
+            com.micaftic.morpher.YesSteveModel.LOGGER.error(
+                    "[SM-TEXEL-BONE] prepare failed; GPU skinning chain was not accepted", failure);
+            return prepareCpuFallback(model.bakedBones.size());
         }
     }
 
-    /**
-     * 当前后端该用哪一对管线。
-     *
-     * <p>Vulkan 走 SSBO 版（{@code blaze3d_bone_skin}，主机侧用 VK10 扩展开 storage buffer）；
-     * OpenGL 走 texel-buffer 版（{@code blaze3d_bone_skin_texel}，{@code samplerBuffer} + {@code texelFetch}）。
-     * 两条路的记录布局、varying、片元着色器完全相同，只有骨骼数据的读取方式不同。</p>
-     */
-    private static boolean useTexelBoneBuffer() {
-        return SmGraphicsBackendDetector.currentBackend() != SmGraphicsBackend.VULKAN;
-    }
-
-    private static void unused(){
-        // Legacy OIT API removed. Deferred path binds the executing RenderPass subpass.
-    }
     private static RenderPipeline opaquePipeline() {
-        return useTexelBoneBuffer()
-                ? Blaze3DBoneSkinPipeline.GL_PIPELINE
-                : Blaze3DBoneSkinPipeline.PIPELINE;
+        return Blaze3DBoneSkinPipeline.PIPELINE;
     }
 
     private static RenderPipeline translucentPipeline() {
-        return useTexelBoneBuffer()
-                ? Blaze3DBoneSkinPipeline.GL_TRANSLUCENT_PIPELINE
-                : Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE;
+        return Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE;
     }
 
     private static boolean isTranslucentPipeline(RenderPipeline pipeline) {
-        return pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE
-                || pipeline == Blaze3DBoneSkinPipeline.GL_TRANSLUCENT_PIPELINE;
+        return pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE;
     }
 
-    private static void commitOit(RenderPass pass, net.minecraft.client.renderer.oit.OitStage stage) {
-        // The old OitPipelineSet is gone; use the executing vanilla OIT subpass and pipeline.
+    private static final class BoneBindings {
+        final GpuBufferSlice[] pages;
+
+        BoneBindings(GpuBufferSlice[] pages) {
+            this.pages = pages;
+        }
     }
-    private static RenderPipeline materialPipeline(boolean translucent, boolean outline) {
-        return outline ? Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE : translucent ? translucentPipeline() : opaquePipeline();
+
+    private static ByteBuffer pageSlice(ByteBuffer source, int byteOffset, int byteLength) {
+        ByteBuffer duplicate = source.duplicate();
+        duplicate.position(byteOffset);
+        duplicate.limit(Math.addExact(byteOffset, byteLength));
+        ByteBuffer slice = duplicate.slice();
+        slice.order(source.order());
+        return slice;
     }
-    public static int materialKey(boolean translucent, boolean outline) { return outline ? 2 : translucent ? 1 : 0; }
-    public static int drawNative(BuiltModel model, PoseStack.Pose pose, float[] params, float[] state, int mask, int light, int overlay, float r, float g, float b, float a, Identifier texture, boolean translucent, RenderPass pass, net.minecraft.client.renderer.oit.OitStage stage) {
-        return 0;
+
+    private static BoneBindings uploadBonePages(Blaze3DModelMesh mesh, ByteBuffer bones, int boneCount) {
+        int pages = Blaze3DBonePages.pageCount(boneCount);
+        if (pages <= 0 || pages > mesh.pageCount || boneCount != mesh.boneCount) {
+            return null;
+        }
+        GpuBufferSlice[] slices = new GpuBufferSlice[pages];
+        if (vulkanBackend()) {
+            for (int page = 0; page < pages; page++) {
+                int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                long offset = VulkanBoneArena.allocate(pageBytes);
+                if (offset < 0L) {
+                    GpuDebugLog.warn("Texel bone upload skipped: Vulkan arena could not serve page {}/{}",
+                            page + 1, pages);
+                    return null;
+                }
+                VulkanBoneArena.upload(offset, pageSlice(bones,
+                        Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes));
+                GpuBufferSlice slice = VulkanBoneArena.slice(offset, pageBytes);
+                if (slice == null) {
+                    return null;
+                }
+                slices[page] = slice;
+            }
+        } else {
+            GpuBuffer[] created = mesh.rotateGlBoneBuffers(pages, page -> {
+                int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                ByteBuffer pageData = pageSlice(bones,
+                        Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                String label = "spm-bone-texel-gl-p" + page;
+                return RenderSystem.getDevice().createBuffer(
+                        () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
+            });
+            for (int page = 0; page < pages; page++) {
+                slices[page] = created[page].slice();
+            }
+        }
+        return new BoneBindings(slices);
     }
-    public static int drawPrepared(RenderPass pass, int handle) { return 0; }
-    public static PreparedDraw finishPrepared(int handle) { return null; }
-    public static void endOitSubpass(PreparedDraw draw) { }
-    public static void disposePrepared(int handle) { }
 
     public static final class PreparedDraw implements AutoCloseable {
         private final Blaze3DModelMesh mesh;
-        /** Byte range inside the current frame's {@link VulkanBoneArena} slot. */
-        private long boneOffset;
-        private long boneBytes;
-        /**
-         * OpenGL 后端的骨骼缓冲：**每个 draw 一块独立 buffer**。
-         *
-         * <p>GL 的 uniform texel buffer 是按整个 texture view 绑定的，{@code glTexBuffer} 不吃 arena 切片
-         * 的 byte offset（Vulkan 的 storage buffer 描述符吃）。用 arena 切片时，第二个及之后的 draw
-         * 会从缓冲开头读骨矩阵 —— 实测表现就是载具飘到天上、发饰碎成一团。
-         * 独立 buffer 让 offset 恒为 0，两端语义一致；Vulkan 仍走 arena（零回归）。</p>
-         */
-        private GpuBuffer glBone;
+        private final BoneBindings bindings;
         private final Matrix4f preparePhaseModelView = new Matrix4f();
-        private Vector4f color;
-        /** Per-entity {@code OverlayTexture} coordinates; travels in {@code ModelOffset.x}. */
-        private int packedOverlay;
-        /** Scratch for the {@code ModelOffset} channel — never a position offset for this path. */
-        private Vector3f modelOffset = new Vector3f();
-        private GpuTextureView texture;
-        private GpuTextureView overlay, lightmap;
-        private GpuSampler sampler;
-        private int partMask;
-        private RenderPipeline pipeline;
-        private com.mojang.renderpearl.util.ScissorState scissor;
+        private final Vector4f color;
+        private final int packedOverlay;
+        private final Vector3f modelOffset = new Vector3f();
+        private final GpuTextureView texture, overlay, lightmap;
+        private final GpuSampler sampler;
+        private final Blaze3DBoneTelemetry.DrawLedger ledger;
+        private final int partMask;
+        private final RenderPipeline pipeline;
+        private final com.mojang.renderpearl.util.ScissorState scissor;
 
-        private PreparedDraw(Blaze3DModelMesh mesh, long boneOffset, long boneBytes, GpuBuffer glBone,
-                Vector4f color, int packedOverlay, TextureHandle texture, GpuSampler sampler,
-                GpuTextureView overlay, GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
+        private PreparedDraw(Blaze3DModelMesh mesh, BoneBindings bindings, Vector4f color,
+                int packedOverlay, GpuTextureView texture, GpuSampler sampler, GpuTextureView overlay,
+                GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
                 com.mojang.renderpearl.util.ScissorState scissor) {
-            this.mesh = mesh; this.boneOffset = boneOffset; this.boneBytes = boneBytes; this.glBone = glBone;
-            this.color = color; this.packedOverlay = packedOverlay; this.texture = texture.textureView();
-            this.sampler = sampler; this.overlay = overlay; this.lightmap = lightmap;
-            this.partMask = partMask; this.pipeline = pipeline; this.scissor = scissor;
+            this.mesh = mesh;
+            this.bindings = bindings;
+            this.color = color;
+            this.packedOverlay = packedOverlay;
+            this.texture = texture;
+            this.sampler = sampler;
+            this.overlay = overlay;
+            this.lightmap = lightmap;
+            this.partMask = partMask;
+            this.ledger = new Blaze3DBoneTelemetry.DrawLedger(mesh.boneCount);
+            this.pipeline = pipeline;
+            this.scissor = scissor;
         }
-        /**
-         * Records the model-view matrix of the <em>prepare</em> phase for the staleness diagnostic.
-         *
-         * <p>The matrix is deliberately not used for the draw any more: the model-view stack is per-pass
-         * state (the level pass pushes the camera rotation onto it, and GUI/out-of-frame passes replace
-         * it), so a capture taken while MC prepares feature groups can belong to a different pass than
-         * the one that ends up executing the geometry. Drawing with it rotated/translated the model by
-         * the wrong camera — visible as a model that sinks into the ground or lies flat whenever the
-         * camera looks down, which is the reported Blaze3D-GPU symptom.</p>
-         */
+
         public void prepareView() {
             preparePhaseModelView.set(RenderSystem.getModelViewMatrixCopy());
         }
 
         public void drawInto(RenderPass pass, net.minecraft.client.renderer.oit.OitStage stage) {
-            if (false) {
+            if (stage != null) {
                 if (mesh.hasTranslucentIndices(partMask)) {
-                    drawPass(pass, Blaze3DBoneSkinPipeline.GL_PIPELINE, stage, true);
+                    drawPass(pass, Blaze3DBoneSkinPipeline.oitPipeline(stage), stage, true);
                 }
                 return;
             }
             if (isTranslucentPipeline(pipeline)) {
-                // Vanilla draws a translucent entity texture in two complementary passes: the opaque
-                // texels through the cutout program, then the blended texels through the translucent
-                // one. Because quads are partitioned by bake-time UV alpha analysis, the cutout pass
-                // draws all quads (preserving opaque texels inside partially-translucent quads) while
-                // the no-cull translucent pass draws only quads that actually contain translucent texels.
                 drawPass(pass, opaquePipeline(), null, false);
                 if (mesh.hasTranslucentIndices(partMask)) {
                     drawPass(pass, translucentPipeline(), null, true);
@@ -257,46 +269,46 @@ public final class Blaze3DRenderPath {
             }
         }
 
-        /** GL 用独立 buffer（offset 恒 0），Vulkan 用 arena 切片。 */
-        private com.mojang.renderpearl.api.buffers.GpuBufferSlice boneSlice() {
-            return this.glBone != null
-                    ? this.glBone.slice()
-                    : VulkanBoneArena.slice(this.boneOffset, this.boneBytes);
-        }
-
-        private void drawPass(RenderPass pass, RenderPipeline activePipeline, net.minecraft.client.renderer.oit.OitStage stage, boolean translucentOnly) {
-            var compiled = RenderSystem.getCompiledPipeline(activePipeline, pass.activeSubpass());
-            pass.setPipeline(compiled);
+        private void drawPass(RenderPass pass, RenderPipeline activePipeline,
+                net.minecraft.client.renderer.oit.OitStage stage, boolean translucentOnly) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(activePipeline, pass.activeSubpass()));
+            ledger.beginPass();
+            if (scissor.enabled()) pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
+            else pass.disableScissor();
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(), this.color, new Vector3f(this.packedOverlay, 0f, 0f), IDENTITY_MATRIX));
-            pass.setUniform(VulkanBoneStorage.NAME, boneSlice());
-            pass.setUniform("Sampler0", this.texture, this.sampler);
-            pass.setUniform("Sampler1", this.overlay, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            pass.setUniform("Sampler2", this.lightmap, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
+            if (warnedStaleDynamicTransform.compareAndSet(false, true)
+                    && !preparePhaseModelView.equals(modelView)) {
+                GpuDebugLog.warn("Blaze3D dynamic transform captured at prepare time differed from the "
+                        + "executing pass; drawing with the execute-time matrix (prepare={}, execute={})",
+                        preparePhaseModelView, modelView);
+            }
+            modelOffset.set(packedOverlay, 0f, 0f);
+            pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
+                    modelView, color, modelOffset, IDENTITY_MATRIX));
+            var clamp = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            pass.setUniform("Sampler0", texture, sampler);
+            pass.setUniform("Sampler1", overlay, clamp);
+            pass.setUniform("Sampler2", lightmap, clamp);
             pass.setVertexBuffer(0, mesh.vertexSlice());
             pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-            drawMeshParts(pass, mesh, partMask, translucentOnly);
-            VulkanBoneStorage.drawPhase(stage != null ? "oit_" + stage : activePipeline == Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE ? "outline" : isTranslucentPipeline(activePipeline) ? "translucent" : "opaque");
-            VulkanBoneStorage.ssboDrawSubmitted();
-        }
-        private void stageDraw(Matrix4f view, Vector4f color, int overlay, GpuBufferSlice bones,
-                GpuTextureView textured, GpuTextureView light, GpuSampler sampler, boolean translucentOnly) {
-            // Each batch reuses this descriptor holder only by replacing all draw parameters before it emits a command.
-            this.color = color; this.overlay = textured; this.packedOverlay = overlay;
-            this.lightmap = light; this.scissor = new com.mojang.renderpearl.util.ScissorState(); this.glBone = null;
-            this.sampler = sampler; this.boneOffset = 0; this.boneBytes = bones.length();
-            this.preparePhaseModelView.set(view);
-        }
-        /**
-         * The {@link VulkanBoneArena} owns the whole frame's bone storage and publishes a single fence
-         * at the frame boundary, so a single draw no longer retires a buffer. The method stays because
-         * the feature renderer keeps a symmetric cleanup loop.
-         */
-        public void closeWithSharedFence(VulkanBoneBufferPool.SharedFence sharedFence) {
-            if (sharedFence != null) sharedFence.release();
+            drawMeshParts(pass, mesh, partMask, translucentOnly, bindings, ledger);
         }
 
-        @Override public void close() { }
+        @Override
+        public void close() {
+            Blaze3DBoneTelemetry.Completion result = ledger.finish();
+            Blaze3DBoneTelemetry.Submission submission = result.gpuSubmission(mesh.boneCount);
+            if (submission == null) {
+                cpuFallback(mesh.boneCount);
+            } else {
+                Blaze3DBoneTelemetry.recordGpuSubmission(submission);
+                if (reportedTexelDraw.compareAndSet(false, true)) {
+                    com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                            "[SM-TEXEL-BONE] official texel buffer GPU skinning draw submitted {}", submission.diagnosticLine());
+                }
+            }
+        }
     }
 
     public static boolean tryRender(
@@ -316,105 +328,119 @@ public final class Blaze3DRenderPath {
         }
         if (!hasStableGraphicsApi()) {
             if (warnedIncompleteDrawPath.compareAndSet(false, true)) {
-                GpuDebugLog.warn("Blaze3D render path unavailable: stable 26.2 graphics API probe failed");
+                GpuDebugLog.warn("Blaze3D render path unavailable: stable 26.4 graphics API probe failed");
             }
             return false;
         }
 
+        int boneCount = model != null && model.bakedBones != null ? model.bakedBones.size() : 0;
         try {
             RenderSystem.assertOnRenderThread();
             Minecraft mc = Minecraft.getInstance();
             GpuDevice device = RenderSystem.getDevice();
-            if (mc == null || device == null || model.bakedBones == null || model.bakedBones.isEmpty()) {
+            if (mc == null || device == null || boneCount == 0) {
                 return false;
             }
-
-            // Precompile both skinning pipelines once, off the first-draw hot path.
             Blaze3DBoneSkinPipeline.precompile(device);
-
             Blaze3DModelMesh mesh = getOrBuildMesh(model);
             if (mesh == null) {
-                return false;
+                return cpuFallback(boneCount);
             }
-
             int drawCount = mesh.indexDrawCount(renderPartMask);
-            if (drawCount <= 0 && (renderPartMask == 0 || renderPartMask == 3 || (mesh.partMask3Count + mesh.partMask3TransCount) <= 0)) {
-                GpuDebugLog.warn("Blaze3D render path fallback: drawCount={} partMask={} meshIndices={} pm1={} pm2={} pm3={}",
-                        drawCount, renderPartMask, mesh.indexCount, mesh.partMask1Count, mesh.partMask2Count, mesh.partMask3Count);
-                return false;
+            if (drawCount <= 0) {
+                GpuDebugLog.warn("Blaze3D render path fallback: drawCount={} partMask={} meshIndices={}",
+                        drawCount, renderPartMask, mesh.indexCount);
+                return cpuFallback(boneCount);
             }
 
-            ByteBuffer boneBuf = mesh.perFrameBoneBuffer;
-            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer, packedLight, boneBuf)) {
-                GpuDebugLog.warn("Blaze3D render path fallback: bone matrix update failed bones={} boneParamsLen={}",
-                        model.bakedBones.size(), boneParams == null ? -1 : boneParams.length);
-                return false;
-            }
-
-            boneBuf.position(0);
-            long boneBytes = (long) model.bakedBones.size() * 144L;
-            long boneOffset;
-            GpuBuffer glBone = null;
-            if (useTexelBoneBuffer()) {
-                // GL：独立 buffer + offset 恒 0；槽位由 mesh 轮换持有（见 Blaze3DModelMesh#rotateGlBoneBuffer）。
-                final ByteBuffer boneSnapshot = boneBuf;
-                glBone = mesh.rotateGlBoneBuffer(() -> device.createBuffer(
-                        () -> "spm-bone-gl", VulkanBoneStorage.bufferUsage(), boneSnapshot));
-                boneOffset = 0L;
-            } else {
-                boneOffset = VulkanBoneArena.allocate(boneBytes);
-                if (boneOffset < 0L) {
-                    GpuDebugLog.warn("Blaze3D render path fallback: bone arena unavailable "
-                            + "(frame not open or overflowed)");
-                    return false;
-                }
-                VulkanBoneArena.upload(boneOffset, boneBuf);
-            }
-
-            CommandEncoder encoder = device.createCommandEncoder();
-
-            var modelTexture = mc.getTextureManager().getTexture(textureLocation);
-            if (modelTexture == null || modelTexture.textureView() == null || modelTexture.sampler() == null) return false;
+            TextureHandle modelTexture = mc.getTextureManager().getTexture(textureLocation);
             OverlayTexture overlayTexture = mc.gameRenderer.overlayTexture();
             GpuTextureView overlayTextureView = overlayTexture == null ? null : overlayTexture.getTextureView();
             GpuTextureView lightmapTextureView = mc.gameRenderer.lightmap();
             GpuSampler clampSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             RenderTarget target = mc.gameRenderer.mainRenderTarget();
-            if (overlayTextureView == null || lightmapTextureView == null || clampSampler == null
-                    || target == null || target.getColorTextureView() == null || target.getDepthTextureView() == null) return false;
-            var boneSlice = glBone != null ? glBone.slice() : VulkanBoneArena.slice(boneOffset, boneBytes);
-            // Emit immediately into the frame's main pass rather than retaining feature closures.
+            if (modelTexture == null || modelTexture.textureView() == null || modelTexture.sampler() == null
+                    || overlayTextureView == null || lightmapTextureView == null || clampSampler == null
+                    || target == null || target.getColorTextureView() == null || target.getDepthTextureView() == null) {
+                return cpuFallback(boneCount);
+            }
+
+            ByteBuffer boneBuf = mesh.perFrameBoneBuffer;
+            if (!Blaze3DBoneMatrices.write(model, pose.pose(), pose.normal(), boneParams, stateBuffer,
+                    packedLight, boneBuf)) {
+                GpuDebugLog.warn("Blaze3D render path fallback: bone matrix update failed bones={} boneParamsLen={}",
+                        boneCount, boneParams == null ? -1 : boneParams.length);
+                return cpuFallback(boneCount);
+            }
+            boneBuf.position(0);
+            BoneBindings bindings = uploadBonePages(mesh, boneBuf, boneCount);
+            if (bindings == null) {
+                return cpuFallback(boneCount);
+            }
+
+            CommandEncoder encoder = device.createCommandEncoder();
             RenderPassLayout.Builder layout = RenderPassLayout.builder("spm model frame");
-            layout.withAttachment(target.getColorTexture().getFormat());
-            layout.withSubpass("model");
-            var passDescriptor = com.mojang.renderpearl.api.commands.RenderPassDescriptor.builder(() -> "spm model frame", layout.build());
+            var colorAtt = layout.withAttachment(target.getColorTexture().getFormat());
+            var depthAtt = layout.withAttachment(target.getDepthTexture().getFormat());
+            layout.withSubpass("model").withColorAttachment(colorAtt).withDepthAttachment(depthAtt);
+            var passDescriptor = RenderPassDescriptor.builder(() -> "spm model frame", layout.build());
             passDescriptor.withAttachment(target.getColorTextureView());
+            passDescriptor.withAttachment(target.getDepthTextureView());
+            Blaze3DBoneTelemetry.DrawLedger ledger = new Blaze3DBoneTelemetry.DrawLedger(boneCount);
             try (RenderPass pass = encoder.createRenderPass(passDescriptor.build())) {
+                var dynamicUniform = RenderSystem.getDynamicUniforms().writeTransform(
+                        RenderSystem.getModelViewMatrixCopy(),
+                        new Vector4f(r, g, b, a),
+                        new Vector3f(packedOverlay, 0f, 0f),
+                        IDENTITY_MATRIX
+                );
                 pass.setPipeline(RenderSystem.getCompiledPipeline(opaquePipeline(), pass.activeSubpass()));
+                ledger.beginPass();
                 RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(
-                        RenderSystem.getModelViewMatrixCopy(), new Vector4f(r, g, b, a), new Vector3f(packedOverlay, 0f, 0f), IDENTITY_MATRIX));
-                pass.setUniform(VulkanBoneStorage.NAME, boneSlice);
+                pass.setUniform("DynamicTransforms", dynamicUniform);
                 pass.setUniform("Sampler0", modelTexture.textureView(), modelTexture.sampler());
                 pass.setUniform("Sampler1", overlayTextureView, clampSampler);
                 pass.setUniform("Sampler2", lightmapTextureView, clampSampler);
                 pass.setVertexBuffer(0, mesh.vertexSlice());
                 pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-                drawMeshParts(pass, mesh, renderPartMask, false);
+                drawMeshParts(pass, mesh, renderPartMask, false, bindings, ledger);
                 if (translucentTexture && mesh.hasTranslucentIndices(renderPartMask)) {
                     pass.setPipeline(RenderSystem.getCompiledPipeline(translucentPipeline(), pass.activeSubpass()));
+                    ledger.beginPass();
                     RenderSystem.bindDefaultUniforms(pass);
-                    drawMeshParts(pass, mesh, renderPartMask, true);
+                    pass.setUniform("DynamicTransforms", dynamicUniform);
+                    pass.setUniform("Sampler0", modelTexture.textureView(), modelTexture.sampler());
+                    pass.setUniform("Sampler1", overlayTextureView, clampSampler);
+                    pass.setUniform("Sampler2", lightmapTextureView, clampSampler);
+                    pass.setVertexBuffer(0, mesh.vertexSlice());
+                    pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
+                    drawMeshParts(pass, mesh, renderPartMask, true, bindings, ledger);
                 }
             }
+
+            Blaze3DBoneTelemetry.Submission submission = ledger.finish().gpuSubmission(boneCount);
+            if (submission == null) return cpuFallback(boneCount);
+            Blaze3DBoneTelemetry.recordGpuSubmission(submission);
             return true;
         } catch (Throwable t) {
             if (warnedRuntimeFailure.compareAndSet(false, true)) {
                 GpuDebugLog.warn("Blaze3D render path failed for texture={}: {}: {}; falling back",
                         textureLocation, t.getClass().getSimpleName(), String.valueOf(t.getMessage()));
             }
-            return false;
+            return cpuFallback(boneCount);
         }
+    }
+
+    private static <T> T prepareCpuFallback(int boneCount) {
+        cpuFallback(boneCount);
+        return null;
+    }
+
+    private static boolean cpuFallback(int boneCount) {
+        if (boneCount > 0) {
+            Blaze3DBoneTelemetry.recordCpuFallback(boneCount);
+        }
+        return false;
     }
 
     private static Blaze3DModelMesh getOrBuildMesh(BuiltModel model) {
@@ -429,11 +455,6 @@ public final class Blaze3DRenderPath {
         return mesh;
     }
 
-    /**
-     * 释放指定模型持有的 Blaze3D GPU mesh（租约 revoke），与
-     * {@link OpenGlGpuRenderBackend#release(BuiltModel)} 对称。WeakHashMap 仅能回收 key，
-     * 不会关闭其 GpuBuffer / 直接内存，故模型装配释放时必须显式调用。
-     */
     public static void disposeOwner(BuiltModel model) {
         if (model == null) {
             return;
@@ -444,37 +465,28 @@ public final class Blaze3DRenderPath {
         }
     }
 
-    private static void drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask, boolean translucentOnly) {
-        if (translucentOnly) {
-            drawMeshPartIndices(pass, mesh.translucentIndexStart(renderPartMask), mesh.translucentIndexCount(renderPartMask));
-            if ((renderPartMask == 1 || renderPartMask == 2) && mesh.partMask3TransCount > 0) {
-                drawMeshPartIndices(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-            }
-            return;
-        }
-        if (renderPartMask == 0) {
-            drawMeshPartIndices(pass, 0, mesh.indexCount);
-            return;
-        }
-        if (renderPartMask == 1) {
-            drawMeshPartIndices(pass, mesh.partMask1Start, mesh.partMask1Count);
-            drawMeshPartIndices(pass, mesh.partMask1TransStart, mesh.partMask1TransCount);
-            drawMeshPartIndices(pass, mesh.partMask3Start, mesh.partMask3Count);
-            drawMeshPartIndices(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-        } else if (renderPartMask == 2) {
-            drawMeshPartIndices(pass, mesh.partMask2Start, mesh.partMask2Count);
-            drawMeshPartIndices(pass, mesh.partMask2TransStart, mesh.partMask2TransCount);
-            drawMeshPartIndices(pass, mesh.partMask3Start, mesh.partMask3Count);
-            drawMeshPartIndices(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-        } else if (renderPartMask == 3) {
-            drawMeshPartIndices(pass, mesh.partMask3Start, mesh.partMask3Count);
-            drawMeshPartIndices(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-        }
-    }
+    private static void drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask,
+            boolean translucentOnly, BoneBindings bindings, Blaze3DBoneTelemetry.DrawLedger ledger) {
+        List<Blaze3DDrawPlan.DrawCommand> commands = mesh.drawCommands(renderPartMask, translucentOnly);
+        int boundPage = -1;
+        for (Blaze3DDrawPlan.DrawCommand command : commands) {
+            Blaze3DDrawPlan.submit(command, boundPage, new Blaze3DDrawPlan.PageDrawSink() {
+                @Override public int bindPage(int page, int pageBase) {
+                    pass.setUniform(Blaze3DBoneStorage.NAME, bindings.pages[page]);
+                    ByteBuffer constants = PAGE_BASE_BUFFER.get();
+                    constants.clear();
+                    constants.putInt(pageBase);
+                    constants.flip();
+                    pass.pushConstants(constants);
+                    return ledger == null ? page : ledger.bind(page, pageBase);
+                }
 
-    private static void drawMeshPartIndices(RenderPass pass, int firstIndex, int drawCount) {
-        if (drawCount > 0) {
-            pass.drawIndexed(drawCount, 1, firstIndex, 0, 0);
+                @Override public void drawIndexed(int firstIndex, int indexCount) {
+                    pass.drawIndexed(indexCount, 1, firstIndex, 0, 0);
+                    if (ledger != null) ledger.draw(firstIndex, indexCount);
+                }
+            });
+            boundPage = command.page();
         }
     }
 }

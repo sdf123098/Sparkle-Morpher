@@ -242,13 +242,13 @@ public class GeneralConfig {
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         builder.comment("If rendering errors occur, try turning on this.");
         USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
-        builder.comment("GPU skinning renderer master switch (OpenGL GPU on OpenGL backend, Blaze3D Vulkan GPU on Vulkan backend). Enabled by default (true); also gated by UseCompatibilityRenderer and GraphicsBackendMode.");
+        builder.comment("GPU skinning renderer master switch (Blaze3D on both OpenGL and Vulkan backends). Enabled by default (true); also gated by UseCompatibilityRenderer and GraphicsBackendMode.");
         USE_GPU_RENDERER = builder.define("UseGpuRenderer", true);
         GRAPHICS_BACKEND_MODE = builder.comment("Graphics backend policy. AUTO uses Minecraft's detected device, VANILLA_PIPELINE_ONLY disables raw OpenGL paths, OPENGL_LEGACY_COMPAT permits legacy OpenGL acceleration only on OpenGL, DISABLED_GPU_ACCELERATION disables raw OpenGL acceleration.")
                 .defineEnum("GraphicsBackendMode", SmRenderBackendMode.AUTO);
         DISABLE_RAW_OPENGL_ON_NON_OPENGL = builder.comment("Prevent raw OpenGL probes/renderers when Minecraft is not using an OpenGL backend.")
                 .define("DisableRawOpenGlOnNonOpenGl", true);
-        ENABLE_OPENGL_LEGACY_GPU_RENDERER = builder.comment("Use the raw OpenGL model renderer when the detected backend is OpenGL and UseGpuRenderer is enabled. Zero-allocation SpmCoreBoneMatrixWriter computes the per-frame GPU SSBO bone buffer.")
+        ENABLE_OPENGL_LEGACY_GPU_RENDERER = builder.comment("Retained raw OpenGL policy compatibility switch. Model and preview GPU skinning use the shared Blaze3D render path; this switch does not select a fallback for Blaze3D bone storage.")
                 .define("EnableOpenGlLegacyGpuRenderer", true);
         ENABLE_OPENGL_GUI_BLUR = builder.comment("Allow raw OpenGL GUI blur/shader effects on OpenGL. Disabled by default for Vulkan compatibility.")
                 .define("EnableOpenGlGuiBlur", false);

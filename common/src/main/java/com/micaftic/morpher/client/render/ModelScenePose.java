@@ -123,6 +123,64 @@ public final class ModelScenePose {
         return ReferenceLists.unmodifiable(list);
     }
 
+    // Card portraits omit standalone effects and props. Match whole group names only:
+    // glowing hair, clothing and facial features remain part of the figure.
+    private static final java.util.Set<String> CARD_PROPS = java.util.Set.of(
+            "se", "ysmglowse", "waterse", "swordse", "mswordse", "rightbowserot", "leftbowserot",
+            "summons", "ysmglow_caketurntable", "spear", "bubble", "dead", "crossbowarrow",
+            "leftextra", "rightextra", "backsword", "book");
+    private int[] cardPropOffsets;
+    private int[] staticCardOffsets;
+
+    // The dual-rig static cover has no controller to select the active body,
+    // expression or equipment. Only apply this layout to matching skeletons.
+    private static final java.util.Set<String> DUAL_RIG_EXTRAS = java.util.Set.of(
+            "Root_nobike2", "DG", "meloncoke", "ysmGlow-ex-cn", "dust_main", "EX_cannon",
+            "CCQL-z1", "gear_main", "Spaer-xing", "sword", "gun", "shield", "qingxupeijian",
+            "Face-han", "Facered", "power_chair", "maintenance_station", "6axis", "Filter");
+
+    public boolean hasDualRigCardLayout() {
+        return getBone("Root_nobike") != null && getBone("Root_nobike2") != null
+                && getBone("ysmGlow-ex-cn") != null && getBone("eyes-T1-") != null
+                && getBone("Face-mouth1") != null;
+    }
+
+    public void hideStaticCardProps() {
+        hideCardProps();
+        var bones = geoModel.bakedBones;
+        if (bones == null) return;
+        if (staticCardOffsets == null) {
+            staticCardOffsets = !hasDualRigCardLayout() ? new int[0] : java.util.stream.IntStream
+                    .range(0, Math.min(bones.size(), orderedBones.size()))
+                    .filter(i -> {
+                        String name = bones.get(i).name;
+                        if (name == null) return false;
+                        return DUAL_RIG_EXTRAS.contains(name)
+                                || (name.startsWith("eyes-") && !name.startsWith("eyes-T1-"))
+                                || (name.matches("Face-mouth[0-9]+") && !name.equals("Face-mouth1"));
+                    }).map(i -> i * MATRIX_STRIDE).toArray();
+        }
+        for (int offset : staticCardOffsets) {
+            matrixData[offset + 9] = 1f;
+            matrixData[offset + 10] = 1f;
+        }
+    }
+
+    public void hideCardProps() {
+        if (cardPropOffsets == null) {
+            var bones = this.geoModel.bakedBones;
+            if (bones == null) return;
+            cardPropOffsets = java.util.stream.IntStream.range(0, Math.min(bones.size(), orderedBones.size()))
+                    .filter(i -> bones.get(i).name != null
+                            && CARD_PROPS.contains(bones.get(i).name.toLowerCase(java.util.Locale.ROOT)))
+                    .map(i -> i * MATRIX_STRIDE).toArray();
+        }
+        for (int offset : cardPropOffsets) {
+            matrixData[offset + 9] = 1f;
+            matrixData[offset + 10] = 1f;
+        }
+    }
+
     /** Writes a {@code spm-core} {@link BonePose} into the flat matrix buffer (radians + YSM pixel units). */
     public void writeBonePose(BonePose pose) {
         this.drivenRotationBones.clear();
@@ -138,6 +196,7 @@ public final class ModelScenePose {
         float[] pos = pose.translations();
         float[] scale = pose.scales();
         boolean[] ownHidden = pose.ownHidden();
+        int[] colors = pose.colorsRgba();
         boolean[] childrenHidden = pose.childrenHidden();
         int[] glow = pose.glow();
         List<BuiltModel.BakedBone> bakedBones = this.geoModel.bakedBones;
@@ -176,7 +235,7 @@ public final class ModelScenePose {
                 this.matrixData[o + 7] = 1.0f;
                 this.matrixData[o + 8] = 1.0f;
             }
-            this.matrixData[o + 9] = ownHidden[i] ? 1.0f : 0.0f;
+            this.matrixData[o + 9] = (ownHidden[i] || (colors[i] >>> 24) == 0) ? 1.0f : 0.0f;
             this.matrixData[o + 10] = childrenHidden[i] ? 1.0f : 0.0f;
             // Encode dynamic ysm.bone_glow override into unused absPivotData[i*4+3] slot:
             //   0.0f = static default, -1.0f = explicitly disable static glow, 1.0f..16.0f = glow level 0..15.

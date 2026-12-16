@@ -192,11 +192,14 @@ class SimdAndHudPerfRegressionTest {
     }
 
     @Test
-    void vulkanBoneStorageTracksSsboDrawsInDiagnostics() {
-        com.micaftic.morpher.core.gpu.VulkanBoneStorage.ssboDrawSubmitted();
-        com.micaftic.morpher.core.gpu.VulkanBoneStorage.ssboDrawCompleted();
-        String diag = com.micaftic.morpher.core.gpu.VulkanBoneStorage.diagnostics();
-        assertTrue(diag.contains("ssbo_gpu_draws="), "diagnostics must report ssbo_gpu_draws");
-        assertTrue(diag.contains("fence_completed_ssbo_snapshots="), "diagnostics must report fence_completed_ssbo_snapshots");
+    void boneTelemetryReportsTexelPagesAndZeroFallbackForGpuSubmissions() {
+        com.micaftic.morpher.core.gpu.Blaze3DBoneTelemetry.resetForTests();
+        var submission = com.micaftic.morpher.core.gpu.Blaze3DBoneTelemetry.recordGpuSubmission(8_000);
+        String diag = com.micaftic.morpher.core.gpu.Blaze3DBoneTelemetry.diagnostics();
+        assertTrue(diag.contains("bone_count=8000"), "diagnostics must report bone_count");
+        assertTrue(diag.contains("texel_pages=2"), "diagnostics must report texel_pages");
+        assertTrue(diag.contains("texel_buffer_bytes="), "diagnostics must report texel_buffer_bytes");
+        assertTrue(diag.contains("cpu_skin_fallbacks=0"), "GPU submission must report zero CPU fallbacks");
+        assertEquals(0, submission.cpuSkinFallbacks());
     }
 }

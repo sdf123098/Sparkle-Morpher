@@ -131,7 +131,9 @@ final class CardPreviewRefreshBudget {
         }
         if (slots > 0 && slot >= 0 && slot < slots) {
             lastRefreshedSlot = slot;
-            cursor = (slot + 1) % slots;
+            if (Math.floorMod(slot - start, slots) < Math.min(slots, maxRefreshesThisFrame)) {
+                cursor = (slot + 1) % slots;
+            }
         }
     }
 
@@ -143,11 +145,22 @@ final class CardPreviewRefreshBudget {
         return cursor;
     }
 
-    static long dynamicAnimationInterval(int activeAnimatedCards) {
-        if (activeAnimatedCards <= 6) {
-            return ANIMATION_INTERVAL;
-        }
-        return Math.max(ANIMATION_INTERVAL, activeAnimatedCards * 12_000_000L);
+    private boolean rotateFirst;
+
+    int firstSlot(int focus) {
+        if (focus < 0 || slots < 2) return focus;
+        // A single costly focused portrait must not take the first draw every frame.
+        rotateFirst = !rotateFirst;
+        return rotateFirst ? focus : start;
+    }
+
+    static int slotAt(int order, int focus) {
+        if (focus < 0 || order > focus) return order;
+        return order == 0 ? focus : order - 1;
+    }
+
+    static long animationInterval(boolean focused) {
+        return focused ? 16_666_667L : 33_333_333L;
     }
 
     static long animationRevision(long now, int slot) {

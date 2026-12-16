@@ -98,9 +98,9 @@ public final class RenderBackendDecision {
     /**
      * Whether the native SIMD writer may be used on this OS.
      *
-     * <p>macOS is excluded: Apple's OpenGL stack stops at 4.1 (no SSBO, so no GL GPU path), and the
-     * macOS native dylib is outside the validated matrix — a 6965-bone pack intermittently reached the
-     * vertex stage with garbage bone matrices on macOS + OpenGL. The Java writer is the reference
+     * <p>macOS is excluded from the native SIMD path, and the macOS native dylib is outside the
+     * validated matrix — a 6965-bone pack intermittently reached the vertex stage with garbage bone
+     * matrices on macOS + OpenGL. The Java writer is the reference
      * implementation and produces identical results, so this is a correctness guard, not a feature cut.</p>
      */
     static boolean nativeSimdAllowedOnThisPlatform() {
@@ -111,16 +111,10 @@ public final class RenderBackendDecision {
     /**
      * RULE-GFX-5：按能力而非后端名字决定是否走 Blaze3D portable 路径。
      *
-     * <p>条件是「本版本提供 Blaze3D 管线」+「设备支持 portable pipeline」+「当前无法使用
-     * raw OpenGL 直绘」。最后一项保证 OpenGL 后端继续走它更快的 raw GL 快路径，而
-     * Vulkan 等没有 raw GL 的后端改走 backend-neutral 的 Blaze3D——这正是历史
-     * {@code backend == VULKAN} 判断想表达的语义，但不依赖后端名字。</p>
+     * <p>条件是「本版本提供 Blaze3D 管线」+「设备支持 portable pipeline」。两个后端共用
+     * 同一份 texel 骨骼着色器与管线布局；不需要 raw OpenGL，也不按后端名字选择。</p>
      */
     static boolean supportsBlaze3DPortablePath(SmGraphicsCapabilities capabilities, boolean blaze3dVersionSupported) {
-        // 2026-12-14：不再要求「当前后端没有 raw OpenGL」。OpenGL 后端同样走 Blaze3D——
-        // raw GpuRenderPath 在 26.x 上本来就是死路径（hasSubmitContext 恒真），
-        // 而 Blaze3D 的骨骼数据通道换成 uniform texel buffer 后两端通用，
-        // 这条路让 OpenGL 与 Vulkan 共用同一份 blaze3d_bone_skin 着色器（发光语义随之一致）。
         return blaze3dVersionSupported && capabilities.supportsPortablePipeline();
     }
 
@@ -138,12 +132,9 @@ public final class RenderBackendDecision {
         if (nativePolicy == NativeSimdPolicy.OFF) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: " + gpuReason + "; native SIMD policy OFF");
         }
-        // macOS caps OpenGL at 4.1 (no SSBO), so the native block is the only accelerated path there and
-        // it is not covered by the Windows/Linux validation matrix. Measured on macOS: a 6965-bone pack
-        // intermittently renders as one giant blob on the GL backend (wrong bone matrices reaching the
-        // vertex stage), while the reference Java writer is correct. Keep macOS on Java until the macOS
-        // native build is validated; the cost is CPU skinning, which macOS pays anyway because it cannot
-        // use the SSBO GPU path.
+        // The macOS native block is outside the Windows/Linux validation matrix. Measured on macOS:
+        // a 6965-bone pack intermittently renders as one giant blob on the native path, while the
+        // reference Java writer is correct. Keep macOS native SIMD disabled until that build is validated.
         if (!nativeSimdAllowedOnThisPlatform()) {
             return new RenderBackendDecision(Backend.JAVA, "java fallback: " + gpuReason + "; native SIMD disabled on macOS (unvalidated)");
         }

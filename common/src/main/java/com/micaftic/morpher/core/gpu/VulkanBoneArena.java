@@ -6,7 +6,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.GpuFence;
 
 /**
- * Single-arena bone storage for the Blaze3D/Vulkan skinning path.
+ * Single-arena upload storage for the Blaze3D texel-buffer bone channel.
  *
  * <h2>Why an arena</h2>
  * The previous design gave <em>every model</em> its own {@code GpuBuffer} and retired it with a
@@ -19,28 +19,26 @@ import com.mojang.renderpearl.api.commands.GpuFence;
  *       overhead at 800+ FPS.</li>
  * </ul>
  *
- * <p>This class replaces that with two large storage buffers used round-robin, one per frame, and a
- * single fence per frame. Within a frame each model gets a 256-byte-aligned slice; the frame's draws
- * all reference the same buffer, and the buffer is only reused after the frame that last used it has
- * completed on the GPU. No per-model lifetime tracking is involved, so a model can never observe a
- * half-written snapshot.</p>
+ * <p>Three large buffers are used round-robin, one per frame, with a single fence per frame.
+ * Within a frame each bone page gets a 256-byte-aligned slice bound as an official RGBA32F
+ * {@code TEXEL_BUFFER} buffer view; the buffer is only reused after the frame that last used it
+ * has completed on the GPU. The arena owns only official texel-buffer storage.</p>
  *
  * <h2>Frame boundary</h2>
- * {@link #beginFrame()} / {@link #endFrame()} are called from the world render hook
- * ({@code WorldRendererMixin}, {@code render} HEAD/RETURN), which is unconditional — the arena keeps
- * working even when the in-pipeline draw channel is disabled.
+ * {@code GameRendererMixin} opens and closes the arena around the full client frame, so world
+ * and GUI/PIP draws share the slots. {@code PictureInPictureRendererMixin} may open a standalone
+ * preview frame at the title screen.
  *
  * <h2>Overflow</h2>
- * If a frame needs more than one slot's capacity the arena stops handing out slices for that frame and
- * the caller falls back to the CPU skinning path for the rest of the frame. That is a correctness-first
- * degradation: nothing is drawn from a wrapper-around buffer.
+ * If a frame needs more than one slot's capacity the arena stops handing out slices for that frame.
+ * This is a frame-capacity condition, never a model bone-count policy; `Blaze3DBonePages` has no
+ * maximum model size and models above one page are normal multi-page GPU submissions.
  */
 public final class VulkanBoneArena {
     /** Per-slot capacity. Three slots are live at once (2 in-flight GPU submits + 1 CPU recording slot). */
-    private static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 16L << 20);
+    static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 16L << 20);
     /**
-     * 256 bytes covers {@code minStorageBufferOffsetAlignment} and
-     * {@code minUniformBufferOffsetAlignment} on every desktop driver we target (AMD 16/4, NVIDIA
+     * 256 bytes covers the buffer-view uniform offset alignment on every desktop driver we target (AMD 16/4, NVIDIA
      * 32/16, Intel 64/16, Apple 256/16).
      */
     private static final long ALIGNMENT = 256L;
@@ -236,7 +234,7 @@ public final class VulkanBoneArena {
             try {
                 buffer = RenderSystem.getDevice().createBuffer(
                         () -> "sparkle_morpher_bone_arena_" + activeSlot,
-                        VulkanBoneStorage.bufferUsage(), SLOT_BYTES);
+                        Blaze3DBoneStorage.bufferUsage(), SLOT_BYTES);
             } catch (Throwable t) {
                 ring.overflowed = true;
                 GpuDebugLog.warn("Vulkan bone arena could not allocate slot {}: {}", activeSlot, t.toString());
@@ -249,7 +247,7 @@ public final class VulkanBoneArena {
         if (offset < 0L) {
             long need = Math.max(MIN_SLICE, roundUp(bytes, ALIGNMENT));
             GpuDebugLog.warn("Vulkan bone arena slot {} overflowed (need {} more bytes, {} of {} used); "
-                    + "falling back to CPU skinning for the rest of this frame",
+                    + "GPU texel page uploads cannot be served for the rest of this frame",
                     activeSlot, need, beforeOffset, SLOT_BYTES);
             return -1L;
         }
@@ -278,7 +276,7 @@ public final class VulkanBoneArena {
     }
 
     public static boolean isAvailable() {
-        return VulkanBoneStorage.arenaEnabled() && RenderSystem.getDevice() != null;
+        return RenderSystem.getDevice() != null;
     }
 
     public static void close() {
@@ -309,5 +307,4 @@ public final class VulkanBoneArena {
         return remainder == 0L ? value : value + (alignment - remainder);
     }
 }
-
 

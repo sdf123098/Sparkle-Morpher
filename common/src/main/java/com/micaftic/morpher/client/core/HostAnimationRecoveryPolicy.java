@@ -7,7 +7,7 @@ package com.micaftic.morpher.client.core;
  * pose untouched, so re-asking the same accumulated interval forever is the 4M-step lock-up seen on
  * a cold model switch. This policy never retries that interval: after a terminal STEPS failure the
  * processor rebuilds the collection and anchors the next frame at {@code now}. Previews get one
- * attempt only and turn static after a failure instead of spending a render-thread retry budget.</p>
+ * attempt per refresh and can learn missing host bindings across successive refreshes.</p>
  */
 public final class HostAnimationRecoveryPolicy {
     public static final int WORLD_MAX_ATTEMPTS = 8;
@@ -30,7 +30,7 @@ public final class HostAnimationRecoveryPolicy {
         return preview ? PREVIEW_MAX_ATTEMPTS : WORLD_MAX_ATTEMPTS;
     }
 
-    /** A preview that failed once keeps its static cover; world evaluators still tick. */
+    /** Terminal failures keep the static cover; missing bindings get bounded discovery. */
     public boolean canEvaluate(boolean preview) {
         return !preview || !this.previewDegraded;
     }
@@ -63,7 +63,7 @@ public final class HostAnimationRecoveryPolicy {
             kind = FailureKind.RUNTIME;
         }
         this.consecutiveFailures++;
-        if (preview) {
+        if (preview && (kind != FailureKind.UNRESOLVED_HOST_CALL || consecutiveFailures >= WORLD_MAX_ATTEMPTS)) {
             this.previewDegraded = true;
         }
         if (kind == FailureKind.STEPS) {

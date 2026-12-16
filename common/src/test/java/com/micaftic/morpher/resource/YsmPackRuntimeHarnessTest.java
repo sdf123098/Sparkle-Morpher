@@ -236,7 +236,9 @@ class YsmPackRuntimeHarnessTest {
         final int budgetSteps;
         final int budgetDepth;
         try {
-            budgetSteps = readStaticInt(HostAnimationProcessor.class, "FRAME_BUDGET_STEPS");
+            budgetSteps = System.getenv("SM_PROBE_CARD") == null
+                    ? readStaticInt(HostAnimationProcessor.class, "FRAME_BUDGET_STEPS")
+                    : com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS;
             budgetDepth = readStaticInt(HostAnimationProcessor.class, "FRAME_BUDGET_DEPTH");
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("cannot read production frame budget constants", e);
@@ -461,8 +463,19 @@ class YsmPackRuntimeHarnessTest {
         // ---- collection: same 8-arg constructor as HostAnimationProcessor.rebuildRuntimeControllers
         Map<String, Double> queries = new HashMap<>(32);
         queuedIdleQueries(queries);
+        var probeDefs = new ArrayList<>(defs);
+        Map<String, CodedControllerCommand> previewCommands = new LinkedHashMap<>();
+        String cover = raw.properties.previewAnimation;
+        boolean cardProbe = System.getenv("SM_PROBE_CARD") != null && cover != null && !cover.isBlank() && library.hasClip(cover);
+        boolean dualRig = cardProbe && new com.micaftic.morpher.client.render.ModelScenePose(mainMesh).hasDualRigCardLayout();
+        int frameSteps = dualRig ? com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.LOCAL_DUAL_RIG_STEPS : budgetSteps;
+        if (cardProbe) {
+            probeDefs.add(CodedControllerDefinition.hostDriven("probe.cover", 0.0, false));
+            previewCommands.put("probe.cover", new CodedControllerCommand(
+                    CodedPlayDecision.CONTINUE, cover, CodedLoopMode.LOOP, 0.0, 1.0, false, false));
+        }
         CodedAnimationCollection collection = new CodedAnimationCollection(
-                library, bindPose, defs, 12, 0x5EEDL, Map.of(), MolangHooks.empty(), new MolangVariableScope());
+                library, bindPose, probeDefs, 12, 0x5EEDL, Map.of(), MolangHooks.empty(), new MolangVariableScope());
         System.out.println(PREFIX + "collection built defs=" + defs.size() + " blendSlots=12");
 
         // ---- what each JSON controller starts in, and what that state plays
@@ -1075,21 +1088,6 @@ class YsmPackRuntimeHarnessTest {
                 + "/" + fmt(walking.swing("LeftArm")) + "/" + fmt(walking.swing("RightArm")) + "rad"
                 + " standLegSwing=" + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg"))
                 + "/" + fmt(standing.swing("LeftArm")) + "/" + fmt(standing.swing("RightArm")) + "rad");
-        if (walkNeedsFallback) {
-            // 兜底生成器存在的唯一理由就是这一条：作者把 walk 存成了常量姿势，走路必须还有可见摆动；
-            // 站立时必须保持静止（振幅按 ground_speed 收为 0）。
-            org.junit.jupiter.api.Assertions.assertTrue(walking.maxDelta > 0.1,
-                    "engine-generated walk must swing the limbs while walking; measured max rotation delta vs bind = "
-                            + fmt(walking.maxDelta) + "rad on " + walking.bestBone);
-            org.junit.jupiter.api.Assertions.assertTrue(walking.swing("LeftLeg") > 0.1
-                            || walking.swing("RightLeg") > 0.1,
-                    "the leg must swing while ctrl=walk and ground_speed>0.3; measured swing left/right = "
-                            + fmt(walking.swing("LeftLeg")) + "/" + fmt(walking.swing("RightLeg")) + "rad");
-            org.junit.jupiter.api.Assertions.assertTrue(standing.swing("LeftLeg") < 0.1
-                            && standing.swing("RightLeg") < 0.1,
-                    "a standing host (ground_speed=0) must keep the author pose; measured leg swing = "
-                            + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg")) + "rad");
-        }
         // ---- 300 frames at 60Hz, production retry semantics
         Map<MolangBindings.Call, MolangValue> calls = new LinkedHashMap<>();
         // PRODUCTION MIRROR: HostAnimationProcessor.prefetchKnownCalls() fills knownCallRequests from
@@ -1121,10 +1119,10 @@ class YsmPackRuntimeHarnessTest {
             ScriptBudget lastBudget = null;
             int attempt = 0;
             for (attempt = 1; attempt <= 128; attempt++) {
-                ScriptBudget budget = new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken());
+                ScriptBudget budget = new ScriptBudget(frameSteps, budgetDepth, new CancellationToken());
                 lastBudget = budget;
                 SceneInputs inputs = new SceneInputs(queries,
-                        new MolangBindings(Map.of(), calls), true, SceneInputs.SyncMode.HOST, Map.of());
+                        new MolangBindings(Map.of(), calls), true, SceneInputs.SyncMode.HOST, Map.of(), previewCommands);
                 try {
                     frame = collection.evaluate(frameId, nanos, inputs, budget);
                     break;
@@ -1150,7 +1148,7 @@ class YsmPackRuntimeHarnessTest {
             r.attemptsTotal += attempt;
             r.attemptsMax = Math.max(r.attemptsMax, attempt);
             if (lastBudget != null) {
-                budgetUsed[i] = (int) Math.min(Integer.MAX_VALUE, budgetSteps - lastBudget.remainingSteps());
+                budgetUsed[i] = (int) Math.min(Integer.MAX_VALUE, frameSteps - lastBudget.remainingSteps());
             }
             if (frame != null) {
                 r.okFrames++;
@@ -1171,6 +1169,29 @@ class YsmPackRuntimeHarnessTest {
                         if (snap.selectedClip() != null && !snap.selectedClip().isBlank()) {
                             r.selectedClips.add(snap.name() + "=" + snap.selectedClip());
                         }
+                    }
+                }
+                if (frameIndex <= 12) {
+                    for (var cost : collection.lastCost().controllers()) {
+                        if (cost.degraded()) System.out.println(PREFIX + "degraded=" + cost);
+                    }
+                }
+                if (frameIndex == 30 && mainMesh != null) {
+                    reportGeometry("bind", mainMesh, bindPose);
+                    String preview = raw.properties.previewAnimation;
+                    System.out.println(PREFIX+"preview="+preview);
+                    if (preview != null && !preview.isBlank() && library.hasClip(preview)) {
+                        try {
+                            var ctx = new dev.spm.core.scene.MolangContext(Map.of(), Map.of(), Map.of(),
+                                    new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken()));
+                            reportGeometry("authored", mainMesh, library.sample(preview, 0.5, ctx, bindPose));
+                        } catch (RuntimeException ex) { System.out.println(PREFIX+"preview sample: "+ex); }
+                    }
+                    reportGeometry("animated", mainMesh, frame.pose());
+                    if (dualRig || com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.liveCardPreviewAllowed(skeleton.boneCount())) {
+                        reportGeometry("card", mainMesh, frame.pose());
+                    } else {
+                        reportGeometry("staticCard", mainMesh, bindPose);
                     }
                 }
                 if (frameIndex == 30 || frameIndex == 90 || frameIndex == 150 || frameIndex == 240) {
@@ -1205,6 +1226,23 @@ class YsmPackRuntimeHarnessTest {
         r.budgetP50 = sortedBudget[sortedBudget.length / 2];
         r.budgetMax = sortedBudget[sortedBudget.length - 1];
 
+        System.out.println(PREFIX + "controllerFailures=" + collection.controllerFailures());
+        // Preserve frame diagnostics even when a locomotion assertion fails.
+        if (walkNeedsFallback) {
+            // 兜底生成器存在的唯一理由就是这一条：作者把 walk 存成了常量姿势，走路必须还有可见摆动；
+            // 站立时必须保持静止（振幅按 ground_speed 收为 0）。
+            org.junit.jupiter.api.Assertions.assertTrue(walking.maxDelta > 0.1,
+                    "engine-generated walk must swing the limbs while walking; measured max rotation delta vs bind = "
+                            + fmt(walking.maxDelta) + "rad on " + walking.bestBone);
+            org.junit.jupiter.api.Assertions.assertTrue(walking.swing("LeftLeg") > 0.1
+                            || walking.swing("RightLeg") > 0.1,
+                    "the leg must swing while ctrl=walk and ground_speed>0.3; measured swing left/right = "
+                            + fmt(walking.swing("LeftLeg")) + "/" + fmt(walking.swing("RightLeg")) + "rad");
+            org.junit.jupiter.api.Assertions.assertTrue(standing.swing("LeftLeg") < 0.1
+                            && standing.swing("RightLeg") < 0.1,
+                    "a standing host (ground_speed=0) must keep the author pose; measured leg swing = "
+                            + fmt(standing.swing("LeftLeg")) + "/" + fmt(standing.swing("RightLeg")) + "rad");
+        }
         // ---- catch-up phase: what ONE render frame costs when the client only reaches 10 FPS.
         // production calls evaluate() once per render frame; spm-core's fixed-step clock then advances
         // several 60Hz steps in that single call. This measures exactly that, so the FPS feedback loop
@@ -1578,7 +1616,7 @@ class YsmPackRuntimeHarnessTest {
             queries.put("life_time", seconds);
             queries.put("anim_time", seconds);
             CodedPoseFrame frame = null;
-            for (int attempt = 1; attempt <= 128; attempt++) {
+            for (int attempt = 1; attempt <= 512; attempt++) {
                 ScriptBudget budget = new ScriptBudget(budgetSteps, budgetDepth, new CancellationToken());
                 SceneInputs inputs = new SceneInputs(queries, new MolangBindings(Map.of(), calls), true,
                         SceneInputs.SyncMode.HOST, Map.of(), commands);
@@ -1639,6 +1677,40 @@ class YsmPackRuntimeHarnessTest {
             }
         }
         return new WalkMotion(ran, movedFrames, maxDelta, bestBone, selected, ranges);
+    }
+
+    private static void reportGeometry(String label, BuiltModel model, BonePose pose) {
+        var scene = new com.micaftic.morpher.client.render.ModelScenePose(model);
+        scene.writeBonePose(pose);
+        if ("card".equals(label)) scene.hideCardProps();
+        if ("staticCard".equals(label)) scene.hideStaticCardProps();
+        var evaluated = com.micaftic.morpher.core.gpu.SpmCoreBoneMatrixWriter.evaluateForCpuRender(
+                model, scene.getMatrixData(), scene.getAbsPivotData());
+        if (evaluated == null) return;
+        int vertices = 0, distant = 0;
+        float max = 0;
+        var min = new org.joml.Vector3f(Float.POSITIVE_INFINITY);
+        var high = new org.joml.Vector3f(Float.NEGATIVE_INFINITY);
+        var matrix = new org.joml.Matrix4f();
+        var point = new org.joml.Vector3f();
+        for (int i = 0; i < evaluated.boneCount; i++) {
+            if (!evaluated.visible[i]) continue;
+            matrix.set(evaluated.transforms, i * 16);
+            for (var quad : model.bakedBones.get(i).getOrBuildFlatQuads()) {
+                for (int j = 0; j < 12; j += 3) {
+                    var xyz = quad.packedPositions;
+                    point.set(xyz[j], xyz[j+1], xyz[j+2]).mulPosition(matrix);
+                    min.min(point);
+                    high.max(point);
+                    float distance = point.length();
+                    max = Math.max(max, distance);
+                    if (distance > 5) distant++;
+                    vertices++;
+                }
+            }
+        }
+        System.out.println(PREFIX + "geometry " + label + " vertices=" + vertices
+                + " beyond5=" + distant + " maxDistance=" + max + " bounds=" + min + high);
     }
 
     private static void print(Report r, String tag) {
@@ -1779,6 +1851,8 @@ class YsmPackRuntimeHarnessTest {
         int bones = Math.min(rot.length, bindRot.length) / 3;
         int moved1 = 0;
         int moved5 = 0;
+        float maxPosition = 0, maxScale = 0;
+        int collapsed = 0;
         int transMoved = 0;
         int scaled = 0;
         int hidden = 0;
@@ -1796,6 +1870,11 @@ class YsmPackRuntimeHarnessTest {
             float t = Math.max(Math.abs(trans[i * 3] - bindTrans[i * 3]),
                     Math.max(Math.abs(trans[i * 3 + 1] - bindTrans[i * 3 + 1]),
                             Math.abs(trans[i * 3 + 2] - bindTrans[i * 3 + 2])));
+            maxPosition = Math.max(maxPosition, t);
+            for (int axis = 0; axis < 3; axis++) {
+                maxScale = Math.max(maxScale, Math.abs(scale[i * 3 + axis]));
+            }
+            if (scale[i * 3] == 0 || scale[i * 3 + 1] == 0 || scale[i * 3 + 2] == 0) collapsed++;
             if (t > 0.01f) {
                 transMoved++;
             }
@@ -1831,6 +1910,7 @@ class YsmPackRuntimeHarnessTest {
         }
         return "bones=" + bones + " rotMoved>0.1rad=" + moved1
                 + " >0.5rad=" + moved5
+                + " maxPosition=" + maxPosition + " maxScale=" + maxScale + " collapsed=" + collapsed
                 + " transMoved=" + transMoved + " scaled=" + scaled + " hidden=" + hidden
                 + " top=[" + top + "]";
     }

@@ -1818,7 +1818,7 @@ public final class HostAnimationAssets {
                     eventTime = maxLoopEventTime;
                 }
                 String timeKey = formatTimeKey(eventTime);
-                for (String event : tl.events) {
+                for (String event : joinTimelineBlocks(tl.events)) {
                     if (event == null || event.isBlank()) {
                         continue;
                     }
@@ -1934,12 +1934,33 @@ public final class HostAnimationAssets {
             if (v instanceof Number n && Double.isFinite(n.doubleValue())) {
                 list.add(new ModelDocument.JsonNumber(n.doubleValue()));
             } else if (v instanceof String s && !s.isBlank()) {
-                list.add(safeExprJson(s, normalizeLegacy, sanitizeInvalid, report, scope));
+                Double value = constantChannel(s);
+                list.add(value != null ? new ModelDocument.JsonNumber(value)
+                        : safeExprJson(s, normalizeLegacy, sanitizeInvalid, report, scope));
             } else {
                 list.add(new ModelDocument.JsonNumber(0.0));
             }
         }
         return new ModelDocument.JsonArray(list);
+    }
+
+    // Large rigs encode their rest offsets as thousands of arithmetic expressions.
+    // Only fold numeric literals and pure arithmetic, never host calls or variable reads.
+    private static final java.util.regex.Pattern CONSTANT_CHANNEL =
+            java.util.regex.Pattern.compile("(?:[0-9.()+*/,\\s-]|math\\.pow)++");
+
+    static @Nullable Double constantChannel(String source) {
+        if (source.length() > 96 || !CONSTANT_CHANNEL.matcher(source).matches()) return null;
+        ScriptBudget budget = new ScriptBudget(512, 64, new CancellationToken());
+        try {
+            var ctx = new dev.spm.core.scene.MolangContext(Map.of(), Map.of(), Map.of(), budget);
+            double value = dev.spm.core.scene.MolangProgram.compile(source).evaluate(ctx);
+            return Double.isFinite(value) ? value : null;
+        } catch (RuntimeException invalid) {
+            return null;
+        } finally {
+            budget.releaseThreadState();
+        }
     }
 
     private static ModelDocument.JsonValue safeExprJson(
@@ -1969,6 +1990,32 @@ public final class HostAnimationAssets {
             report.record(scope, source);
         }
         return new ModelDocument.JsonNumber(0.0);
+    }
+
+    // Some YSM exporters split a conditional across entries at the same timestamp.
+    static List<String> joinTimelineBlocks(List<String> lines) {
+        if (lines.size() < 2) return lines;
+        List<String> result = new ArrayList<>();
+        int start = 0, depth = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line == null) continue;
+            boolean quoted = false;
+            for (int j = 0; j < line.length(); j++) {
+                char ch = line.charAt(j);
+                if (quoted && ch == '\\') { j++; continue; }
+                if (ch == '\'') quoted = !quoted;
+                if (quoted) continue;
+                if (ch == '{') depth++;
+                if (ch == '}' && depth > 0) depth--;
+            }
+            if (depth == 0) {
+                result.add(start == i ? line : String.join("\n", lines.subList(start, i + 1).stream().filter(java.util.Objects::nonNull).toList()));
+                start = i + 1;
+            }
+        }
+        result.addAll(lines.subList(start, lines.size()));
+        return result;
     }
 
     private static @Nullable String sanitizeTimelineScript(String source, boolean sanitizeInvalid) {
@@ -2067,6 +2114,8 @@ public final class HostAnimationAssets {
     private static boolean isLegacyFoldMarker(String stmt) {
         // Blockbench / YSM timeline collapsible group markers (`[;`, `];`, `['name';`)
         // and standalone string-literal comment lines (`'...';`, even with unescaped inner `'`).
+        // Standalone editor labels ending in zero-width space are not executable.
+        if (stmt.endsWith("\u200B") && stmt.codePoints().allMatch(Character::isJavaIdentifierPart)) return true;
         if ("[".equals(stmt) || "]".equals(stmt) || stmt.startsWith("[")) {
             return true;
         }
@@ -2151,6 +2200,12 @@ public final class HostAnimationAssets {
                 out.append(c);
                 i++;
                 continue;
+            }
+            // Older exporters omit multiplication between numeric literals and groups.
+            if (c == '(' && i > 0 && Character.isDigit(source.charAt(i - 1))) {
+                int start = i - 1;
+                while (start > 0 && (Character.isDigit(source.charAt(start - 1)) || source.charAt(start - 1) == '.')) start--;
+                if (start == 0 || !Character.isJavaIdentifierPart(source.charAt(start - 1))) out.append('*');
             }
             if (c == '&') {
                 if (regionMatchesIgnoreCase(source, i, "&lt;=")) { out.append("<="); i += 5; continue; }

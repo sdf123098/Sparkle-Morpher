@@ -208,6 +208,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * the preview catch-up must follow real elapsed time exactly once.
      */
     private long lastPreviewWallNanos = -1L;
+    private boolean recoveringCard;
+    private boolean authoredDualRig;
     private boolean hasAfterFrameHooks;
     private boolean hasPlayerInitScripts;
     private boolean hasSoundOverrideScripts;
@@ -552,6 +554,14 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         if (!this.recoveryPolicy.canEvaluate(isPreviewAnimatable)) {
             return;
         }
+        // Core can commit a frame while quarantining the controller that assembles
+        // the mesh. Retry on the next scheduled refresh, once per model binding.
+        if (isCardPreview() && !recoveringCard && this.codedCollection.controllerFailures() > 0) {
+            recoveringCard = true;
+            rebuildRuntimeControllers();
+            this.previousPose = null;
+            this.lastPose = null;
+        }
         if (!isPreviewAnimatable && this.recoveryPolicy.consumeCollectionRebuild()) {
             // A STEPS failure never committed the core clock. Recreate the transaction state, keep
             // the last valid pose as the static fallback, and anchor the new clock at this frame.
@@ -560,11 +570,17 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.lastPose = null;
         }
         boolean cardPreview = isCardPreview();
-        if (cardPreview && !CardPreviewIsolationPolicy.liveCardPreviewAllowed(this.skeleton.boneCount())) {
+        authoredDualRig = cardPreview && this.skeleton.boneCount() > CardPreviewIsolationPolicy.MAX_LIVE_PREVIEW_BONES
+                && scenePose.hasDualRigCardLayout()
+                && this.animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity player
+                && player.isLocalCard() && !player.getAnimationStateMachine().getQueuedAnimation().isBlank()
+                && CardPreviewIsolationPolicy.liveCardPreviewEnabled();
+        if (cardPreview && !authoredDualRig && !CardPreviewIsolationPolicy.liveCardPreviewAllowed(this.skeleton.boneCount())) {
             // Default card covers are static: no timeline/physics/effects, no PIP animation work.
             BonePose coverPose = this.lastPose != null ? this.lastPose : this.bindPose;
             if (coverPose != null) {
                 scenePose.writeBonePose(coverPose);
+                scenePose.hideStaticCardProps();
             }
             return;
         }
@@ -680,6 +696,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 && (!hasKipfel || this.kipfelRuntime != null)
                 && wouldProduceZeroSteps(nowNanos)) {
             scenePose.writeBonePose(interpolatedSubStepPose(nowNanos));
+            if (isCardPreview()) scenePose.hideCardProps();
             if (!this.cachedDrivenRotationBones.isEmpty()) {
                 scenePose.markDrivenRotationBones(this.cachedDrivenRotationBones);
             }
@@ -872,6 +889,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
         // 4. Write pose into ModelScenePose
         scenePose.writeBonePose(pose);
+        if (isCardPreview()) scenePose.hideCardProps();
         if (active && this.library != null) {
             if (advancedStep || this.cachedDrivenRotationBones.isEmpty()) {
                 this.cachedDrivenRotationBones.clear();
@@ -1010,7 +1028,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.lastFrameBudgetUsed = 0L;
         int maxAttempts = HostAnimationRecoveryPolicy.maxAttempts(preview);
         boolean cardPreview = isCardPreview();
-        int frameBudgetSteps = cardPreview ? CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS : FRAME_BUDGET_STEPS;
+        int frameBudgetSteps = authoredDualRig ? CardPreviewIsolationPolicy.LOCAL_DUAL_RIG_STEPS
+                : cardPreview && !recoveringCard ? CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS : FRAME_BUDGET_STEPS;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
             ScriptBudget budget = new ScriptBudget(frameBudgetSteps, FRAME_BUDGET_DEPTH, new CancellationToken());
             this.lastFrameAttempts = attempt + 1;
@@ -1744,6 +1763,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.frameCounter = 0;
         this.stepBudget.reset();
         this.recoveryPolicy.reset();
+        this.recoveringCard = false;
         this.frameCost.reset();
         this.lastPreviewWallNanos = -1L;
         this.lastEvaluatedCodedStep = -1L;

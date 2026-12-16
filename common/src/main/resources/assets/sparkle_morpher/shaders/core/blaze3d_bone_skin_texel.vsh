@@ -12,10 +12,14 @@ layout(location = 2) in vec4 Normal;
 layout(location = 3) in uint BoneId;
 layout(location = 4) in uint Cullable;
 
-// OpenGL 后端没有 storage buffer 绑定类型（Vulkan 的 STORAGE_BUFFER 是主机侧用 VK10 扩展硬开的），
-// 两端原生都支持的是 uniform texel buffer：一块 RGBA32F 缓冲，按 texel 读骨骼记录。
-// 记录布局与 SSBO 版逐字节相同：每骨 9 个 vec4 = transform(4) + normal(4) + meta(1)。
+// OpenGL and Vulkan both bind one RGBA32F uniform texel buffer per bone page.
+// Each page holds page-local records: 9 texels per bone = transform(4) + normal(4) + meta(1).
 uniform samplerBuffer SpmBoneStorage;
+
+// Per-page draw constant: the shader subtracts the global page base from the vertex BoneId.
+layout(push_constant) uniform SpmBonePage {
+    int pageBase;
+} bonePage;
 
 layout(location = 0) out float sphericalVertexDistance;
 layout(location = 1) out float cylindricalVertexDistance;
@@ -44,7 +48,7 @@ mat4 readBoneMatrix(int bone, int baseTexel) {
 }
 
 void main() {
-    int bone = int(BoneId);
+    int bone = int(BoneId) - bonePage.pageBase;
     vec4 meta = boneTexel(bone * 9 + 8);
     if (meta.y > 0.5) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
