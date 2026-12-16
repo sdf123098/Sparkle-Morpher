@@ -217,7 +217,7 @@ public class ModelUploadScreen extends Screen implements ModelUploadSession.List
 
     private static String stripImportExtension(String fileName) {
         String lower = fileName.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{".ysm", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
+        for (String extension : new String[]{".ysm", ".mxc", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"}) {
             if (lower.endsWith(extension)) {
                 return fileName.substring(0, fileName.length() - extension.length());
             }
@@ -303,6 +303,9 @@ public class ModelUploadScreen extends Screen implements ModelUploadSession.List
         String lower = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".ysm")) {
             return ".ysm";
+        }
+        if (lower.endsWith(".mxc")) {
+            return ".mxc";
         }
         if (lower.endsWith(".zip")) {
             return ".zip";

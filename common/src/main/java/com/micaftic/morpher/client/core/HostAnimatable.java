@@ -193,6 +193,10 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         return null;
     }
 
+    protected @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime resolveCoreClipRuntime() {
+        return null;
+    }
+
     protected Map<String, HostMolangScript> resolveExtraFunctions() {
         return Map.of();
     }
@@ -575,7 +579,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         this.currentModel.markTrackedLocators(collectTrackedLocatorBones());
         this.animationMap = eventScripts == null ? Map.of() : eventScripts;
         registerAnimationControllers();
-        this.animationProcessor.initModel(this.currentModel, resolveAnimationLibrary(), resolveExtraFunctions(), this.animationMap);
+        this.animationProcessor.initModel(this.currentModel, resolveAnimationLibrary(), resolveCoreClipRuntime(), resolveExtraFunctions(), this.animationMap);
         setCurrentModel(this.currentModel);
     }
 

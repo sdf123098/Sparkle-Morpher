@@ -164,7 +164,7 @@ public final class SdlPickerBackend {
         // small, shared native resources live for the process lifetime: never put
         // filters on MemoryStack or free a callback stub while it is executing.
         private static final ByteBuffer LABEL = MemoryUtil.memUTF8(FilePickerCoordinator.FILE_FILTER_DESCRIPTION);
-        private static final ByteBuffer PATTERN = MemoryUtil.memUTF8("ysm;zip;bbmodel;gltf;glb");
+        private static final ByteBuffer PATTERN = MemoryUtil.memUTF8("ysm;mxc;zip;bbmodel;gltf;glb;figura");
         private static final SDL_DialogFileFilter.Buffer FILTERS = SDL_DialogFileFilter.calloc(1)
                 .put(0, SDL_DialogFileFilter.create().set(LABEL, PATTERN));
         private static final SDL_DialogFileCallback CALLBACK = SDL_DialogFileCallback.create(SdlPickerBackend::onSelection);
