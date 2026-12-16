@@ -18,11 +18,10 @@ final class MxcSceneAdapter {
 
     static CoreControllerAdapter.Adapted apply(ModelDocument.JsonObject metadata, RawYsmModel raw) {
         JsonObject root = json(metadata).getAsJsonObject();
-        byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
-        var clips = YsmAnimationParsing.parseAnimationFile(bytes);
+        var clips = YsmAnimationParsing.parseAnimationFile(root);
         if (!clips.animations.isEmpty()) raw.mainEntity.animationFiles.put("main", clips);
         var file = new RawYsmModel.RawAnimationControllerFile();
-        YSMFolderDeserializer.parseAnimationControllers(bytes, file.controllers);
+        YSMFolderDeserializer.parseAnimationControllers(root, file.controllers);
         if (!file.controllers.isEmpty()) raw.mainEntity.animationControllerFiles.add(file);
         if (root.has("settings")) settings(root.getAsJsonObject("settings"), raw.properties);
         if (root.has("user_functions")) {

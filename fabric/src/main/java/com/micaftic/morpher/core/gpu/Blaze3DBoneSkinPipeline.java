@@ -18,14 +18,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class Blaze3DBoneSkinPipeline {
     /** The one vertex shader for both backends: samplerBuffer + texelFetch. */
-    static final Identifier SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
+    static final Identifier VERTEX_SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
             "sparkle_morpher", "core/blaze3d_bone_skin_texel");
+    static final Identifier OPAQUE_FRAGMENT_SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
+            "sparkle_morpher", "core/blaze3d_bone_skin");
     static final Identifier TRANSLUCENT_SHADER = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(
             "sparkle_morpher", "core/blaze3d_bone_skin_translucent");
 
     public static final RenderPipeline PIPELINE = buildPipeline(
             com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin"),
-            SHADER, ColorTargetState.DEFAULT, false);
+            OPAQUE_FRAGMENT_SHADER, ColorTargetState.DEFAULT, false);
 
     public static final RenderPipeline TRANSLUCENT_PIPELINE = buildPipeline(
             com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/blaze3d_bone_skin_translucent"),
@@ -39,7 +41,7 @@ public final class Blaze3DBoneSkinPipeline {
     public static final net.minecraft.client.renderer.oit.OitPipelineSet OIT_PIPELINES =
             // Use the same namespaced ids on both loaders; the id must remain stable for pipeline caching.
             net.minecraft.client.renderer.oit.OitPipelineSet.builder("sparkle_morpher_bone_storage",
-                    skinningBase(SHADER, TRANSLUCENT_SHADER))
+                    skinningBase(VERTEX_SHADER, TRANSLUCENT_SHADER))
                     .withDepthBoundsModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_depth")))
                     .withTransmittanceModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_transmittance")))
                     .withAccumulateModifier(b -> b.withLocation(com.micaftic.morpher.core.api.resource.ResourceApi.nativeId("sparkle_morpher", "pipeline/bones_oit_accumulate")))
@@ -65,7 +67,7 @@ public final class Blaze3DBoneSkinPipeline {
 
     private static RenderPipeline buildPipeline(Identifier location, Identifier fragmentShader,
                                                 ColorTargetState colorTargetState, boolean outline) {
-        return skinningBase(SHADER, fragmentShader)
+        return skinningBase(VERTEX_SHADER, fragmentShader)
                 .withColorTargetState(colorTargetState)
                 .withDepthStencilState(outline ? java.util.Optional.empty()
                         : java.util.Optional.of(DepthStencilState.DEFAULT))

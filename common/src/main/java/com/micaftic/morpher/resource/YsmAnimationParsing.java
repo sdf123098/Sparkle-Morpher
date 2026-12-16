@@ -26,7 +26,10 @@ public final class YsmAnimationParsing {
 
     public static RawYsmModel.RawAnimationFile parseAnimationFile(byte[] data) {
         String json = new String(data, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        return parseAnimationFile(JsonParser.parseString(json).getAsJsonObject());
+    }
+
+    public static RawYsmModel.RawAnimationFile parseAnimationFile(JsonObject root) {
         RawYsmModel.RawAnimationFile raf = new RawYsmModel.RawAnimationFile();
 
         if (root.has("animations")) {

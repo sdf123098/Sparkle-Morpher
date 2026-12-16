@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ol>
  */
 class ModelPickerLayoutTest {
-
     // ---- 形态判定 ----
 
     @Test
