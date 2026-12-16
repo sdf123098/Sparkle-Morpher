@@ -16,9 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(AvatarRenderer.class)
 public abstract class PlayerRendererHandMixin {
 
-    // MC 26.x Fabric: renderRightHand has 5 params, no AbstractClientPlayer.
+    // MC 26.4 Fabric: AvatarRenderer renamed renderRightHand/renderLeftHand to submitRightHand/submitLeftHand.
     // Player is available from Minecraft.getInstance().player for first-person hand rendering.
-    @Inject(method = "renderRightHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitRightHand", at = @At("HEAD"), cancellable = true)
     private void ysm$onRenderRightHand(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, Identifier id, boolean flag, CallbackInfo ci) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null) {
@@ -28,7 +28,7 @@ public abstract class PlayerRendererHandMixin {
         }
     }
 
-    @Inject(method = "renderLeftHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitLeftHand", at = @At("HEAD"), cancellable = true)
     private void ysm$onRenderLeftHand(PoseStack poseStack, SubmitNodeCollector collector, int packedLight, Identifier id, boolean flag, CallbackInfo ci) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null) {
