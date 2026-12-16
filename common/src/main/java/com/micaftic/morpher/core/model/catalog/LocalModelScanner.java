@@ -32,6 +32,7 @@ import java.util.function.Predicate;
  */
 public final class LocalModelScanner {
 
+    private static final String EXT_MXC = ".mxc";
     private static final String EXT_YSM = ".ysm";
     private static final String EXT_ZIP = ".zip";
     private static final String EXT_BBMODEL = ".bbmodel";
@@ -50,7 +51,7 @@ public final class LocalModelScanner {
 
     /** 命中的模型来源类型。 */
     public enum Kind {
-        FOLDER, YSM, ZIP, BBMODEL, GLTF, GLB, UNKNOWN
+        FOLDER, YSM, MXC, ZIP, BBMODEL, GLTF, GLB, UNKNOWN
     }
 
     /** 一次扫描命中：归一后的 modelId + 来源路径 + 类型。 */
@@ -119,6 +120,7 @@ public final class LocalModelScanner {
             return Kind.UNKNOWN;
         }
         String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(EXT_MXC)) return Kind.MXC;
         if (lower.endsWith(EXT_YSM)) {
             return Kind.YSM;
         }
@@ -141,6 +143,7 @@ public final class LocalModelScanner {
     public static String extensionFor(Kind kind) {
         return switch (kind) {
             case YSM -> EXT_YSM;
+            case MXC -> EXT_MXC;
             case ZIP -> EXT_ZIP;
             case BBMODEL -> EXT_BBMODEL;
             case GLTF -> EXT_GLTF;
@@ -152,7 +155,7 @@ public final class LocalModelScanner {
     /** 去掉导入文件扩展名（.ysm/.zip/.bbmodel/.gltf/.glb/.figura，大小写不敏感）。 */
     public static String stripImportExtension(String modelId) {
         String lower = modelId.toLowerCase(Locale.ROOT);
-        for (String extension : new String[]{EXT_YSM, EXT_ZIP, EXT_BBMODEL, EXT_GLTF, EXT_GLB, EXT_FIGURA}) {
+        for (String extension : new String[]{EXT_YSM, EXT_MXC, EXT_ZIP, EXT_BBMODEL, EXT_GLTF, EXT_GLB, EXT_FIGURA}) {
             if (lower.endsWith(extension)) {
                 return modelId.substring(0, modelId.length() - extension.length());
             }

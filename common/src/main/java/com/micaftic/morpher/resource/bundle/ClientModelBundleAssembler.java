@@ -418,7 +418,7 @@ public final class ClientModelBundleAssembler {
 
     // ---- 附加资源 / 子实体 ----
 
-    private static ExtraResourceBundleSpec buildExtraResources(RawYsmModel raw) {
+    public static ExtraResourceBundleSpec buildExtraResources(RawYsmModel raw) {
         Map<String, AudioTrackData> sounds = new LinkedHashMap<>();
         for (Map.Entry<String, RawYsmModel.RawDataFile> entry : raw.soundFiles.entrySet()) {
             String name = entry.getKey();

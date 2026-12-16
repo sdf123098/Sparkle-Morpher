@@ -180,7 +180,7 @@ public final class ModelPanelFileActions {
         if (modelId == null || modelId.isBlank()) {
             return Optional.empty();
         }
-        for (String suffix : List.of(".ysm", ".zip", ".bbmodel", "")) {
+        for (String suffix : List.of(".ysm", ".mxc", ".zip", ".bbmodel", "")) {
             Path candidate = root.resolve(modelId + suffix).normalize();
             if (isInside(root, candidate) && Files.exists(candidate)) {
                 return Optional.of(candidate);
