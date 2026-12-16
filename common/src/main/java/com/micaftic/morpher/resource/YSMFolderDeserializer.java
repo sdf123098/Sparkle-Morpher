@@ -479,7 +479,10 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     public static void parseAnimationControllers(byte[] data, Map<String, RawYsmModel.RawAnimationController> targetMap) {
         String json = new String(data, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        parseAnimationControllers(JsonParser.parseString(json).getAsJsonObject(), targetMap);
+    }
+
+    public static void parseAnimationControllers(JsonObject root, Map<String, RawYsmModel.RawAnimationController> targetMap) {
 
         if (!root.has("animation_controllers")) return;
         JsonObject acs = root.getAsJsonObject("animation_controllers");

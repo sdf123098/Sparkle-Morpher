@@ -22,6 +22,10 @@ public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPr
 
     private boolean customAnimationActive;
     private boolean cardPreview;
+    private boolean localCard;
+
+    public boolean isLocalCard() { return cardPreview && localCard; }
+    public void setLocalCard(boolean local) { this.localCard = local; }
 
     public PlayerPreviewEntity() {
         super(new DummyPlayer(), false, false);

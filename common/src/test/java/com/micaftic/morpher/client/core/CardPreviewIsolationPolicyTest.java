@@ -7,11 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CardPreviewIsolationPolicyTest {
     @Test
-    void cardsAreStaticUnlessLivePreviewIsExplicitlyOptedIn() {
+    void lightCardsAnimateByDefaultAndCanOptOut() {
         String previous = System.getProperty(CardPreviewIsolationPolicy.LIVE_PREVIEW_PROPERTY);
         System.clearProperty(CardPreviewIsolationPolicy.LIVE_PREVIEW_PROPERTY);
         try {
-            assertFalse(CardPreviewIsolationPolicy.liveCardPreviewEnabled());
+            assertTrue(CardPreviewIsolationPolicy.liveCardPreviewAllowed(100));
+            System.setProperty(CardPreviewIsolationPolicy.LIVE_PREVIEW_PROPERTY, "false");
             assertFalse(CardPreviewIsolationPolicy.liveCardPreviewAllowed(100));
             System.setProperty(CardPreviewIsolationPolicy.LIVE_PREVIEW_PROPERTY, "true");
             assertTrue(CardPreviewIsolationPolicy.liveCardPreviewAllowed(645), "light skeleton may opt back in");

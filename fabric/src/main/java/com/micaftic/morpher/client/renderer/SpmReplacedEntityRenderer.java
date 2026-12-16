@@ -271,6 +271,7 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
 
     public void render(T entity, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource,
                        int packedLightIn, HostActionEvent<?> event, HostEntityModelData data) {
+        if (entity instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity) return;
         for (SpmLayerRenderer<T> layerRenderer : this.layerRenderers) {
             layerRenderer.render(poseStack, bufferSource, packedLightIn, entity, event.getLimbSwing(),
                     event.getLimbSwingAmount(), partialTick, data.lerpedAge, data.rawNetHeadYaw, data.rawHeadPitch);

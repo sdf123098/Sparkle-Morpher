@@ -37,7 +37,7 @@ import com.mojang.blaze3d.buffers.GpuFence;
  */
 public final class VulkanBoneArena {
     /** Per-slot capacity. Three slots are live at once (2 in-flight GPU submits + 1 CPU recording slot). */
-    private static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 16L << 20);
+    static final long SLOT_BYTES = Long.getLong("sm.vulkan.boneArenaBytesPerSlot", 16L << 20);
     /**
      * 256 bytes covers {@code minStorageBufferOffsetAlignment} and
      * {@code minUniformBufferOffsetAlignment} on every desktop driver we target (AMD 16/4, NVIDIA
@@ -236,7 +236,7 @@ public final class VulkanBoneArena {
             try {
                 buffer = RenderSystem.getDevice().createBuffer(
                         () -> "sparkle_morpher_bone_arena_" + activeSlot,
-                        VulkanBoneStorage.bufferUsage(), SLOT_BYTES);
+                        Blaze3DBoneStorage.bufferUsage(), SLOT_BYTES);
             } catch (Throwable t) {
                 ring.overflowed = true;
                 GpuDebugLog.warn("Vulkan bone arena could not allocate slot {}: {}", activeSlot, t.toString());
@@ -278,7 +278,7 @@ public final class VulkanBoneArena {
     }
 
     public static boolean isAvailable() {
-        return VulkanBoneStorage.arenaEnabled() && RenderSystem.getDevice() != null;
+        return Blaze3DBoneStorageMode.isTexelEnabled() && RenderSystem.getDevice() != null;
     }
 
     public static void close() {
