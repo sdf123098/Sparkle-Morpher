@@ -147,6 +147,32 @@ public class ModernPlayerModelScreen extends Screen {
     private final CardPreviewRefreshBudget cardRefreshBudget=new CardPreviewRefreshBudget();
     private long cardFrameNanos;
     private int cardPageVisibleCount;
+    private long nextLocalWarmup;
+    private String warmingLocalCard;
+    private final Set<String> warmedCards = new java.util.HashSet<>();
+    private List<String> localPage = List.of();
+
+    private void warmLocalCards(List<ModelEntry> entries, int start, int count) {
+        if (STATE.modelSource != ModelPanelState.ModelSource.LOCAL || count <= 0) return;
+        if (cardFrameNanos < nextLocalWarmup) return;
+        nextLocalWarmup = cardFrameNanos + 250_000_000L;
+        var visible = entries.subList(start, start + count).stream()
+                .filter(e -> !e.folder() && !e.locked() && !e.modelId().isBlank())
+                .map(ModelEntry::modelId).toList();
+        if (!visible.equals(localPage)) {
+            localPage = visible;
+            warmedCards.clear();
+            return;
+        }
+        if (controller.previewInFlight(warmingLocalCard)) return;
+        for (String id : visible) {
+            if (!controller.localCardSource(id) || !warmedCards.add(id)
+                    || controller.residentAssemblyOrNull(id) != null) continue;
+            warmingLocalCard = id;
+            controller.requestPreviewLoad(id);
+            break;
+        }
+    }
     private int previewHitX,previewHitY,previewHitW,previewHitH;
     private boolean previewDragging,extractingPage;
     private float detailYaw=176,detailPitch=0,detailZoom=1;
@@ -748,7 +774,7 @@ public class ModernPlayerModelScreen extends Screen {
             }
         }
         this.cardPreviews.clear();
-        GuiModelRenderer.clearCardPreviews();
+        // The bounded texture pool survives panel reopen. Disconnect releases GPU resources.
         super.removed();
     }
 
@@ -1509,6 +1535,7 @@ public class ModernPlayerModelScreen extends Screen {
         ensureCardPool(m.capacity());
         cardPageVisibleCount=Math.min(m.capacity(),entries.size()-start);
         cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,cardPageVisibleCount,GuiModelRenderer.consumeCardPreviewNanos());
+        warmLocalCards(entries, start, cardPageVisibleCount);
         int hoverIndex = -1;
         for (int i = 0; i < m.capacity() && start + i < entries.size(); i++) {
             int r = i / m.cols();
@@ -1520,7 +1547,16 @@ public class ModernPlayerModelScreen extends Screen {
                 break;
             }
         }
-        for (int i = 0; i < m.capacity() && start + i < entries.size(); i++) {
+        // Enqueue the hovered portrait before other PIP draws can consume the frame deadline.
+        int focus = hoverIndex - start;
+        if (focus < 0) {
+            for (int i = 0; i < cardPageVisibleCount; i++) {
+                if (entries.get(start+i).modelId().equals(STATE.selectedModelId)) { focus = i; break; }
+            }
+        }
+        focus = cardRefreshBudget.firstSlot(focus);
+        for (int order = 0; order < cardPageVisibleCount; order++) {
+            int i = CardPreviewRefreshBudget.slotAt(order, focus);
             int r = i / m.cols();
             int c = i % m.cols();
             int cx = x0 + m.columnX(w,c);
@@ -1678,7 +1714,8 @@ public class ModernPlayerModelScreen extends Screen {
             var props=asm.getModelData().getModelProperties();
             boolean disableRotation=props!=null&&props.isDisablePreviewRotation();
             String animation=ModelCardArtwork.previewAnimation(props==null?null:props.getPreviewAnimation(),asm.getAnimationBundle().getMainAnimations().keySet());
-            Object key=new CardPreviewKey(previewViewId,slot,modelId,textureId,System.identityHashCode(asm),cw,coverH,animation);
+            boolean local=controller.localCardSource(modelId);
+            Object key=new CardPreviewKey(local?0:previewViewId,local?0:slot,modelId,textureId,System.identityHashCode(asm),cw,coverH,animation);
             GeneralConfig.CardAnimationMode animMode=ConfigPolicies.cardAnimationMode();
             boolean shouldAnimate=!animation.isEmpty()&&switch(animMode){
                 case HOVER_ONLY->hover;
@@ -1686,9 +1723,7 @@ public class ModernPlayerModelScreen extends Screen {
                 case ALL->true;
                 case OFF->false;
             };
-            long interval=animMode==GeneralConfig.CardAnimationMode.ALL
-                    ?CardPreviewRefreshBudget.dynamicAnimationInterval(cardPageVisibleCount)
-                    :CardPreviewRefreshBudget.ANIMATION_INTERVAL;
+            long interval=CardPreviewRefreshBudget.animationInterval(hover || selected);
             long revision=shouldAnimate?CardPreviewRefreshBudget.animationRevision(cardFrameNanos,slot,interval):0L;
             int left=cx+UiElementLayout.CARD_RADIUS;
             int top=cy+UiElementLayout.CARD_RADIUS;
@@ -1707,6 +1742,7 @@ public class ModernPlayerModelScreen extends Screen {
             refresh=refresh&&entity!=null&&entity.isModelReady();
             if(refresh){
                 this.controller.markModelUsed(modelId);
+                entity.setLocalCard(local);
                 entity.getAnimationStateMachine().setQueuedAnimation(animation);
             }
             boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,ox,oy,

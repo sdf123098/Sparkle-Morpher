@@ -450,7 +450,17 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
                 && (assembly == null || assembly instanceof LazyModelAssembly || !assembly.getPresentationCapabilities().runtimeResident());
     }
 
-        private static void scheduleCachedModelReload(String modelId) {
+    public static boolean localCardSource(String id) {
+        String key = LocalModelCatalog.canonicalKey(id);
+        var source = key == null ? null : lazyModelSources.get(key);
+        return source != null && source.sourceType == ModelSourceType.LOCAL && !source.auth;
+    }
+
+    public static boolean previewInFlight(String id) {
+        return id != null && RESIDENCY.cpuReloads().isInFlight(LocalModelCatalog.canonicalKey(id));
+    }
+
+    private static void scheduleCachedModelReload(String modelId) {
         String modelKey = LocalModelCatalog.canonicalKey(modelId);
         if (modelKey == null) return;
         LocalModelCatalog.Entry source = lazyModelSources.get(modelKey);

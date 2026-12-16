@@ -85,10 +85,51 @@ class CardPreviewRefreshBudgetTest {
     }
 
     @Test
-    void dynamicIntervalScalesAboveSixActiveAnimatedCards() {
-        assertEquals(CardPreviewRefreshBudget.ANIMATION_INTERVAL, CardPreviewRefreshBudget.dynamicAnimationInterval(1));
-        assertEquals(CardPreviewRefreshBudget.ANIMATION_INTERVAL, CardPreviewRefreshBudget.dynamicAnimationInterval(6));
-        assertTrue(CardPreviewRefreshBudget.dynamicAnimationInterval(20) >= 240_000_000L);
+    void fullPageKeepsFocusResponsiveAndStillVisitsEveryCard() {
+        for (long cost : new long[]{250_000L, 2_500_000L}) {
+            int[] draws = new int[20];
+            long[] revisions = new long[20];
+            java.util.Arrays.fill(revisions, -1);
+            var budget = new CardPreviewRefreshBudget();
+            int previous = 0;
+            for (int frame=0; frame<600; frame++) {
+                long now = frame * 1_000_000_000L / 60;
+                budget.beginFrame(now, 20, previous * cost);
+                previous = 0;
+                int first = budget.firstSlot(17);
+                for (int order=0; order<20; order++) {
+                    int slot = CardPreviewRefreshBudget.slotAt(order, first);
+                    long revision = CardPreviewRefreshBudget.animationRevision(now, slot,
+                            CardPreviewRefreshBudget.animationInterval(slot==17));
+                    if (revision == revisions[slot] || !budget.mayRefreshDirty(slot, slot==17)) continue;
+                    revisions[slot] = revision;
+                    draws[slot]++;
+                    previous++;
+                    budget.recordRefresh(slot,cost);
+                }
+            }
+            System.out.println("20 cards, 600 frames, cost="+cost+" draws="+java.util.Arrays.toString(draws));
+            assertTrue(draws[17]>=290);
+            for (int n : draws) assertTrue(n>0);
+        }
+    }
+
+    @Test
+    void focusGetsFirstDrawWithoutDuplicatingAnyCard() {
+        for (int focus = -1; focus < 27; focus++) {
+            var seen = new java.util.HashSet<Integer>();
+            for (int i=0; i<27; i++) {
+                int slot = CardPreviewRefreshBudget.slotAt(i, focus);
+                assertTrue(slot >= 0 && slot < 27 && seen.add(slot));
+                if (i==0 && focus>=0) assertEquals(focus, slot);
+            }
+        }
+    }
+
+    @Test
+    void animationIntervalDoesNotSlowDownOnFullPages() {
+        assertEquals(33_333_333L, CardPreviewRefreshBudget.animationInterval(false));
+        assertEquals(16_666_667L, CardPreviewRefreshBudget.animationInterval(true));
     }
 
     @Test

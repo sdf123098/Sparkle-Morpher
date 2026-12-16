@@ -34,6 +34,7 @@ public final class ClientResourceLifecycleEvent {
     }
 
     private static void cleanup(String reason) {
+        com.micaftic.morpher.client.renderer.preview.GuiModelRenderer.clearCardPreviews();
         com.micaftic.morpher.client.peer.ClientPeerRuntime.disconnect();
         com.micaftic.morpher.capability.client.PlayerCapabilityClientStore.clear();
         com.micaftic.morpher.capability.VehicleCapability.clear();

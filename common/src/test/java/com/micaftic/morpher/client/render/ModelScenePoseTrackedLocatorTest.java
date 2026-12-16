@@ -53,6 +53,36 @@ class ModelScenePoseTrackedLocatorTest {
     }
 
     @Test
+    void cardMaskHidesPropSubtreesWithoutChangingWorldPoseOrBackground() {
+        var model = model();
+        model.bakedBones.get(0).name = "background";
+        model.bakedBones.get(1).name = "SE";
+        var bind = BonePose.identity(2);
+        var scene = new ModelScenePose(model);
+        scene.writeBonePose(bind);
+        scene.hideCardProps();
+        assertEquals(0f, scene.getMatrixData()[9]);
+        assertEquals(1f, scene.getMatrixData()[21]);
+        assertEquals(1f, scene.getMatrixData()[22]);
+        scene.writeBonePose(bind);
+        assertEquals(0f, scene.getMatrixData()[21]);
+        assertEquals(0f, scene.getMatrixData()[22]);
+    }
+
+    @Test
+    void transparentParentHidesOnlyItsOwnCubesAndCanReappear() {
+        ModelScenePose scene = new ModelScenePose(model());
+        BonePose bind = BonePose.identity(2);
+        scene.writeBonePose(new BonePose(bind.rotations(), bind.translations(), bind.scales(),
+                bind.ownHidden(), bind.childrenHidden(), bind.glow(), new int[]{0x00FFFFFF, 0x80FFFFFF}));
+        assertEquals(1f, scene.getMatrixData()[9]);
+        assertEquals(0f, scene.getMatrixData()[10]);
+        assertEquals(0f, scene.getMatrixData()[21]);
+        scene.writeBonePose(bind);
+        assertEquals(0f, scene.getMatrixData()[9]);
+    }
+
+    @Test
     void markedBonesProduceAbsPivotWhileUnmarkedOnesStayZero() {
         BuiltModel model = model();
         ModelScenePose pose = new ModelScenePose(model);

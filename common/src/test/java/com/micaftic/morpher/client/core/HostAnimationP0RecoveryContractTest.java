@@ -53,6 +53,17 @@ class HostAnimationP0RecoveryContractTest {
     }
 
     @Test
+    void previewLearnsMissingCallsAcrossRefreshesWithABoundedRetryCount() {
+        assertTrue(HostMolangBindings.isDynamicHostCall("ysm.equipped_enchantment_level"));
+        var policy = new HostAnimationRecoveryPolicy();
+        for (int i = 0; i < HostAnimationRecoveryPolicy.WORLD_MAX_ATTEMPTS; i++) {
+            assertTrue(policy.canEvaluate(true));
+            policy.onFrameAborted(HostAnimationRecoveryPolicy.FailureKind.UNRESOLVED_HOST_CALL, true);
+        }
+        assertFalse(policy.canEvaluate(true));
+    }
+
+    @Test
     void previewIsSingleAttemptThenStaticCoverUntilReset() {
         assertEquals(1, HostAnimationRecoveryPolicy.maxAttempts(true));
         HostAnimationRecoveryPolicy policy = new HostAnimationRecoveryPolicy();

@@ -900,6 +900,7 @@ public final class HostMolangBindings {
      */
     public static final java.util.Set<String> DYNAMIC_HOST_CALLS = java.util.Set.of(
             // Per-bone queries: argument is a bone name, evaluated once per controller slot.
+            "ysm.equipped_enchantment_level",
             "ysm.bone_pivot_abs", "ysm.bone_rot", "ysm.bone_pos", "ysm.bone_scale",
             // Physics filters: their argument list carries a per-frame scalar, so the key never repeats.
             "query.mod.ysm.first_order", "query.mod.ysm.second_order",
@@ -1348,6 +1349,9 @@ public final class HostMolangBindings {
         long particleKey = com.micaftic.morpher.client.animation.particle.AnimationParticleQueue.sampleKey(
                 event.getTickCount(), event.getFrameTime());
         for (var effect : effects) {
+            if (animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity
+                    && ("particle".equals(effect.kind()) || "ysm.particle".equals(effect.resource())
+                    || "ysm.abs_particle".equals(effect.resource()))) continue;
             List<MolangValue> args = effect.arguments();
             if ("sound".equals(effect.kind()) && args.isEmpty()) {
                 entityAudio.playSound(animatable, 0, effect.resource(), false, null);
