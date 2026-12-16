@@ -1,21 +1,15 @@
 package com.micaftic.morpher.client.model.core;
 
-import com.micaftic.morpher.client.core.HostAnimationAssets;
 import com.micaftic.morpher.client.core.HostAnimationAssets.ClipSpec;
+import com.micaftic.morpher.resource.pojo.RawYsmModel;
 import dev.spm.core.api.BonePose;
-import dev.spm.core.api.CancellationToken;
 import dev.spm.core.api.ModelDocument;
 import dev.spm.core.format.bbmodel.BbmodelAnimationLibrary;
-import dev.spm.core.scene.AnimationDecodeLimits;
-import dev.spm.core.scene.MolangContext;
-import dev.spm.core.scene.PoseAnimationLibrary;
-import dev.spm.core.scene.ScriptBudget;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -93,8 +87,10 @@ class CoreClipRuntimeTest {
             CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
             assertNotNull(runtime, "有动画的文档必须能建运行时通道");
 
-            assertTrue(runtime.handles(CLIP), "写了 anim_time_update 的 clip 必须被运行时通道接管");
-            assertFalse(runtime.handles("plain"), "没写 anim_time_update 的 clip 不接管");
+            assertTrue(runtime.handles(CLIP), "Core 文档中的 anim_time_update clip 必须由单源运行时接管");
+            assertTrue(runtime.handles("plain"), "C6 单源运行时接管 Core 文档中的全部 clip");
+            assertTrue(runtime.hasAnimTimeUpdate(CLIP), "写了 anim_time_update 的 clip 必须标记 anim_time_update");
+            assertFalse(runtime.hasAnimTimeUpdate("plain"), "没写 anim_time_update 的 clip 不应标记 anim_time_update");
             assertEquals("query.anim_time + query.delta_time * 4", runtime.animTimeUpdate(CLIP));
 
             int components = document.skeleton().boneCount() * 3;
@@ -132,10 +128,8 @@ class CoreClipRuntimeTest {
     }
 
     /**
-     * 记录 ClipSpec 路径的已知边界：{@code PoseAnimationLibrary} 的解码器不接受
-     * {@code anim_time_update}，所以固定步路径的等价物是「delta=0」的那次内核采样。
-     * 这条断言不是为了锁住缺陷，而是让「运行时通道 vs 固定步通道」的差异在测试里可见：
-     * 一旦内核把 {@code anim_time_update} 加进解码器，这条测试会失败并提示可以删掉运行时通道。
+     * C6 单源验证：元数据描述文件只保留 {@code anim_time_update} 等轻量元数据、不再回填关键帧，
+     * 宿主 {@link ClipSpec} 标记为 Core-backed；且 {@code delta=0} 采样与无帧间隔内核采样等价。
      */
     @Test
     void clipSpecLaneMatchesTheStatelessSampleNotTheDeltaSample() throws Exception {
@@ -143,20 +137,21 @@ class CoreClipRuntimeTest {
         try (CoreModelSource source = CoreModelSource.open(bytes, "fixture.bbmodel")) {
             ModelDocument document = source.document();
             BbmodelAnimationLibrary library = source.animationLibrary();
-            ClipSpec clip = CoreAnimationAdapter.adapt(document, library).getAnimations().get(CLIP);
-            assertNotNull(clip);
+            CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
+            assertNotNull(runtime);
 
-            ScriptBudget budget = new ScriptBudget(4_000_000L, 64, new CancellationToken());
-            PoseAnimationLibrary hostLibrary = HostAnimationAssets.compileLibrary("test:animtime",
-                    new LinkedHashMap<>(Map.of(CLIP, clip)), document.skeleton(),
-                    BonePose.identity(document.skeleton().boneCount()),
-                    AnimationDecodeLimits.localYsm());
-            MolangContext context = new MolangContext(Map.of("anim_time", 1.0), Map.of(), Map.of(), budget);
-            BonePose hostPose = hostLibrary.sample(CLIP, 1.0, context,
-                    BonePose.identity(document.skeleton().boneCount()));
+            RawYsmModel.RawAnimationFile metadataFile = CoreClipRuntime.metadataOnlyFile(library);
+            RawYsmModel.RawAnimation rawClip = metadataFile.animations.get(CLIP);
+            assertNotNull(rawClip);
+            assertTrue(rawClip.boneAnimations.isEmpty(), "C6 导入期不得再回写 boneAnimations 关键帧");
+            assertEquals("query.anim_time + query.delta_time * 4", rawClip.animTimeUpdate);
 
-            // 关键帧值在导入期按「作者时间为准」烘好，因此固定步通道给出的是不含 anim_time_update 的结果：
-            // 与 delta=0 的内核采样一致（容差留给 Molang 烘值）。
+            ClipSpec clip = new ClipSpec(
+                    CLIP, rawClip, List.of(), CoreClipRuntime.ANIMATION_FILE_KEY, true, false);
+            clip.setCoreRuntime(runtime);
+            assertTrue(clip.isCoreBacked(), "ClipSpec 必须绑定到 CoreClipRuntime 单源通道");
+
+            BonePose zeroDeltaPose = runtime.sample(CLIP, 1.0, 0.0);
             int components = document.skeleton().boneCount() * 3;
             float[] rotations = new float[components];
             float[] translations = new float[components];
@@ -164,8 +159,8 @@ class CoreClipRuntimeTest {
             java.util.Arrays.fill(scales, 1f);
             library.sample(CLIP, 1.0, 0.0, rotations, translations, scales);
             for (int index = 0; index < components; index++) {
-                assertEquals(rotations[index], hostPose.rotations()[index], 2e-3,
-                        "固定步通道 = delta=0 的内核采样（index " + index + "）");
+                assertEquals(rotations[index], zeroDeltaPose.rotations()[index], 2e-3,
+                        "Core 单源 delta=0 采样一致（index " + index + "）");
             }
         }
     }

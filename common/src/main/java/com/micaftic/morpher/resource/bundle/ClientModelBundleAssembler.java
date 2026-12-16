@@ -161,6 +161,8 @@ public final class ClientModelBundleAssembler {
         }
 
         MainModelData mainModelData = new MainModelData(meshes, animations, controllersList.toArray(new AnimationControllerSet[0]), textureMap, specialHandLocatorProfile, modelId);
+        com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime = resolveCoreClipRuntime(raw, animations);
+        mainModelData.setCoreClipRuntime(coreClipRuntime);
 
         ModelMetadata modelInfo = GuiConfigMapper.buildModelInfo(raw);
         ExtraResourceBundleSpec extraResources = buildExtraResources(raw);
@@ -433,6 +435,9 @@ public final class ClientModelBundleAssembler {
         Map<String, HostMolangScript> functions = new LinkedHashMap<>();
         for (Map.Entry<String, RawYsmModel.RawDataFile> entry : raw.functionFiles.entrySet()) {
             String name = entry.getKey();
+            if (com.micaftic.morpher.client.model.core.CoreClipRuntime.isReservedCacheKey(name)) {
+                continue;
+            }
             byte[] data = entry.getValue().data;
             String molangScript = new String(data, StandardCharsets.UTF_8);
             functions.put(name, HostMolangRegistry.parseExpression(molangScript, true));
@@ -552,6 +557,51 @@ public final class ClientModelBundleAssembler {
 
         String[] matchIds = sub.matchIds != null ? sub.matchIds : new String[]{sub.identifier};
         return new VehicleBundleSpec(matchIds, mesh, combinedAnim, controllers, texture);
+    }
+
+    private static com.micaftic.morpher.client.model.core.CoreClipRuntime resolveCoreClipRuntime(
+            RawYsmModel raw,
+            Map<String, AnimationClipSet> animations) {
+        byte[] bytes = raw.coreArchiveBytes;
+        String sourceName = raw.coreArchiveSourceName;
+        if ((bytes == null || bytes.length == 0) && raw.functionFiles != null) {
+            RawYsmModel.RawDataFile archiveFile = raw.functionFiles.get(
+                    com.micaftic.morpher.client.model.core.CoreClipRuntime.CACHE_ARCHIVE_BYTES_KEY);
+            if (archiveFile != null && archiveFile.data != null && archiveFile.data.length > 0) {
+                bytes = archiveFile.data;
+            }
+            RawYsmModel.RawDataFile nameFile = raw.functionFiles.get(
+                    com.micaftic.morpher.client.model.core.CoreClipRuntime.CACHE_ARCHIVE_NAME_KEY);
+            if (nameFile != null && nameFile.data != null && nameFile.data.length > 0) {
+                sourceName = new String(nameFile.data, StandardCharsets.UTF_8);
+            }
+        }
+        if (bytes == null || bytes.length == 0) {
+            return null;
+        }
+        try (com.micaftic.morpher.client.model.core.CoreModelSource source =
+                     com.micaftic.morpher.client.model.core.CoreModelSource.open(
+                             bytes, sourceName != null ? sourceName : "cached.bbmodel")) {
+            com.micaftic.morpher.client.model.core.CoreClipRuntime runtime =
+                    com.micaftic.morpher.client.model.core.CoreClipRuntime.of(
+                            source.document(), source.animationLibrary());
+            if (runtime != null) {
+                AnimationClipSet coreSet = animations.get(
+                        com.micaftic.morpher.client.model.core.CoreClipRuntime.ANIMATION_FILE_KEY);
+                if (coreSet != null) {
+                    for (ClipSpec clip : coreSet.getAnimations().values()) {
+                        if (clip != null && runtime.contains(clip.name())) {
+                            clip.setCoreRuntime(runtime);
+                        }
+                    }
+                }
+            }
+            return runtime;
+        } catch (Exception e) {
+            YesSteveModel.LOGGER.warn("[SM-ANIM] Failed to restore CoreClipRuntime from cached archive '{}': {}",
+                    sourceName, e.toString());
+            return null;
+        }
     }
 
     private static Map<String, OuterFileTexture> buildExtraTextures(RawYsmModel raw) {

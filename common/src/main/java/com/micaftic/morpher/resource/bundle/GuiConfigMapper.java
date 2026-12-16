@@ -40,6 +40,7 @@ public final class GuiConfigMapper {
         Metadata extraInfo = new Metadata(rm.name, rm.tips, new StringPair(rm.licenseType, rm.licenseDescription), authors.toArray(new AuthorInfo[0]), new OrderedStringMap<>(new Object2ObjectArrayMap<>(rm.links)));
 
         RawYsmModel.RawProperties rp = raw.properties;
+        java.util.Map<String, String> cachedWritePrograms = readCachedWritePrograms(raw);
         List<StringMapPair> classifyList = new ArrayList<>();
         for (RawYsmModel.ExtraAnimationClassify rCls : rp.extraAnimationClassifies) {
             classifyList.add(new StringMapPair(rCls.id, new OrderedStringMap<>(new Object2ObjectArrayMap<>(rCls.extras))));
@@ -48,14 +49,19 @@ public final class GuiConfigMapper {
         List<ExtraAnimationButtons> buttonsList = new ArrayList<>();
         for (RawYsmModel.ExtraAnimationButton rBtn : rp.extraAnimationButtons) {
             List<AbstractConfig> metaList = new ArrayList<>();
+            int formIndex = 0;
             for (RawYsmModel.ConfigForm form : rBtn.forms) {
+                String writeProgram = (form.writeProgram != null && !form.writeProgram.isBlank())
+                        ? form.writeProgram
+                        : cachedWritePrograms.getOrDefault((rBtn.id == null ? "" : rBtn.id) + ":" + formIndex, "");
                 if ("checkbox".equals(form.type)) {
-                    metaList.add(new CheckboxConfig(form.title, form.description, form.defaultValue));
+                    metaList.add(new CheckboxConfig(form.title, form.description, form.defaultValue, writeProgram));
                 } else if ("radio".equals(form.type)) {
                     metaList.add(new RadioConfig(form.title, form.description, form.defaultValue, new OrderedStringMap<>(new Object2ObjectArrayMap<>(form.labels))));
                 } else if ("range".equals(form.type)) {
-                    metaList.add(new RangeConfig(form.title, form.description, form.defaultValue, form.step, form.min, form.max));
+                    metaList.add(new RangeConfig(form.title, form.description, form.defaultValue, writeProgram, form.step, form.min, form.max));
                 }
+                formIndex++;
             }
             buttonsList.add(new ExtraAnimationButtons(rBtn.id, rBtn.name, rBtn.description, metaList.toArray(new AbstractConfig[0])));
         }
@@ -94,10 +100,41 @@ public final class GuiConfigMapper {
         var expressions = new java.util.ArrayList<com.micaftic.morpher.client.core.HostMolangScript>();
         for (var button : properties.extraAnimationButtons) for (var form : button.forms) {
             if (form.defaultValue != null && !form.defaultValue.isBlank()) expressions.add(AnimationMapper.parse(form.defaultValue));
-            if ("checkbox".equals(form.type) || "range".equals(form.type)) expressions.add(AnimationMapper.parse(form.defaultValue + "=0"));
+            if ("checkbox".equals(form.type) || "range".equals(form.type)) {
+                String writeExpr = com.micaftic.morpher.core.gui.molang.MolangOption.buildWriteExpression(
+                        form.defaultValue, form.writeProgram, "0");
+                expressions.add(AnimationMapper.parse(writeExpr));
+            }
             if ("radio".equals(form.type)) for (String expression : form.labels.values()) expressions.add(AnimationMapper.parse(expression));
         }
         return java.util.List.copyOf(expressions);
+    }
+
+    private static java.util.Map<String, String> readCachedWritePrograms(RawYsmModel raw) {
+        if (raw == null || raw.functionFiles == null) {
+            return java.util.Map.of();
+        }
+        RawYsmModel.RawDataFile file = raw.functionFiles.get(
+                com.micaftic.morpher.client.model.core.CoreClipRuntime.CACHE_MXC_WRITES_KEY);
+        if (file == null || file.data == null || file.data.length == 0) {
+            return java.util.Map.of();
+        }
+        try {
+            com.google.gson.JsonElement parsed = com.google.gson.JsonParser.parseString(
+                    new String(file.data, java.nio.charset.StandardCharsets.UTF_8));
+            if (!parsed.isJsonObject()) {
+                return java.util.Map.of();
+            }
+            java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+            for (var entry : parsed.getAsJsonObject().entrySet()) {
+                if (entry.getValue() != null && entry.getValue().isJsonPrimitive()) {
+                    out.put(entry.getKey(), entry.getValue().getAsString());
+                }
+            }
+            return out;
+        } catch (RuntimeException ignored) {
+            return java.util.Map.of();
+        }
     }
 
     public static String resolveDefaultTexture(RawYsmModel raw) {

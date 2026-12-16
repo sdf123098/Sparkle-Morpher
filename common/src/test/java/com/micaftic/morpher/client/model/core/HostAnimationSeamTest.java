@@ -69,29 +69,22 @@ class HostAnimationSeamTest {
                 """.formatted(embeddedPng(), CLIP, field);
     }
 
-    private static PoseAnimationLibrary hostLibrary(CoreModelSource source) {
-        ModelDocument document = source.document();
-        AnimationClipSet clips = CoreAnimationAdapter.adapt(document, source.animationLibrary());
-        ClipSpec clip = clips.getAnimations().get(CLIP);
-        assertNotNull(clip);
-        return HostAnimationAssets.compileLibrary("test:seam",
-                new LinkedHashMap<>(Map.of(CLIP, clip)), document.skeleton(),
-                BonePose.identity(document.skeleton().boneCount()), AnimationDecodeLimits.localYsm());
+    private static CoreClipRuntime coreRuntime(CoreModelSource source) {
+        CoreClipRuntime runtime = CoreClipRuntime.of(source.document(), source.animationLibrary());
+        assertNotNull(runtime);
+        return runtime;
     }
 
     @Test
     void animTimeUpdateChangesTheHostPoseWithTheFrameDelta() throws Exception {
         byte[] bytes = fixture("query.anim_time + query.delta_time * 4").getBytes(StandardCharsets.UTF_8);
         try (CoreModelSource source = CoreModelSource.open(bytes, "seam.bbmodel")) {
-            ModelDocument document = source.document();
-            PoseAnimationLibrary library = hostLibrary(source);
-            BonePose bind = BonePose.identity(document.skeleton().boneCount());
+            CoreClipRuntime runtime = coreRuntime(source);
 
-            BonePose sixtyHz = HostAnimationAssets.sampleClipAt(library, CLIP, 1.0, 1.0 / 60.0, bind);
-            BonePose thirtyHz = HostAnimationAssets.sampleClipAt(library, CLIP, 1.0, 1.0 / 30.0, bind);
+            BonePose sixtyHz = runtime.sample(CLIP, 1.0, 1.0 / 60.0);
+            BonePose thirtyHz = runtime.sample(CLIP, 1.0, 1.0 / 30.0);
             assertNotEquals(sixtyHz.rotations()[0], thirtyHz.rotations()[0],
-                    "写了 anim_time_update 的 clip：宿主路径换 delta 姿态必须变（否则该字段对宿主无效）");
-            // 60Hz 的帧更小 → anim_time 推进更少 → 角度更小
+                    "写了 anim_time_update 的 clip：C6 BbmodelAnimationSource 换 delta 姿态必须变");
             assertTrue(Math.abs(sixtyHz.rotations()[0]) < Math.abs(thirtyHz.rotations()[0]),
                     "delta 越大推进越多：60Hz=" + sixtyHz.rotations()[0] + " 30Hz=" + thirtyHz.rotations()[0]);
         }
@@ -101,12 +94,10 @@ class HostAnimationSeamTest {
     void clipWithoutAnimTimeUpdateIsBitIdenticalAcrossDeltas() throws Exception {
         byte[] bytes = fixture(null).getBytes(StandardCharsets.UTF_8);
         try (CoreModelSource source = CoreModelSource.open(bytes, "seam.bbmodel")) {
-            ModelDocument document = source.document();
-            PoseAnimationLibrary library = hostLibrary(source);
-            BonePose bind = BonePose.identity(document.skeleton().boneCount());
+            CoreClipRuntime runtime = coreRuntime(source);
 
-            BonePose sixtyHz = HostAnimationAssets.sampleClipAt(library, CLIP, 1.0, 1.0 / 60.0, bind);
-            BonePose thirtyHz = HostAnimationAssets.sampleClipAt(library, CLIP, 1.0, 1.0 / 30.0, bind);
+            BonePose sixtyHz = runtime.sample(CLIP, 1.0, 1.0 / 60.0);
+            BonePose thirtyHz = runtime.sample(CLIP, 1.0, 1.0 / 30.0);
             assertArrayEqualsBitExact(sixtyHz.rotations(), thirtyHz.rotations(),
                     "没写 anim_time_update 的 clip 必须逐位零回归");
         }
@@ -120,24 +111,20 @@ class HostAnimationSeamTest {
         }
     }
 
-    /** 粒子 cue 的 locator / pre_effect_script 必须原样进宿主文本；缺失时为空白。 */
+    /** C6：粒子 cue 的 locator / pre_effect_script 通过 CoreClipRuntime (BbmodelAnimationSource) 原样直达宿主，不再经过 lowered 文本往返。 */
     @Test
     void particleCueCarriesLocatorAndPreEffectScriptVerbatim() throws Exception {
         byte[] bytes = particleFixture().getBytes(StandardCharsets.UTF_8);
         try (CoreModelSource source = CoreModelSource.open(bytes, "particle.bbmodel")) {
-            var file = CoreAnimationAdapter.adaptToFile(source.document(), source.animationLibrary());
-            var animation = file.animations.get(CLIP);
-            assertNotNull(animation, "clipped 必须被适配");
-            assertEquals(2, animation.timelineEvents.size(), "两条粒子 cue 各落成一条 lowered 事件");
-            String text = animation.timelineEvents.get(0).events.get(0);
-            assertTrue(text.startsWith("ysm.animation_particle('"), text);
-            String[] parts = text.substring("ysm.animation_particle(".length()).split("'", -1);
-            // parts: '', b64effect, ',', b64locator, ',', {pre}, ')'
-            String effect = new String(Base64.getDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-            String locator = new String(Base64.getDecoder().decode(parts[3]), StandardCharsets.UTF_8);
-            assertEquals("minecraft:happy_villager", effect, "效果名必须是作者原文");
-            assertEquals("head", locator, "locator 必须原样带出");
-            assertTrue(text.contains("{variable.x = 1;}"), "pre_effect_script 必须原样带出：" + text);
+            var file = CoreClipRuntime.metadataOnlyFile(source.animationLibrary());
+            assertTrue(file.animations.get(CLIP).timelineEvents.isEmpty(),
+                    "C6: metadataOnlyFile must not lower particles into timeline text");
+            CoreClipRuntime runtime = coreRuntime(source);
+            var cues = runtime.cues(CLIP, 0.0, 2.0);
+            assertEquals(2, cues.size(), "两条粒子 cue 直接由 BbmodelAnimationSource 给出");
+            assertEquals("minecraft:happy_villager", cues.get(0).name());
+            assertEquals("head", cues.get(0).locatorName().orElse(""));
+            assertTrue(cues.get(0).preEffectScriptText().orElse("").contains("variable.x = 1;"));
         }
     }
 
@@ -145,11 +132,12 @@ class HostAnimationSeamTest {
     void particleCueWithoutMetadataLeavesTheFieldsEmpty() throws Exception {
         byte[] bytes = particleFixture().getBytes(StandardCharsets.UTF_8);
         try (CoreModelSource source = CoreModelSource.open(bytes, "particle.bbmodel")) {
-            var file = CoreAnimationAdapter.adaptToFile(source.document(), source.animationLibrary());
-            var animation = file.animations.get(CLIP);
-            // 第二条 cue 只有效果名
-            String text = animation.timelineEvents.get(1).events.get(0);
-            assertTrue(text.endsWith("','',{})"), "缺失 locator / pre_effect_script 时留空，不发明命名：" + text);
+            CoreClipRuntime runtime = coreRuntime(source);
+            var cues = runtime.cues(CLIP, 0.0, 2.0);
+            assertEquals(2, cues.size());
+            assertEquals("minecraft:flame", cues.get(1).name());
+            assertTrue(cues.get(1).locatorName().isEmpty(), "缺失 locator 时为空");
+            assertTrue(cues.get(1).preEffectScriptText().isEmpty(), "缺失 pre_effect_script 时为空");
         }
     }
 

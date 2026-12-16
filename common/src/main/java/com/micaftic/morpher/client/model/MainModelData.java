@@ -30,6 +30,8 @@ public class MainModelData {
      */
     private final @Nullable String modelId;
 
+    private @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime;
+
     public MainModelData(BuiltModel[] models, Map<String, AnimationClipSet> animations, AnimationControllerSet[] animationControllerFiles, OrderedStringMap<String, OuterFileTexture> textureMap) {
         this(models, animations, animationControllerFiles, textureMap, SpecialHandLocatorProfile.NONE, null);
     }
@@ -70,5 +72,13 @@ public class MainModelData {
 
     public SpecialHandLocatorProfile getSpecialHandLocatorProfile() {
         return this.specialHandLocatorProfile;
+    }
+
+    public @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime getCoreClipRuntime() {
+        return this.coreClipRuntime;
+    }
+
+    public void setCoreClipRuntime(@Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime) {
+        this.coreClipRuntime = coreClipRuntime;
     }
 }

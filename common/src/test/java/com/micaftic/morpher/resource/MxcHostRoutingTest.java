@@ -19,6 +19,15 @@ class MxcHostRoutingTest {
         assertEquals(ModelSourceKind.YSM_V3_CONTAINER, CoreModelSource.classify(new byte[0], name));
         assertEquals(CoreModelSource.HostRoute.KERNEL_AS_IS, CoreModelSource.route(new byte[0], name));
         assertThrows(java.io.IOException.class, () -> CoreModelSource.open(new byte[]{1,2,3}, name));
+
+        // Cloud MXC acceptance check
+        var ref = new com.micaftic.morpher.cloud.client.CloudAssetRef("asset-1", 1L, "0".repeat(64));
+        var summary = new com.micaftic.morpher.cloud.client.CloudAssetSummary(
+                ref, "demo", "mxc", 100L, "private");
+        assertEquals("demo.mxc", com.micaftic.morpher.cloud.client.CloudAssetImportName.fileName(summary));
+        var selection = new com.micaftic.morpher.cloud.client.CloudPlayerSelection(
+                "inst-1", "0".repeat(64), ref, "mxc", "default");
+        assertEquals("player-model.mxc", selection.importFileName());
     }
 
     @Test
