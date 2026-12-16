@@ -22,7 +22,11 @@ public class RangeConfig extends AbstractConfig {
     private final double max; // max
 
     public RangeConfig(String title, String description, String value, double step, double min, double max) {
-        super(TYPE, title, description, value);
+        this(title, description, value, "", step, min, max);
+    }
+
+    public RangeConfig(String title, String description, String value, String writeProgram, double step, double min, double max) {
+        super(TYPE, title, description, value, writeProgram);
         this.step = step;
         this.min = min;
         this.max = max;

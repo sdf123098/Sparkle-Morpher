@@ -174,10 +174,33 @@ class CoreModelImportTest {
         assertNotNull(rightArm, "右臂骨必须保留原始骨名");
         assertEquals(2, rightArm.partMask, "归一化骨名 rightArm → partMask=2（第一人称手部分区）");
 
-        AnimationClipSet clips = data.getAnimations().get(CoreAnimationAdapter.ANIMATION_FILE_KEY);
+        AnimationClipSet clips = data.getAnimations().get(CoreClipRuntime.ANIMATION_FILE_KEY);
         assertNotNull(clips, "动画文件键必须是 animation-main");
         assertNotNull(clips.getAnimations().get("wave"), "内核 clip 必须成为 ClipSpec");
         assertEquals(1.0, clips.getAnimations().get("wave").lengthSeconds(), 1e-5);
+        assertTrue(clips.getAnimations().get("wave").isCoreBacked(), "C6: Core clip must attach CoreClipRuntime");
+        assertTrue(clips.getAnimations().get("wave").raw().boneAnimations.isEmpty(),
+                "C6: Core clip must keep metadata only with zero keyframe write-back");
+        assertNotNull(data.getCoreClipRuntime(), "C6: MainModelData must carry CoreClipRuntime");
+        var sampledWave = data.getCoreClipRuntime().sample("wave", 1.0, 1.0 / 60.0);
+        int rightArmIdx = assembly.document().skeleton().names().indexOf("RightArm");
+        assertTrue(rightArmIdx >= 0);
+        // Core library returns Blockbench/host radians on sample directly
+        assertTrue(Math.abs(sampledWave.rotations()[rightArmIdx * 3 + 1]) > 0.5,
+                "C6: CoreClipRuntime must sample wave directly from BbmodelAnimationSource");
+
+        // Verify C6 CoreClipRuntime survives YSMBinarySerializer/Deserializer round-trip
+        byte[] serialized;
+        try (var buf = com.micaftic.morpher.resource.YSMBinarySerializer.serialize(assembly.raw(), 32, true)) {
+            serialized = buf.toArray();
+        }
+        try (var deserializer = new com.micaftic.morpher.resource.YSMBinaryDeserializer(serialized, 32)) {
+            RawYsmModel restoredRaw = deserializer.deserialize();
+            ClientModelInfo restoredInfo = ClientModelBundleAssembler.buildParsedBundle(restoredRaw, "core_fixture");
+            assertNotNull(restoredInfo.getMainModelData().getCoreClipRuntime(),
+                    "C6: cache round-trip must preserve CoreClipRuntime");
+            assertTrue(restoredInfo.getMainModelData().getCoreClipRuntime().contains("wave"));
+        }
 
         assertEquals("sparkle_morpher:bbmodel_import", bundle.getInfo().getExtra(),
                 "导入标记决定 ModelAssemblyFactory 走 vanilla humanoid 动作预设");

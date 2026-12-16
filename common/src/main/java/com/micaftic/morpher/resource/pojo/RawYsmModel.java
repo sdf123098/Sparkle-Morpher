@@ -16,6 +16,8 @@ public class RawYsmModel {
     public RawFooter footer = new RawFooter();
     public transient byte[] figuraArchiveBytes;
     public transient String figuraSourceName;
+    public transient byte[] coreArchiveBytes;
+    public transient String coreArchiveSourceName;
 
     public static class RawMainEntity {
         public RawGeometry mainModel;
@@ -282,6 +284,7 @@ public class RawYsmModel {
         public String title;
         public String description;
         public String defaultValue;
+        public transient String writeProgram = "";
         public float step, min, max;
         public Map<String, String> labels = new LinkedHashMap<>();
     }

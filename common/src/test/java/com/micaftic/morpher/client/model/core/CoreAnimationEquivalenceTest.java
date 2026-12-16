@@ -194,8 +194,8 @@ class CoreAnimationEquivalenceTest {
             BbmodelAnimationLibrary library = source.animationLibrary();
             int boneCount = document.skeleton().boneCount();
             int components = boneCount * 3;
-            ScriptBudget budget = new ScriptBudget(4_000_000L, 64, new CancellationToken());
-            PoseAnimationLibrary hostLibrary = hostLibrary(document, library);
+            CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
+            assertNotNull(runtime, "C6 runtime must initialize");
 
             for (double time : TIMES) {
                 float[] kernelRotations = new float[components];
@@ -204,8 +204,7 @@ class CoreAnimationEquivalenceTest {
                 java.util.Arrays.fill(kernelScales, 1f);
                 library.sample(CLIP, time, kernelRotations, kernelTranslations, kernelScales);
 
-                MolangContext context = new MolangContext(Map.of("anim_time", time), Map.of(), Map.of(), budget);
-                BonePose hostPose = hostLibrary.sample(CLIP, time, context, BonePose.identity(boneCount));
+                BonePose hostPose = runtime.sample(CLIP, time, 1.0 / 60.0);
                 float[] hostRotations = hostPose.rotations();
 
                 for (int index = 0; index < components; index++) {
@@ -224,8 +223,8 @@ class CoreAnimationEquivalenceTest {
             BbmodelAnimationLibrary library = source.animationLibrary();
             int boneCount = document.skeleton().boneCount();
             int components = boneCount * 3;
-            ScriptBudget budget = new ScriptBudget(4_000_000L, 64, new CancellationToken());
-            PoseAnimationLibrary hostLibrary = hostLibrary(document, library);
+            CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
+            assertNotNull(runtime, "C6 runtime must initialize");
 
             float[] kernelRotations = new float[components];
             float[] kernelTranslations = new float[components];
@@ -233,8 +232,7 @@ class CoreAnimationEquivalenceTest {
             java.util.Arrays.fill(kernelScales, 1f);
             library.sample(CLIP, 0.0, kernelRotations, kernelTranslations, kernelScales);
 
-            MolangContext context = new MolangContext(Map.of("anim_time", 0.0), Map.of(), Map.of(), budget);
-            BonePose hostPose = hostLibrary.sample(CLIP, 0.0, context, BonePose.identity(boneCount));
+            BonePose hostPose = runtime.sample(CLIP, 0.0, 1.0 / 60.0);
 
             // 90° 的 Y 轴：分解不唯一，但合成矩阵必须一致。
             for (int bone = 0; bone < boneCount; bone++) {
@@ -265,10 +263,13 @@ class CoreAnimationEquivalenceTest {
             assertEquals(Math.toRadians(20.0), rotations[1], TOLERANCE, "Y 轴作者角 20°");
             assertEquals(Math.toRadians(30.0), rotations[2], TOLERANCE, "Z 轴作者角 30°");
 
-            ClipSpec clip = CoreAnimationAdapter.adapt(document, library).getAnimations().get(CLIP);
-            List<Object> storedX = rotationKeyValues(clip, 0);
-            assertTrue(storedX.stream().anyMatch(value -> Math.abs(((Number) value).doubleValue()) > 1.0),
-                    "适配层必须把作者角度写进 rotation 关键帧（非全零）");
+            var metaFile = CoreClipRuntime.metadataOnlyFile(library);
+            assertTrue(metaFile.animations.get(CLIP).boneAnimations.isEmpty(),
+                    "C6: metadataOnlyFile must not write keyframes back into RawAnimation");
+            CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
+            assertNotNull(runtime);
+            BonePose midPose = runtime.sample(CLIP, 0.5, 1.0 / 60.0);
+            assertMatrixEquals(rotations, midPose.rotations(), 0, "midClipKeyIsActuallyDriven");
         }
     }
 
@@ -281,8 +282,8 @@ class CoreAnimationEquivalenceTest {
 
             int boneCount = document.skeleton().boneCount();
             int components = boneCount * 3;
-            ScriptBudget budget = new ScriptBudget(4_000_000L, 64, new CancellationToken());
-            PoseAnimationLibrary hostLibrary = hostLibrary(document, library);
+            CoreClipRuntime runtime = CoreClipRuntime.of(document, library);
+            assertNotNull(runtime);
 
             for (double time : TIMES) {
                 float[] kernelRotations = new float[components];
@@ -291,9 +292,7 @@ class CoreAnimationEquivalenceTest {
                 java.util.Arrays.fill(kernelScales, 1f);
                 library.sample(CLIP, time, kernelRotations, kernelTranslations, kernelScales);
 
-                MolangContext context = new MolangContext(
-                        Map.of("anim_time", time), Map.of(), Map.of(), budget);
-                BonePose hostPose = hostLibrary.sample(CLIP, time, context, BonePose.identity(boneCount));
+                BonePose hostPose = runtime.sample(CLIP, time, 1.0 / 60.0);
 
                 float[] hostTranslations = hostPose.translations();
                 float[] hostScales = hostPose.scales();

@@ -75,6 +75,9 @@ final class EngineBasicActionClips {
         if (name == null || !ACTIONS.contains(name) || bones.isEmpty() || clip == null) {
             return false;
         }
+        if (clip.isCoreBacked()) {
+            return false;
+        }
         if (!PHYSICS_GATED_ACTIONS.contains(name)) {
             return false;
         }
