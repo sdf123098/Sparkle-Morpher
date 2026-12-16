@@ -19,6 +19,7 @@ public final class ConfigPolicies {
     private static volatile AudioPolicy cachedAudio;
     private static volatile FeaturePolicy cachedFeatures;
     private static volatile @Nullable ActionEngineMode actionEngineModeOverride;
+    private static volatile @Nullable Boolean experimentalBlaze3DRendererOverride;
 
     private ConfigPolicies() {
     }
@@ -133,6 +134,22 @@ public final class ConfigPolicies {
 
     public static boolean isExperimentalJavaVectorRenderer() {
         return bool(GeneralConfig.EXPERIMENTAL_JAVA_VECTOR_RENDERER, false);
+    }
+
+    /** Opt-in Blaze3D OpenGL switch; defaults to {@code false} so raw GL GpuRenderPath stays default. */
+    public static boolean isExperimentalBlaze3DRenderer() {
+        Boolean override = experimentalBlaze3DRendererOverride;
+        if (override != null) {
+            return override;
+        }
+        if (Boolean.getBoolean("sm.1211.blaze3d")) {
+            return true;
+        }
+        return bool(GeneralConfig.EXPERIMENTAL_BLAZE3D_RENDERER, false);
+    }
+
+    public static void setExperimentalBlaze3DRendererOverride(@Nullable Boolean override) {
+        experimentalBlaze3DRendererOverride = override;
     }
 
     public static boolean isAnimationDebugLog() {

@@ -35,6 +35,7 @@ import dev.spm.core.scene.PoseFrame;
 import dev.spm.core.scene.PreanalysisBundle;
 import dev.spm.core.scene.SceneInputs;
 import dev.spm.core.scene.ScriptBudget;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
@@ -184,6 +185,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private static final long ZERO_WEIGHT_WARN_COOLDOWN_STEPS = 40L;
     private static final int ZERO_WEIGHT_WARN_MAX_ENTRIES = 4;
     private @Nullable CodedAnimationCollection codedCollection;
+    private @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime;
     private @Nullable KipfelRuntime kipfelRuntime;
     /**
      * YSM 原生丝带 / 发丝物理的宿主接管（{@code v.ribbonphy_*} / {@code v.L*}/{@code v.LH*}/{@code v.LL*}）。
@@ -234,6 +236,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private static final boolean SUB_STEP_POSE_INTERPOLATION =
             !"false".equalsIgnoreCase(System.getProperty("sparkle_morpher.poseInterpolation", "true"));
     private final Map<String, HostPlayState.State> slotStates = new LinkedHashMap<>();
+    private final Map<String, CoreSlotCueCursor> coreSlotCueCursors = new HashMap<>();
+    private final Map<String, CoreSlotCueCursor> extraSameTickSoundCursors = new HashMap<>();
+    private final Map<String, HostMolangScript> compiledTimelineCueCache = new HashMap<>();
+    private long lastCoreSampleNanos = -1L;
+
+    private record CoreSlotCueCursor(String clipName, double lastTimeSeconds) {
+    }
 
     private record PendingExpression(
             HostMolangScript script,
@@ -251,7 +260,17 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             @Nullable PoseAnimationLibrary library,
             Map<String, HostMolangScript> extraFunctions,
             Map<String, List<HostMolangScript>> eventScripts) {
+        initModel(scenePose, library, null, extraFunctions, eventScripts);
+    }
+
+    public synchronized void initModel(
+            @Nullable ModelScenePose scenePose,
+            @Nullable PoseAnimationLibrary library,
+            @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime,
+            Map<String, HostMolangScript> extraFunctions,
+            Map<String, List<HostMolangScript>> eventScripts) {
         reset();
+        this.coreClipRuntime = coreClipRuntime;
         this.extraFunctions.putAll(extraFunctions);
         this.eventScripts.putAll(eventScripts);
         if (scenePose == null) {
@@ -838,6 +857,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                                 diagnoseZeroWeightState(slot, event, sampledCalls, frame.step());
                             }
                         }
+                    }
+                    if (this.coreClipRuntime != null) {
+                        pose = applyCoreClipPosesAndCues(
+                                pose, slots, snapByName, nowNanos, advancedStep, event, scenePose, sampledCalls, callCache);
+                    }
+                    if (advancedStep) {
+                        dispatchExtraSameTickSounds(slots, snapByName);
                     }
                     // Apply bone color / transparency / glow effects
                     try {
@@ -1746,6 +1772,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.pendingScalarSync = false;
         this.activeControllerSpecs.clear();
         this.codedCollection = null;
+        this.coreClipRuntime = null;
         this.library = null;
         this.skeleton = null;
         this.bindPose = null;
@@ -1773,6 +1800,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.hasSoundOverrideScripts = false;
         this.cachedDrivenRotationBones.clear();
         this.lastSeekSeconds = -1.0;
+        this.lastCoreSampleNanos = -1L;
+        this.coreSlotCueCursors.clear();
+        this.extraSameTickSoundCursors.clear();
+        this.compiledTimelineCueCache.clear();
         this.slotStates.clear();
         this.audioPlayerManager.stopAll();
     }
@@ -1970,6 +2001,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 }
                 // CheckboxConfig / RangeConfig store bare variable names ("v.foo") without '='.
                 scanHookVarNames(refMatcher, form.getValue(), this.registeredHookVarNames);
+                scanHookVarNames(assignMatcher, form.getWriteProgram(), this.registeredHookVarNames);
                 if (form instanceof com.micaftic.morpher.client.gui.custom.configs.RadioConfig radio && radio.getLabels() != null) {
                     for (String expr : radio.getLabels().values()) {
                         scanHookVarNames(assignMatcher, expr, this.registeredHookVarNames);
@@ -2233,7 +2265,20 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 Set<String> scaleBones = new LinkedHashSet<>();
                 for (HostAnimationAssets.BlendEntry entry : anims) {
                     String clipName = entry.animationName();
-                    if (clipName != null && this.library.hasClip(clipName)) {
+                    if (clipName == null) {
+                        continue;
+                    }
+                    if (this.coreClipRuntime != null && this.coreClipRuntime.contains(clipName)) {
+                        for (String bone : this.skeleton.names()) {
+                            if (this.coreClipRuntime.drivesBoneRotation(clipName, bone)) {
+                                rotBones.add(bone);
+                            }
+                            if (this.coreClipRuntime.drivesBone(clipName, bone)) {
+                                posBones.add(bone);
+                                scaleBones.add(bone);
+                            }
+                        }
+                    } else if (this.library.hasClip(clipName)) {
                         PoseAnimationLibrary.ClipSummary summary = this.library.clipSummary(clipName);
                         rotBones.addAll(summary.rotationBones());
                         posBones.addAll(summary.positionBones());
@@ -2259,6 +2304,25 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         ClipDrivenCache cached = this.clipDrivenCache.get(clipName);
         if (cached != null) {
             return cached;
+        }
+        if (this.coreClipRuntime != null && this.coreClipRuntime.contains(clipName)) {
+            Set<String> rotBones = new LinkedHashSet<>();
+            Set<String> drivenBones = new LinkedHashSet<>();
+            for (String bone : this.skeleton.names()) {
+                if (this.coreClipRuntime.drivesBoneRotation(clipName, bone)) {
+                    rotBones.add(bone);
+                }
+                if (this.coreClipRuntime.drivesBone(clipName, bone)) {
+                    drivenBones.add(bone);
+                }
+            }
+            ClipDrivenCache built = new ClipDrivenCache(
+                    resolveBoneIndexArray(rotBones, this.boneIndexByName),
+                    resolveBoneIndexArray(drivenBones, this.boneIndexByName),
+                    resolveBoneIndexArray(drivenBones, this.boneIndexByName),
+                    Set.copyOf(rotBones));
+            this.clipDrivenCache.put(clipName, built);
+            return built;
         }
         if (!this.library.hasClip(clipName)) {
             return null;
@@ -2309,6 +2373,251 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * channels whose evaluated value happens to equal the bind pose (e.g. {@code Wing.scale = [1,1,1]} or
      * {@code LeftLeg.pos = [0,0,0]}) are preserved rather than silently dropped.
      */
+    private BonePose applyCoreClipPosesAndCues(
+            BonePose basePose,
+            List<HostControllerSlot<?>> slots,
+            Map<String, CodedControllerSnapshot> snapByName,
+            long nowNanos,
+            boolean advancedStep,
+            HostActionEvent<?> event,
+            ModelScenePose scenePose,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            HostMolangBindings.FrameCallCache callCache) {
+        double deltaSeconds = this.lastCoreSampleNanos > 0L
+                ? Math.max(1.0 / 1000.0, Math.min(0.25, (nowNanos - this.lastCoreSampleNanos) / 1_000_000_000.0))
+                : (1.0 / 60.0);
+        if (advancedStep) {
+            this.lastCoreSampleNanos = nowNanos;
+        }
+        float[] rot = null;
+        float[] pos = null;
+        float[] scale = null;
+        float[] bindRot = this.bindPose.rotations();
+        float[] bindPos = this.bindPose.translations();
+        float[] bindScale = this.bindPose.scales();
+        int boneCount = basePose.boneCount();
+        for (int i = 0, n = slots.size(); i < n; i++) {
+            HostControllerSlot<?> slot = slots.get(i);
+            String slotName = slot.getName();
+            CodedControllerSnapshot snap = snapByName.get(slotName);
+            if (snap == null || !snap.contributing() || snap.selectedClip().isEmpty()) {
+                if (advancedStep) {
+                    this.coreSlotCueCursors.remove(slotName);
+                }
+                continue;
+            }
+            String clipName = snap.selectedClip();
+            if (!this.coreClipRuntime.contains(clipName)) {
+                if (advancedStep) {
+                    this.coreSlotCueCursors.remove(slotName);
+                }
+                continue;
+            }
+            BonePose corePose = this.coreClipRuntime.sample(clipName, snap.animationTimeSeconds(), deltaSeconds, this.bindPose);
+            if (rot == null) {
+                rot = basePose.rotations().clone();
+                pos = basePose.translations().clone();
+                scale = basePose.scales().clone();
+            }
+            float[] coreRot = corePose.rotations();
+            float[] corePos = corePose.translations();
+            float[] coreScale = corePose.scales();
+            boolean additive = slot.isAdditive();
+            boolean explicitBones = this.coreClipRuntime.hasAuthoredDrivenBones(clipName);
+            int limit = Math.min(boneCount, corePose.boneCount());
+            for (int boneIdx = 0; boneIdx < limit; boneIdx++) {
+                if (explicitBones && !this.coreClipRuntime.drivesBoneIndex(clipName, boneIdx)) {
+                    continue;
+                }
+                int o = boneIdx * 3;
+                if (additive) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        rot[o + axis] += (coreRot[o + axis] - bindRot[o + axis]);
+                        pos[o + axis] += (corePos[o + axis] - bindPos[o + axis]);
+                        float bScale = bindScale[o + axis];
+                        if (Math.abs(bScale) > 1.0e-6f) {
+                            scale[o + axis] *= (coreScale[o + axis] / bScale);
+                        }
+                    }
+                } else {
+                    rot[o] = coreRot[o];
+                    rot[o + 1] = coreRot[o + 1];
+                    rot[o + 2] = coreRot[o + 2];
+                    pos[o] = corePos[o];
+                    pos[o + 1] = corePos[o + 1];
+                    pos[o + 2] = corePos[o + 2];
+                    scale[o] = coreScale[o];
+                    scale[o + 1] = coreScale[o + 1];
+                    scale[o + 2] = coreScale[o + 2];
+                }
+            }
+            if (advancedStep) {
+                dispatchCoreSlotCues(slotName, clipName, snap.animationTimeSeconds(), event, scenePose, sampledCalls, callCache);
+            }
+        }
+        if (rot == null) {
+            return basePose;
+        }
+        return new BonePose(rot, pos, scale, basePose.ownHidden(), basePose.childrenHidden(), basePose.glow(), basePose.colorsRgba());
+    }
+
+    private void dispatchCoreSlotCues(
+            String slotName,
+            String clipName,
+            double currTime,
+            HostActionEvent<?> event,
+            ModelScenePose scenePose,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            HostMolangBindings.FrameCallCache callCache) {
+        if (!Double.isFinite(currTime) || currTime < 0.0) {
+            return;
+        }
+        CoreSlotCueCursor prev = this.coreSlotCueCursors.get(slotName);
+        this.coreSlotCueCursors.put(slotName, new CoreSlotCueCursor(clipName, currTime));
+        List<dev.spm.core.format.bbmodel.BbmodelAnimationSource.EventCue> fired;
+        if (prev == null || !clipName.equals(prev.clipName())) {
+            fired = this.coreClipRuntime.cues(clipName, 0.0, currTime);
+        } else if (currTime > prev.lastTimeSeconds()) {
+            fired = this.coreClipRuntime.cues(clipName, prev.lastTimeSeconds() + 1.0e-6, currTime);
+        } else if (currTime < prev.lastTimeSeconds()) {
+            double length = Math.max(0.0, this.coreClipRuntime.clipLengthSeconds(clipName));
+            List<dev.spm.core.format.bbmodel.BbmodelAnimationSource.EventCue> tail = length > prev.lastTimeSeconds()
+                    ? this.coreClipRuntime.cues(clipName, prev.lastTimeSeconds() + 1.0e-6, length)
+                    : List.of();
+            List<dev.spm.core.format.bbmodel.BbmodelAnimationSource.EventCue> head =
+                    this.coreClipRuntime.cues(clipName, 0.0, currTime);
+            if (tail.isEmpty()) {
+                fired = head;
+            } else if (head.isEmpty()) {
+                fired = tail;
+            } else {
+                List<dev.spm.core.format.bbmodel.BbmodelAnimationSource.EventCue> merged = new ArrayList<>(tail.size() + head.size());
+                merged.addAll(tail);
+                merged.addAll(head);
+                fired = merged;
+            }
+        } else {
+            return;
+        }
+        if (fired.isEmpty()) {
+            return;
+        }
+        Entity entity = this.animatable.getEntity();
+        Minecraft mc = Minecraft.getInstance();
+        long particleKey = com.micaftic.morpher.client.animation.particle.AnimationParticleQueue.sampleKey(
+                event.getTickCount(), event.getFrameTime());
+        for (var cue : fired) {
+            switch (cue.kind()) {
+                case SOUND -> {
+                    if (cue.name() != null && !cue.name().isBlank()) {
+                        this.audioPlayerManager.playSound(this.animatable, 0, cue.name(), false, null);
+                    }
+                }
+                case PARTICLE -> {
+                    if (this.animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity) {
+                        continue;
+                    }
+                    cue.preEffectScriptText().ifPresent(scriptText -> evaluateCueTimelineScript(
+                            scriptText, event, sampledCalls, callCache));
+                    String locator = cue.locatorName().orElse("");
+                    String effectName = cue.name();
+                    if (effectName != null && !effectName.isBlank() && !locator.isEmpty() && entity != null) {
+                        poseEnqueueParticle(scenePose, particleKey, locator, entity, effectName, mc);
+                    }
+                }
+                case TIMELINE -> {
+                    String scriptText = cue.preEffectScriptText().filter(s -> !s.isBlank()).orElse(cue.name());
+                    evaluateCueTimelineScript(scriptText, event, sampledCalls, callCache);
+                }
+            }
+        }
+    }
+
+    private static void poseEnqueueParticle(
+            ModelScenePose scenePose,
+            long particleKey,
+            String locator,
+            Entity entity,
+            String effectName,
+            Minecraft mc) {
+        scenePose.animationParticles.enqueue(particleKey, locator, offset -> {
+            org.joml.Vector3d posVec = new org.joml.Vector3d(offset.x, offset.y, offset.z);
+            mc.execute(() -> {
+                try {
+                    com.micaftic.morpher.util.ParticleEffectUtil.spawnAnimationParticle(
+                            entity, effectName, posVec, entity.getRandom());
+                } catch (Exception ignored) {
+                }
+            });
+        });
+    }
+
+    private void evaluateCueTimelineScript(
+            @Nullable String scriptText,
+            HostActionEvent<?> event,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            HostMolangBindings.FrameCallCache callCache) {
+        if (scriptText == null || scriptText.isBlank()) {
+            return;
+        }
+        HostMolangScript script = this.compiledTimelineCueCache.computeIfAbsent(
+                scriptText, key -> HostMolangRegistry.parseExpression(key, false));
+        if (!script.parsedSuccessfully()) {
+            return;
+        }
+        Map<String, MolangValue> beforeVars = snapshotHostAndCoreVariables();
+        Map<String, MolangValue> afterVars = new LinkedHashMap<>();
+        evaluateScriptWithRetry(script, event, sampledCalls, callCache, afterVars);
+        recordVariableMutations(beforeVars, afterVars, false, true);
+    }
+
+    private void dispatchExtraSameTickSounds(
+            List<HostControllerSlot<?>> slots,
+            Map<String, CodedControllerSnapshot> snapByName) {
+        for (int i = 0, n = slots.size(); i < n; i++) {
+            HostControllerSlot<?> slot = slots.get(i);
+            String slotName = slot.getName();
+            CodedControllerSnapshot snap = snapByName.get(slotName);
+            if (snap == null || !snap.contributing() || snap.selectedClip().isEmpty()) {
+                this.extraSameTickSoundCursors.remove(slotName);
+                continue;
+            }
+            String clipName = snap.selectedClip();
+            if (this.coreClipRuntime != null && this.coreClipRuntime.contains(clipName)) {
+                this.extraSameTickSoundCursors.remove(slotName);
+                continue;
+            }
+            HostAnimationAssets.ClipSpec clip = this.animatable.getAnimation(clipName);
+            if (clip == null) {
+                continue;
+            }
+            List<com.micaftic.morpher.resource.pojo.RawYsmModel.RawSoundEffect> extras = clip.extraSameTickSounds();
+            if (extras.isEmpty()) {
+                this.extraSameTickSoundCursors.remove(slotName);
+                continue;
+            }
+            double currTime = snap.animationTimeSeconds();
+            if (!Double.isFinite(currTime) || currTime < 0.0) {
+                continue;
+            }
+            CoreSlotCueCursor prev = this.extraSameTickSoundCursors.get(slotName);
+            this.extraSameTickSoundCursors.put(slotName, new CoreSlotCueCursor(clipName, currTime));
+            double length = Math.max(0.0, clip.lengthSeconds());
+            boolean initialStart = prev == null || !clipName.equals(prev.clipName());
+            double prevTime = initialStart ? -1.0e-6 : prev.lastTimeSeconds();
+            boolean wrapped = !initialStart && currTime < prevTime;
+            for (com.micaftic.morpher.resource.pojo.RawYsmModel.RawSoundEffect sfx : extras) {
+                double t = sfx.timestamp;
+                boolean hit = wrapped
+                        ? ((t > prevTime && t <= length) || (t >= 0.0 && t <= currTime))
+                        : (t > prevTime && t <= currTime);
+                if (hit) {
+                    this.audioPlayerManager.playSound(this.animatable, 0, sfx.effectName, false, null);
+                }
+            }
+        }
+    }
+
     public static BonePose compositeOrderedJsonPoses(
             BonePose codedPose,
             BonePose bind,

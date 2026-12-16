@@ -16,11 +16,18 @@ public abstract class AbstractConfig {
 
     private final String value; // value
 
+    private final String writeProgram;
+
     public AbstractConfig(String type, String title, String description, String value) {
+        this(type, title, description, value, "");
+    }
+
+    public AbstractConfig(String type, String title, String description, String value, String writeProgram) {
         this.type = type;
         this.title = title;
         this.description = description;
         this.value = value;
+        this.writeProgram = writeProgram == null ? "" : writeProgram;
     }
 
     public String getType() {
@@ -37,5 +44,9 @@ public abstract class AbstractConfig {
 
     public String getValue() {
         return this.value;
+    }
+
+    public String getWriteProgram() {
+        return this.writeProgram;
     }
 }

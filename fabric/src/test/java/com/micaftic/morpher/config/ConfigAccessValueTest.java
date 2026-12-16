@@ -36,6 +36,12 @@ class ConfigAccessValueTest {
 
     @AfterAll
     static void restoreLauncher() throws Exception {
+        for (Field field : GeneralConfig.class.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isFinal(field.getModifiers())
+                    && ConfigValue.class.isAssignableFrom(field.getType())) {
+                field.set(null, null);
+            }
+        }
         if (previousLauncher != TEST_LAUNCHER && FabricLauncherBase.getLauncher() == TEST_LAUNCHER) {
             Field field = FabricLauncherBase.class.getDeclaredField("launcher");
             field.setAccessible(true);

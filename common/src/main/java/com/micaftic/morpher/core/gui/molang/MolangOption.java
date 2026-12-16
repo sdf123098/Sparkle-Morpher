@@ -17,21 +17,37 @@ public final class MolangOption {
     }
 
     public static Option<Boolean> ofBoolean(String title, String description, HostAnimatable<?> animatable, String expr) {
+        return ofBoolean(title, description, animatable, expr, null);
+    }
+
+    public static Option<Boolean> ofBoolean(String title, String description, HostAnimatable<?> animatable, String readExpr, String writeProgram) {
         boolean[] cache = new boolean[]{false};
-        evaluate(animatable, expr, s -> cache[0] = toFloat(s) > 0.0f);
+        evaluate(animatable, readExpr, s -> cache[0] = toFloat(s) > 0.0f);
         return new LiveOption<>(title, description, () -> cache[0], v -> {
             cache[0] = v;
-            execute(animatable, expr, expr + "=" + (v ? "1" : "0"));
+            String valueLiteral = v ? "1" : "0";
+            execute(animatable, readExpr, buildWriteExpression(readExpr, writeProgram, valueLiteral));
         });
     }
 
     public static Option<Double> ofDouble(String title, String description, HostAnimatable<?> animatable, String expr) {
+        return ofDouble(title, description, animatable, expr, null);
+    }
+
+    public static Option<Double> ofDouble(String title, String description, HostAnimatable<?> animatable, String readExpr, String writeProgram) {
         double[] cache = new double[]{0.0};
-        evaluate(animatable, expr, s -> cache[0] = toFloat(s));
+        evaluate(animatable, readExpr, s -> cache[0] = toFloat(s));
         return new LiveOption<>(title, description, () -> cache[0], v -> {
             cache[0] = v;
-            execute(animatable, expr, expr + "=" + v);
+            execute(animatable, readExpr, buildWriteExpression(readExpr, writeProgram, Double.toString(v)));
         });
+    }
+
+    public static String buildWriteExpression(String readExpr, String writeProgram, String valueLiteral) {
+        if (writeProgram != null && !writeProgram.isBlank()) {
+            return "t.value=" + valueLiteral + ";" + writeProgram;
+        }
+        return readExpr + "=" + valueLiteral;
     }
 
     public static Option<Integer> ofIndex(String title, String description, HostAnimatable<?> animatable, String readExpr, String[] writeExprs) {

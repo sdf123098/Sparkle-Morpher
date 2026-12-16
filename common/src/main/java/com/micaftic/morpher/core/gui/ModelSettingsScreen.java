@@ -218,10 +218,10 @@ public class ModelSettingsScreen extends OptionScreen {
         String title = ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "properties.extra_animation_buttons.%s.config_forms.%d.title".formatted(groupId, formIndex), form.getTitle());
         String desc = ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "properties.extra_animation_buttons.%s.config_forms.%d.description".formatted(groupId, formIndex), form.getDescription());
         if (form instanceof CheckboxConfig cfg) {
-            return SettingItem.bool(MolangOption.ofBoolean(title, desc, animatable, cfg.getValue()));
+            return SettingItem.bool(MolangOption.ofBoolean(title, desc, animatable, cfg.getValue(), cfg.getWriteProgram()));
         }
         if (form instanceof RangeConfig cfg) {
-            return SettingItem.range(MolangOption.ofDouble(title, desc, animatable, cfg.getValue()), cfg.getMin(), cfg.getMax(), cfg.getStep());
+            return SettingItem.range(MolangOption.ofDouble(title, desc, animatable, cfg.getValue(), cfg.getWriteProgram()), cfg.getMin(), cfg.getMax(), cfg.getStep());
         }
         if (form instanceof RadioConfig cfg) {
             OrderedStringMap<String, String> labels = cfg.getLabels();

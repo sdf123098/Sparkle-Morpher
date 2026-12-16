@@ -9,10 +9,12 @@ import com.micaftic.morpher.core.api.config.ConfigValue;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.config.IConfigSpec;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,6 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigAccessValueTest {
+    @AfterAll
+    static void resetStaticConfigHandles() throws Exception {
+        for (Field field : GeneralConfig.class.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isFinal(field.getModifiers())
+                    && ConfigValue.class.isAssignableFrom(field.getType())) {
+                field.set(null, null);
+            }
+        }
+    }
+
     @Test
     void builtSchemaMatchesNativeBaselineGolden() throws Exception {
         ModConfigSpec nativeSpec = ConfigAccess.unwrap(GeneralConfig.buildSpec());

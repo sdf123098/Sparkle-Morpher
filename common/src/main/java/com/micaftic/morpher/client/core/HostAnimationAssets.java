@@ -66,11 +66,14 @@ public final class HostAnimationAssets {
         private boolean stableKipfelAttachments;
         private @Nullable AnimationProgramPlan programPlan;
         /**
-         * 内核实测的动画能力（bbmodel/Figura 导入时由 {@code CoreAnimationAdapter} 挂上）。
+         * 内核实测的动画能力（bbmodel/Figura 导入时由 {@code CoreModelImporter} 挂上）。
          * 「有没有 timeline / 有没有 sound cue」这两个问题优先问它；{@code null} 表示这条 clip
          * 不是内核导入产物（YSM 原生 / 内建预设 / 测试夹具），只能沿用 {@code raw} 里的数据。
          */
         private @Nullable AnimationCapabilityProfile capabilities;
+        /** C6 single-source Core clip runtime (when present, {@link #raw} holds metadata only). */
+        private @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreRuntime;
+        private @Nullable List<RawYsmModel.RawSoundEffect> extraSameTickSoundsCache;
 
         public ClipSpec(
                 String name,
@@ -144,6 +147,9 @@ public final class HostAnimationAssets {
         }
 
         public boolean hasKeyframes() {
+            if (isCoreBacked()) {
+                return true;
+            }
             if (this.raw.boneAnimations == null) {
                 return false;
             }
@@ -157,6 +163,35 @@ public final class HostAnimationAssets {
 
         public boolean hasEvents() {
             return hasSoundCues() || hasTimelineEvents();
+        }
+
+        /**
+         * Returns secondary sound cues that share a formatted timestamp key with an earlier sound
+         * (PoseAnimationLibrary only emits the first entry per JSON key).
+         */
+        public List<RawYsmModel.RawSoundEffect> extraSameTickSounds() {
+            List<RawYsmModel.RawSoundEffect> cached = this.extraSameTickSoundsCache;
+            if (cached != null) {
+                return cached;
+            }
+            if (this.raw.soundEffects == null || this.raw.soundEffects.size() <= 1) {
+                this.extraSameTickSoundsCache = List.of();
+                return List.of();
+            }
+            Set<String> seenKeys = new HashSet<>();
+            List<RawYsmModel.RawSoundEffect> extras = new ArrayList<>();
+            for (RawYsmModel.RawSoundEffect sfx : this.raw.soundEffects) {
+                if (sfx == null || sfx.effectName == null || sfx.effectName.isBlank()) {
+                    continue;
+                }
+                String key = formatTimeKey(sfx.timestamp);
+                if (!seenKeys.add(key)) {
+                    extras.add(sfx);
+                }
+            }
+            List<RawYsmModel.RawSoundEffect> immutable = extras.isEmpty() ? List.of() : List.copyOf(extras);
+            this.extraSameTickSoundsCache = immutable;
+            return immutable;
         }
 
         /**
@@ -213,7 +248,22 @@ public final class HostAnimationAssets {
             this.capabilities = capabilities;
         }
 
+        public @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreRuntime() {
+            return this.coreRuntime;
+        }
+
+        public void setCoreRuntime(@Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreRuntime) {
+            this.coreRuntime = coreRuntime;
+        }
+
+        public boolean isCoreBacked() {
+            return this.coreRuntime != null && this.coreRuntime.contains(this.name);
+        }
+
         public boolean drivesBone(String boneName) {
+            if (isCoreBacked()) {
+                return this.coreRuntime.drivesBone(this.name, boneName);
+            }
             for (RawYsmModel.RawBoneAnimation bone : this.raw.boneAnimations) {
                 if (bone.boneName.equals(boneName)
                         && (!bone.rotation.isEmpty() || !bone.position.isEmpty() || !bone.scale.isEmpty())) {
@@ -224,6 +274,9 @@ public final class HostAnimationAssets {
         }
 
         public boolean drivesBoneRotation(String boneName) {
+            if (isCoreBacked()) {
+                return this.coreRuntime.drivesBoneRotation(this.name, boneName);
+            }
             for (RawYsmModel.RawBoneAnimation bone : this.raw.boneAnimations) {
                 if (bone.boneName.equals(boneName) && !bone.rotation.isEmpty()) {
                     return true;
@@ -995,7 +1048,7 @@ public final class HostAnimationAssets {
      * define (and it carries no sound/particle instruction), i.e. the clip provably cannot move a bone.
      */
     public static boolean isDeadPoseClip(@Nullable ClipSpec clip, Set<String> bones) {
-        if (clip == null || bones.isEmpty()) {
+        if (clip == null || bones.isEmpty() || clip.isCoreBacked()) {
             return false;
         }
         RawYsmModel.RawAnimation raw = clip.raw();
@@ -1706,7 +1759,7 @@ public final class HostAnimationAssets {
                 continue;
             }
             animEntries.put(clipKey, rawAnimationToJson(clip.raw(), normalizeLegacy, sanitizeInvalidExpressions,
-                    clipKey, sanitizeReport));
+                    clipKey, sanitizeReport, !clip.isCoreBacked()));
         }
         neutralizeInertClipBodies(identity, clipsByKey, skeleton, animEntries);
         fillEmptyBasicActions(identity, clipsByKey, skeleton, animEntries);
@@ -1737,6 +1790,16 @@ public final class HostAnimationAssets {
             boolean sanitizeInvalid,
             @Nullable String clipKey,
             @Nullable SanitizeReport report) {
+        return rawAnimationToJson(ra, normalizeLegacy, sanitizeInvalid, clipKey, report, true);
+    }
+
+    private static ModelDocument.JsonObject rawAnimationToJson(
+            RawYsmModel.RawAnimation ra,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalid,
+            @Nullable String clipKey,
+            @Nullable SanitizeReport report,
+            boolean includeCues) {
         Map<String, ModelDocument.JsonValue> map = new LinkedHashMap<>();
         if (Float.isInfinite(ra.length)) {
             map.put("animation_length", new ModelDocument.JsonString("Infinity"));
@@ -1792,7 +1855,7 @@ public final class HostAnimationAssets {
             }
         }
 
-        if (ra.soundEffects != null && !ra.soundEffects.isEmpty()) {
+        if (includeCues && ra.soundEffects != null && !ra.soundEffects.isEmpty()) {
             Map<String, ModelDocument.JsonValue> sfxMap = new LinkedHashMap<>();
             for (RawYsmModel.RawSoundEffect sfx : ra.soundEffects) {
                 if (sfx.effectName == null || sfx.effectName.isBlank()) {
@@ -1807,7 +1870,7 @@ public final class HostAnimationAssets {
             }
         }
 
-        if (ra.timelineEvents != null && !ra.timelineEvents.isEmpty()) {
+        if (includeCues && ra.timelineEvents != null && !ra.timelineEvents.isEmpty()) {
             Map<String, List<ModelDocument.JsonValue>> timelineByTime = new LinkedHashMap<>();
             Map<String, List<ModelDocument.JsonValue>> particlesByTime = new LinkedHashMap<>();
             boolean clampLoopTimeline = ra.loopMode == 1 && Float.isFinite(ra.length) && ra.length > 0.0f;

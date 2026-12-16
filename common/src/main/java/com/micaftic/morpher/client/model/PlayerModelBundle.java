@@ -64,6 +64,8 @@ public class PlayerModelBundle {
 
     private final HandLocatorProfile handLocatorProfile;
 
+    private final @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime;
+
     /** Clip names the rest of the pipeline already accepts as the elytra-fly pose (GltfAnimationController). */
     private static final String[] ELYTRA_FLY_CLIP_ALIASES = {"elytra", "glide", "gliding", "fall_flying"};
 
@@ -155,6 +157,7 @@ public class PlayerModelBundle {
         this.actionProfile = actionProfile;
         this.semanticSkeleton = semanticSkeleton;
         this.handLocatorProfile = handLocatorProfile;
+        this.coreClipRuntime = findCoreClipRuntime(mainAnimations);
         this.fallFlyingPitchHandledByAnimation = detectsFallFlyingRootRotation(mainModel, mainAnimations);
         this.ridingAnimationPlan = RidingAnimationPlan.analyze(action -> {
             ClipSpec animation = mainAnimations.get(action);
@@ -249,6 +252,23 @@ public class PlayerModelBundle {
     private static String fileOf(ClipSpec clip) {
         String source = clip == null ? null : clip.sourceKey();
         return source == null || source.isBlank() ? "alias/preset" : source;
+    }
+
+    private static @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime findCoreClipRuntime(
+            Object2ReferenceMap<String, ClipSpec> mainAnimations) {
+        if (mainAnimations == null || mainAnimations.isEmpty()) {
+            return null;
+        }
+        for (ClipSpec clip : mainAnimations.values()) {
+            if (clip != null && clip.coreRuntime() != null) {
+                return clip.coreRuntime();
+            }
+        }
+        return null;
+    }
+
+    public @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime getCoreClipRuntime() {
+        return this.coreClipRuntime;
     }
 
     public BuiltModel getMainModel() {
@@ -401,7 +421,22 @@ public class PlayerModelBundle {
 
     /** 该片段是否在躯干链（根骨 / AllBody / UpBody / Body / Head）上写了旋转。 */
     private static boolean pitchesOnBody(BuiltModel model, ClipSpec animation) {
-        if (animation == null || !animation.hasKeyframes() || animation.raw().boneAnimations == null) {
+        if (animation == null || !animation.hasKeyframes()) {
+            return false;
+        }
+        if (animation.isCoreBacked()) {
+            for (ModelBone bone : model.bones) {
+                if (!animation.drivesBoneRotation(bone.getName())) {
+                    continue;
+                }
+                if (bone.parentIdx < 0 || bone.parentName == null || bone.parentName.isEmpty()
+                        || isBodyPitchChainBone(bone.getName())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (animation.raw().boneAnimations == null) {
             return false;
         }
         for (RawYsmModel.RawBoneAnimation boneAnimation : animation.raw().boneAnimations) {

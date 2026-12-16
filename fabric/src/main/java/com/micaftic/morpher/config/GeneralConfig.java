@@ -66,6 +66,9 @@ public class GeneralConfig {
 
     public static ConfigValue<Boolean> EXPERIMENTAL_JAVA_VECTOR_RENDERER;
 
+    /** Opt-in Blaze3D OpenGL backend (default false keeps raw GL GpuRenderPath active). */
+    public static ConfigValue<Boolean> EXPERIMENTAL_BLAZE3D_RENDERER;
+
     public static ConfigValue<RouletteContentMode> ROULETTE_CONTENT_MODE;
 
     public static ConfigValue<Boolean> ANIMATION_FRAME_PROFILER;
@@ -267,6 +270,8 @@ public class GeneralConfig {
         ACTION_ENGINE_MODE = builder.defineEnum("ActionEngineMode", ActionEngineMode.NEW);
         builder.comment("Use the incubating Java Vector API for part of the Java fallback renderer. Experimental, default off, and requires launching with --add-modules jdk.incubator.vector.");
         EXPERIMENTAL_JAVA_VECTOR_RENDERER = builder.define("ExperimentalJavaVectorRenderer", false);
+        builder.comment("Opt-in Blaze3D OpenGL render backend (RenderSystem + BufferBuilder + MeshData + BufferUploader) for testing. Default false keeps the raw GL GpuRenderPath active.");
+        EXPERIMENTAL_BLAZE3D_RENDERER = builder.define("ExperimentalBlaze3DRenderer", false);
         builder.comment("Verbose resource station network/probe logging. Default off.");
         RESOURCE_STATION_MONITOR_LOG = builder.define("ResourceStationMonitorLog", false);
         builder.comment("Verbose client/server online model sync diagnostics. Default off.");
