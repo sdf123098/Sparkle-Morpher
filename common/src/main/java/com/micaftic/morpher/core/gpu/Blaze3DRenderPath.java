@@ -107,7 +107,6 @@ public final class Blaze3DRenderPath {
     /** 每个模型只打一条 census（identity 语义，避免 equals 误合并）。 */
     private static final java.util.Set<BuiltModel> census = java.util.Collections.synchronizedSet(
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
-    private static volatile int maxTexelBufferSize = -1;
     private static final java.util.concurrent.atomic.AtomicLong reportedFlushes =
             new java.util.concurrent.atomic.AtomicLong();
 
@@ -132,6 +131,9 @@ public final class Blaze3DRenderPath {
             if (warnedUnavailable.compareAndSet(false, true)) {
                 GpuDebugLog.warn("Blaze3D render path unavailable on 26.1.2: {}", report.summary());
             }
+            return false;
+        }
+        if (!Blaze3DBoneStorageMode.isTexelEnabled()) {
             return false;
         }
         var render = com.micaftic.morpher.core.config.ConfigPolicies.render();
@@ -179,23 +181,12 @@ public final class Blaze3DRenderPath {
                     return false;
                 }
             }
-            // 每骨 144 字节 = 36 个 RGBA8 texel；超过驱动的 texel buffer 上限时会静默画不出东西，
-            // 这种模型直接交给 CPU（正确性优先）。
-            long neededTexels = (long) mesh.boneCount * 36L;
-            int maxTexels = maxTexelBufferSize();
-            if (maxTexels > 0 && neededTexels > maxTexels) {
-                warnOnce("texels", "Blaze3D prepare fallback: {} needs {} texels > GL_MAX_TEXTURE_BUFFER_SIZE {}",
-                        textureLocation, neededTexels, maxTexels);
-                return false;
-            }
+            int pages = Blaze3DBonePages.pageCount(mesh.boneCount);
             if (census.add(model)) {
-                GpuDebugLog.info("Blaze3D model census: texture={} bones={} verts={} indices={} "
-                                + "pm1={}+{} pm2={}+{} pm3={}+{} translucent={} texels={}",
-                        textureLocation, mesh.boneCount, mesh.vertexCount, mesh.indexCount,
-                        mesh.partMask1Count, mesh.partMask1TransCount,
-                        mesh.partMask2Count, mesh.partMask2TransCount,
-                        mesh.partMask3Count, mesh.partMask3TransCount,
-                        mesh.translucentCount, neededTexels);
+                GpuDebugLog.info("Blaze3D model census: texture={} bones={} pages={} verts={} indices={} "
+                                + "translucent={} texelsPerPage={}",
+                        textureLocation, mesh.boneCount, pages, mesh.vertexCount, mesh.indexCount,
+                        mesh.translucentIndexCount(renderPartMask), Blaze3DBonePages.MAX_TEXELS_PER_PAGE);
             }
             int drawCount = mesh.indexDrawCount(renderPartMask);
             if (drawCount <= 0) {
@@ -234,9 +225,15 @@ public final class Blaze3DRenderPath {
                 return false;
             }
             bones.position(0);
-            final ByteBuffer boneSnapshot = bones;
-            GpuBuffer glBone = mesh.rotateGlBoneBuffer(() -> RenderSystem.getDevice().createBuffer(
-                    () -> "spm-bone-gl", Blaze3DBoneStorage.bufferUsage(), boneSnapshot));
+            int boneCount = model.bakedBones.size();
+            GpuBuffer[] glBones = mesh.rotateGlBoneBuffers(pages, page -> {
+                int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                ByteBuffer pageData = pageSlice(bones,
+                        Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                String label = "spm-bone-gl-p" + page;
+                return RenderSystem.getDevice().createBuffer(
+                        () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
+            });
             // 26.1.2 的 prepare 发生在 CustomFeatureRenderer 的**执行**期（submit 回调此刻才被调用），
             // 所以此刻的 ModelViewMat / scissor 就是这批几何真正该用的状态；整份拷下来，
             // 避免 flush 时（阶段末尾）被后续 pass 改过。
@@ -252,7 +249,7 @@ public final class Blaze3DRenderPath {
                             modelView, new Vector4f(r, g, b, a), new Vector3f(packedOverlay, 0f, 0f),
                             IDENTITY_MATRIX);
             PreparedDraw draw = new PreparedDraw(
-                    mesh, glBone, dynamicTransform, packedOverlay,
+                    mesh, glBones, dynamicTransform, packedOverlay,
                     modelTextureView, modelSampler,
                     overlayView, lightmap, renderPartMask,
                     translatePipeline(translucentTexture), modelView,
@@ -361,20 +358,6 @@ public final class Blaze3DRenderPath {
         }
     }
 
-    /** GL_MAX_TEXTURE_BUFFER_SIZE；查不到时返回 -1（不做限制）。 */
-    private static int maxTexelBufferSize() {
-        if (maxTexelBufferSize == -1) {
-            int size = -1;
-            try {
-                size = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL31.GL_MAX_TEXTURE_BUFFER_SIZE);
-            } catch (Throwable ignored) {
-                size = -1;
-            }
-            maxTexelBufferSize = size;
-        }
-        return maxTexelBufferSize;
-    }
-
     private static Blaze3DModelMesh getOrBuildMesh(BuiltModel model) {
         Blaze3DModelMesh mesh = meshCache.get(new ModelKey(model));
         if (mesh != null) {
@@ -467,10 +450,19 @@ public final class Blaze3DRenderPath {
                 && color.getWidth(0) > 0 && color.getHeight(0) > 0;
     }
 
+    private static ByteBuffer pageSlice(ByteBuffer source, int byteOffset, int byteLength) {
+        ByteBuffer duplicate = source.duplicate();
+        duplicate.position(byteOffset);
+        duplicate.limit(Math.addExact(byteOffset, byteLength));
+        ByteBuffer slice = duplicate.slice();
+        slice.order(source.order());
+        return slice;
+    }
+
     /** 一帧内某个模型的一次 draw。 */
     private static final class PreparedDraw {
         private final Blaze3DModelMesh mesh;
-        private final GpuBuffer bone;
+        private final GpuBuffer[] bonePages;
         /** 录制期算好的 DynamicTransforms（见 prepare 里的注释：不能在 pass 打开后 mapBuffer）。 */
         private final com.mojang.blaze3d.buffers.GpuBufferSlice dynamicTransform;
         private final int packedOverlay;
@@ -485,14 +477,14 @@ public final class Blaze3DRenderPath {
         private final boolean scissorEnabled;
         private final int scissorX, scissorY, scissorWidth, scissorHeight;
 
-        PreparedDraw(Blaze3DModelMesh mesh, GpuBuffer bone,
+        PreparedDraw(Blaze3DModelMesh mesh, GpuBuffer[] bonePages,
                 com.mojang.blaze3d.buffers.GpuBufferSlice dynamicTransform, int packedOverlay,
                 GpuTextureView texture, GpuSampler sampler, GpuTextureView overlay,
                 GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
                 Matrix4f modelView, boolean scissorEnabled,
                 int scissorX, int scissorY, int scissorWidth, int scissorHeight) {
             this.mesh = mesh;
-            this.bone = bone;
+            this.bonePages = bonePages;
             this.dynamicTransform = dynamicTransform;
             this.packedOverlay = packedOverlay;
             this.texture = texture;
@@ -521,8 +513,6 @@ public final class Blaze3DRenderPath {
             }
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", dynamicTransform);
-            GpuBufferSlice boneSlice = bone.slice();
-            pass.setUniform(Blaze3DBoneStorage.NAME, boneSlice);
             pass.bindTexture("Sampler0", texture, sampler);
             pass.bindTexture("Sampler1", overlay, clampSampler());
             pass.bindTexture("Sampler2", lightmap, clampSampler());
@@ -530,11 +520,6 @@ public final class Blaze3DRenderPath {
             pass.setIndexBuffer(mesh.indexBuffer, VertexFormat.IndexType.INT);
             int issued = 0;
             if (pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE) {
-                // vanilla 的两遍约定：**cutout 管线**画全部四边形，再切到**半透明管线**只画带半透明
-                // 纹素的四边形。两遍的 alpha 判据是互补的：
-                //   半透明管线 discard a >= 0.99 / a < 0.004，cutout 管线 discard a < 0.99。
-                // 第一遍若忘了切回 cutout 管线，沿用半透明管线画全量 —— a = 1.0 的纹素全被 discard，
-                // 实体几乎整片消失（内置 default 贴图 99.8% 的纹素都是 a=0 或 a=255，正是这种现象）。
                 issued += drawPass(pass, Blaze3DBoneSkinPipeline.PIPELINE, false);
                 if (mesh.hasTranslucentIndices(partMask)) {
                     issued += drawPass(pass, Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE, true);
@@ -544,9 +529,9 @@ public final class Blaze3DRenderPath {
             }
             if (issued > 0 && warnedKeys.add("firstDraw")) {
                 GpuDebugLog.info("Blaze3D 26.1.2 first draw: pipeline={} partMask={} issued={} "
-                                + "indexCount={} translucentIndices={} partMask3={}",
+                                + "indexCount={} translucentIndices={} pages={}",
                         pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE ? "translucent" : "opaque",
-                        partMask, issued, mesh.indexCount, mesh.translucentCount, mesh.partMask3Count);
+                        partMask, issued, mesh.indexCount, mesh.translucentIndexCount(partMask), mesh.pageCount);
             }
             return issued > 0;
         }
@@ -565,32 +550,26 @@ public final class Blaze3DRenderPath {
         }
 
         private int drawParts(RenderPass pass, boolean translucentOnly) {
-            int issued = 0;
-            if (translucentOnly) {
-                issued += drawPart(pass, mesh.translucentIndexStart(partMask), mesh.translucentIndexCount(partMask));
-                if ((partMask == 1 || partMask == 2) && mesh.partMask3TransCount > 0) {
-                    issued += drawPart(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-                }
-                return issued;
+            List<Blaze3DDrawPlan.DrawCommand> commands = mesh.drawCommands(partMask, translucentOnly);
+            if (commands.isEmpty()) {
+                return 0;
             }
-            if (partMask == 0) {
-                return drawPart(pass, 0, mesh.indexCount);
+            final int[] issued = {0};
+            final int[] boundPage = {-1};
+            for (Blaze3DDrawPlan.DrawCommand command : commands) {
+                Blaze3DDrawPlan.submit(command, boundPage[0], new Blaze3DDrawPlan.PageDrawSink() {
+                    @Override public int bindPage(int page, int pageBase) {
+                        pass.setUniform(Blaze3DBoneStorage.NAME, mesh.boneSlice(bonePages[page]));
+                        boundPage[0] = page;
+                        return page;
+                    }
+
+                    @Override public void drawIndexed(int firstIndex, int indexCount) {
+                        issued[0] += drawPart(pass, firstIndex, indexCount);
+                    }
+                });
             }
-            if (partMask == 1) {
-                issued += drawPart(pass, mesh.partMask1Start, mesh.partMask1Count);
-                issued += drawPart(pass, mesh.partMask1TransStart, mesh.partMask1TransCount);
-                issued += drawPart(pass, mesh.partMask3Start, mesh.partMask3Count);
-                issued += drawPart(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-            } else if (partMask == 2) {
-                issued += drawPart(pass, mesh.partMask2Start, mesh.partMask2Count);
-                issued += drawPart(pass, mesh.partMask2TransStart, mesh.partMask2TransCount);
-                issued += drawPart(pass, mesh.partMask3Start, mesh.partMask3Count);
-                issued += drawPart(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-            } else if (partMask == 3) {
-                issued += drawPart(pass, mesh.partMask3Start, mesh.partMask3Count);
-                issued += drawPart(pass, mesh.partMask3TransStart, mesh.partMask3TransCount);
-            }
-            return issued;
+            return issued[0];
         }
 
         /** @return 1 表示发出了 drawIndexed，0 表示这次没有索引可画 */

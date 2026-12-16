@@ -626,7 +626,10 @@ public final class ModernPlayerModelScreenController {
         return ClientModelManager.residentAssemblyOrNull(modelId);
     }
 
-    /** Explicit user gesture (250 ms card hover): starts the manager's single-flight load. */
+    public boolean localCardSource(String id) { return ClientModelManager.localCardSource(id); }
+    public boolean previewInFlight(String id) { return ClientModelManager.previewInFlight(id); }
+
+    /** Uses the manager's single-flight load for both hover and visible local cards. */
     public void requestPreviewLoad(String modelId) {
         ClientModelManager.getModelContext(modelId);
     }

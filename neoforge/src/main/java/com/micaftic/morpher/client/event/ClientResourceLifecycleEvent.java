@@ -37,6 +37,7 @@ public final class ClientResourceLifecycleEvent {
     }
 
     private static void cleanup(String reason) {
+        com.micaftic.morpher.client.renderer.preview.NativeCardPreviewCache.clear();
         com.micaftic.morpher.client.peer.ClientPeerRuntime.disconnect();
         Blaze3DRenderPath.disposeAllMeshes(reason);
         AudioStreamCache.clearAll(reason);
