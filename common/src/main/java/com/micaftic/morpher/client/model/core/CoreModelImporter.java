@@ -330,24 +330,9 @@ public final class CoreModelImporter {
      */
     private static SpecialHandLocatorProfile detectSpecialHandLocators(Map<String, String> parentMap,
                                                                       RawYsmModel.RawGeometry geometry) {
-        if (parentMap == null || parentMap.isEmpty()) {
-            return SpecialHandLocatorProfile.NONE;
-        }
-        if (!GeometryBaker.hasNormalizedExactBone(parentMap, "LeftHandLocator")
-                || !GeometryBaker.hasNormalizedExactBone(parentMap, "RightHandLocator")) {
-            return SpecialHandLocatorProfile.NONE;
-        }
-        if (GeometryBaker.hasNormalizedSwordBone(parentMap, "LeftSword")
-                || GeometryBaker.hasNormalizedSwordBone(parentMap, "RightSword")) {
-            return SpecialHandLocatorProfile.NONE;
-        }
-        for (int index = 2; index <= 8; index++) {
-            if (GeometryBaker.hasNormalizedExactBone(parentMap, "LeftHandLocator" + index)
-                    || GeometryBaker.hasNormalizedExactBone(parentMap, "RightHandLocator" + index)) {
-                return SpecialHandLocatorProfile.NONE;
-            }
-        }
-        return SpecialHandLocatorProfile.HAND_LOCATOR_HIDDEN_BY_CARRYON;
+        return GeometryBaker.hasCarryOnHandLocatorBones(parentMap)
+                ? SpecialHandLocatorProfile.HAND_LOCATOR_HIDDEN_BY_CARRYON
+                : SpecialHandLocatorProfile.NONE;
     }
 
     /** Bedrock 边界大小写归一：骨名与动画骨名统一小写（几何用驼峰、动画用小写）。 */
