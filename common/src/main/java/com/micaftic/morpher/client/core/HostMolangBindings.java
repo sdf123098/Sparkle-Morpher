@@ -173,7 +173,12 @@ public final class HostMolangBindings {
     private static final MolangValue VAL_FALSE = MolangValue.bool(false);
     private static final MolangValue VAL_ZERO = MolangValue.number(0.0);
     private static final MolangValue VAL_ONE = MolangValue.number(1.0);
+    private static final MolangValue VAL_TWO = MolangValue.number(2.0);
+    private static final MolangValue VAL_THREE = MolangValue.number(3.0);
+    private static final MolangValue VAL_FOUR = MolangValue.number(4.0);
     private static final MolangValue VAL_EMPTY_TEXT = MolangValue.text("");
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> YSM_ALIAS_KEY_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>(128);
 
     private HostMolangBindings() {
     }
@@ -383,7 +388,7 @@ public final class HostMolangBindings {
         HostEntityModelData modelData = event.getModelData();
 
         Map<String, Double> queries = new java.util.HashMap<>(64);
-        Map<String, MolangValue> values = new java.util.HashMap<>(256);
+        Map<String, MolangValue> values = new java.util.HashMap<>(512);
 
         boolean preview = CameraUtil.isThirdPersonModel(event.getAnimatable());
         Vec3 pos = entity.getPosition(partial);
@@ -765,10 +770,10 @@ public final class HostMolangBindings {
             values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
         // YSM v2 PlayState constants for player_ctrl_* Molang controller scripts
-        values.put("ctrl.state_stop", MolangValue.number(1.0));
-        values.put("ctrl.state_continue", MolangValue.number(2.0));
-        values.put("ctrl.state_pause", MolangValue.number(3.0));
-        values.put("ctrl.state_bypass", MolangValue.number(4.0));
+        values.put("ctrl.state_stop", VAL_ONE);
+        values.put("ctrl.state_continue", VAL_TWO);
+        values.put("ctrl.state_pause", VAL_THREE);
+        values.put("ctrl.state_bypass", VAL_FOUR);
 
         // External compat vars: bulk-copy static constants from unloaded mods, only sample dynamic vars
         if (!STATIC_EXTRA_VALUES.isEmpty()) {
@@ -887,7 +892,7 @@ public final class HostMolangBindings {
         // One loop over DYNAMIC_HOST_CALLS instead of a hand-written Map.of: the skip list in
         // HostAnimationProcessor.registerKnownCall reads the same constant, so a call can never end up
         // with neither a key-table slot nor a provider (that state costs 8 whole re-evaluations/frame).
-        java.util.Map<String, MolangBindings.Provider> providers = new java.util.LinkedHashMap<>();
+        java.util.Map<String, MolangBindings.Provider> providers = new java.util.HashMap<>(32);
         for (String name : DYNAMIC_HOST_CALLS) {
             providers.put(name, physics);
         }
@@ -948,7 +953,7 @@ public final class HostMolangBindings {
         for (Map.Entry<String, MolangValue> entry : values.entrySet()) {
             if (entry.getKey().startsWith(NAMESPACED_YSM_SOURCE_PREFIX)) {
                 if (shortForms == null) {
-                    shortForms = new java.util.ArrayList<>(16);
+                    shortForms = new java.util.ArrayList<>(96);
                 }
                 shortForms.add(entry);
             }
@@ -956,10 +961,12 @@ public final class HostMolangBindings {
         if (shortForms == null) {
             return;
         }
-        for (Map.Entry<String, MolangValue> entry : shortForms) {
-            values.putIfAbsent(
-                    NAMESPACED_YSM_ALIAS_PREFIX + entry.getKey().substring(NAMESPACED_YSM_SOURCE_PREFIX.length()),
-                    entry.getValue());
+        for (int i = 0, n = shortForms.size(); i < n; i++) {
+            Map.Entry<String, MolangValue> entry = shortForms.get(i);
+            String key = entry.getKey();
+            String alias = YSM_ALIAS_KEY_CACHE.computeIfAbsent(key,
+                    k -> NAMESPACED_YSM_ALIAS_PREFIX + k.substring(NAMESPACED_YSM_SOURCE_PREFIX.length()));
+            values.putIfAbsent(alias, entry.getValue());
         }
     }
 

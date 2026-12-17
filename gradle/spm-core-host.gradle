@@ -35,7 +35,7 @@ def coreModules = ['dev.spm.core:acceleration-api', 'dev.spm.core:api', 'dev.spm
                    'dev.spm.core:format-ysm', 'dev.spm.core:native-jni', 'dev.spm.core:parser',
                    'dev.spm.core:render-cpu', 'dev.spm.core:runtime', 'dev.spm.core:scene',
                    'dev.spm.core:script-lua']
-if (coreVersion == '1.4.0') {
+if (coreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/ || corePin.sha256?.containsKey('format-mxc')) {
     coreModules.add('dev.spm.core:format-mxc')
 }
 ext.spmCoreEmbeddedVersion = coreVersion
