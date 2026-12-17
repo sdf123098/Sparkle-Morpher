@@ -1862,17 +1862,37 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         float[] rotations = new float[components];
         float[] translations = new float[components];
         float[] scales = new float[components];
+        boolean anyChanged = false;
         for (int offset = 0; offset + 2 < components; offset += 3) {
-            // Quaternion nlerp, not per-axis Euler lerp: Euler components are not a vector space, so a
-            // straight line between two Euler triples leaves the actual rotation between its endpoints
-            // (and walks the long way whenever pitch/roll are coupled). That detour is the +0.5 rad arm
-            // "bump" seen whenever a transition was enabled. The core blends the same way in
-            // PoseRotation.blend, so this also keeps the two layers consistent.
-            nlerpEuler(fromRotations, targetRotations, offset, alpha, rotations);
+            float fx = fromRotations[offset], fy = fromRotations[offset + 1], fz = fromRotations[offset + 2];
+            float tx = targetRotations[offset], ty = targetRotations[offset + 1], tz = targetRotations[offset + 2];
+            if (fx == tx && fy == ty && fz == tz) {
+                rotations[offset] = fx;
+                rotations[offset + 1] = fy;
+                rotations[offset + 2] = fz;
+            } else {
+                anyChanged = true;
+                nlerpEuler(fx, fy, fz, tx, ty, tz, alpha, rotations, offset);
+            }
         }
         for (int i = 0; i < components; i++) {
-            translations[i] = fromTranslations[i] + (targetTranslations[i] - fromTranslations[i]) * alpha;
-            scales[i] = fromScales[i] + (targetScales[i] - fromScales[i]) * alpha;
+            float ft = fromTranslations[i], tt = targetTranslations[i];
+            if (ft == tt) {
+                translations[i] = ft;
+            } else {
+                anyChanged = true;
+                translations[i] = ft + (tt - ft) * alpha;
+            }
+            float fs = fromScales[i], ts = targetScales[i];
+            if (fs == ts) {
+                scales[i] = fs;
+            } else {
+                anyChanged = true;
+                scales[i] = fs + (ts - fs) * alpha;
+            }
+        }
+        if (!anyChanged) {
+            return target;
         }
         return new BonePose(rotations, translations, scales,
                 target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
@@ -1883,32 +1903,49 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * Mirrors {@code dev.spm.core.scene.PoseRotation.blend} so host-side sub-step interpolation and the
      * core's BEGINNING transition describe the same arc.
      */
-    private static void nlerpEuler(float[] start, float[] end, int offset, float alpha, float[] result) {
+    private static void nlerpEuler(float sx0, float sy0, float sz0, float ex0, float ey0, float ez0,
+                                   float alpha, float[] result, int offset) {
         if (alpha <= 0.0f) {
-            result[offset] = start[offset];
-            result[offset + 1] = start[offset + 1];
-            result[offset + 2] = start[offset + 2];
+            result[offset] = sx0;
+            result[offset + 1] = sy0;
+            result[offset + 2] = sz0;
             return;
         }
         if (alpha >= 1.0f) {
-            result[offset] = end[offset];
-            result[offset + 1] = end[offset + 1];
-            result[offset + 2] = end[offset + 2];
+            result[offset] = ex0;
+            result[offset + 1] = ey0;
+            result[offset + 2] = ez0;
             return;
         }
-        double[] a = eulerToQuaternion(start, offset);
-        double[] b = eulerToQuaternion(end, offset);
-        double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+        double hxA = sx0 * 0.5, hyA = sy0 * 0.5, hzA = sz0 * 0.5;
+        double cxA = Math.cos(hxA), sinxA = Math.sin(hxA);
+        double cyA = Math.cos(hyA), sinyA = Math.sin(hyA);
+        double czA = Math.cos(hzA), sinzA = Math.sin(hzA);
+        double ax = czA * cyA * sinxA - sinzA * sinyA * cxA;
+        double ay = czA * sinyA * cxA + sinzA * cyA * sinxA;
+        double az = sinzA * cyA * cxA - czA * sinyA * sinxA;
+        double aw = czA * cyA * cxA + sinzA * sinyA * sinxA;
+
+        double hxB = ex0 * 0.5, hyB = ey0 * 0.5, hzB = ez0 * 0.5;
+        double cxB = Math.cos(hxB), sinxB = Math.sin(hxB);
+        double cyB = Math.cos(hyB), sinyB = Math.sin(hyB);
+        double czB = Math.cos(hzB), sinzB = Math.sin(hzB);
+        double bx = czB * cyB * sinxB - sinzB * sinyB * cxB;
+        double by = czB * sinyB * cxB + sinzB * cyB * sinxB;
+        double bz = sinzB * cyB * cxB - czB * sinyB * sinxB;
+        double bw = czB * cyB * cxB + sinzB * sinyB * sinxB;
+
+        double dot = ax * bx + ay * by + az * bz + aw * bw;
         double sign = dot < 0.0 ? -1.0 : 1.0;
-        double x = a[0] * (1.0 - alpha) + b[0] * alpha * sign;
-        double y = a[1] * (1.0 - alpha) + b[1] * alpha * sign;
-        double z = a[2] * (1.0 - alpha) + b[2] * alpha * sign;
-        double w = a[3] * (1.0 - alpha) + b[3] * alpha * sign;
+        double x = ax * (1.0 - alpha) + bx * alpha * sign;
+        double y = ay * (1.0 - alpha) + by * alpha * sign;
+        double z = az * (1.0 - alpha) + bz * alpha * sign;
+        double w = aw * (1.0 - alpha) + bw * alpha * sign;
         double norm = Math.sqrt(x * x + y * y + z * z + w * w);
         if (norm < 1.0e-12) {
-            result[offset] = start[offset];
-            result[offset + 1] = start[offset + 1];
-            result[offset + 2] = start[offset + 2];
+            result[offset] = sx0;
+            result[offset + 1] = sy0;
+            result[offset + 2] = sz0;
             return;
         }
         x /= norm;
@@ -1918,21 +1955,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         result[offset] = (float) Math.atan2(2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y));
         result[offset + 1] = (float) Math.asin(Math.max(-1.0, Math.min(1.0, 2.0 * (w * y - x * z))));
         result[offset + 2] = (float) Math.atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (y * y + z * z));
-    }
-
-    private static double[] eulerToQuaternion(float[] euler, int offset) {
-        double hx = euler[offset] / 2.0;
-        double hy = euler[offset + 1] / 2.0;
-        double hz = euler[offset + 2] / 2.0;
-        double cx = Math.cos(hx), sx = Math.sin(hx);
-        double cy = Math.cos(hy), sy = Math.sin(hy);
-        double cz = Math.cos(hz), sz = Math.sin(hz);
-        return new double[]{
-                cz * cy * sx - sz * sy * cx,
-                cz * sy * cx + sz * cy * sx,
-                sz * cy * cx - cz * sy * sx,
-                cz * cy * cx + sz * sy * sx
-        };
     }
 
     private void advanceMirrorClock(long nowNanos) {

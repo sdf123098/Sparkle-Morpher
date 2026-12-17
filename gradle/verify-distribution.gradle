@@ -245,8 +245,8 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             def registeredEmbedded = auditAllowlist.registeredEmbeddedLibraries[repoTag]
             if (registeredEmbedded == null) throw new GradleException("No embedded-library allowlist registered for ${repoTag}")
             def buildScripts = distributionBuildScripts.findAll { it.isFile() }.collect { it.getText('UTF-8') }
-            // The JSON inventory covers the 16 legacy modules. Core 1.4.0 also ships MXC.
-            if (embeddedCoreVersion == '1.4.0') {
+            // The JSON inventory covers the 16 legacy modules. Core 1.4.x+ also ships MXC.
+            if (embeddedCoreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/) {
                 def legacyCore = registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }
                 if (legacyCore.size() != 16) throw new GradleException("Invalid legacy Core inventory for ${repoTag}")
                 legacyCore.each { coordinate ->
