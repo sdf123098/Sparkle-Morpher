@@ -269,19 +269,8 @@ public final class ClientModelBundleAssembler {
      * YSM 原生模型（走本方法）不受影响。恢复方式见 docs/2026-12-02/PLAN_drop-legacy-bbmodel-chain.md。</p>
      */
     public static SpecialHandLocatorProfile detectSpecialHandLocatorProfile(RawYsmModel raw, Map<String, String> parentMap) {
-        if (raw == null || raw.mainEntity == null || parentMap == null || parentMap.isEmpty()) {
+        if (raw == null || raw.mainEntity == null || !GeometryBaker.hasCarryOnHandLocatorBones(parentMap)) {
             return SpecialHandLocatorProfile.NONE;
-        }
-        if (!GeometryBaker.hasNormalizedExactBone(parentMap, "LeftHandLocator") || !GeometryBaker.hasNormalizedExactBone(parentMap, "RightHandLocator")) {
-            return SpecialHandLocatorProfile.NONE;
-        }
-        if (GeometryBaker.hasNormalizedSwordBone(parentMap, "LeftSword") || GeometryBaker.hasNormalizedSwordBone(parentMap, "RightSword")) {
-            return SpecialHandLocatorProfile.NONE;
-        }
-        for (int i = 2; i <= 8; i++) {
-            if (GeometryBaker.hasNormalizedExactBone(parentMap, "LeftHandLocator" + i) || GeometryBaker.hasNormalizedExactBone(parentMap, "RightHandLocator" + i)) {
-                return SpecialHandLocatorProfile.NONE;
-            }
         }
 
         boolean handLocatorZero = false;

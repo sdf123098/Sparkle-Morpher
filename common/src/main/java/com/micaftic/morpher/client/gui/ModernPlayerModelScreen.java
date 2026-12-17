@@ -1784,7 +1784,7 @@ public class ModernPlayerModelScreen extends Screen {
             float u0=uv.u0()+(uv.u1()-uv.u0())*(rx-x)/w,u1=uv.u0()+(uv.u1()-uv.u0())*(rx+rw-x)/w;
             float v0=uv.v0()+(uv.v1()-uv.v0())*(ry-y)/h,v1=uv.v0()+(uv.v1()-uv.v0())*(ry+rh-y)/h;
             if (image.textureView() == null || image.sampler() == null) return;
-            g.blit(image.textureView(), image.sampler(), rx, ry, rx + rw, ry + rh, u0, v0, u1, v1);
+            g.blit(image.textureView(), image.sampler(), rx, ry, rx + rw, ry + rh, u0, u1, v0, v1);
         },x,y,w,h,UiElementLayout.CARD_RADIUS-1,0);
     }
     private void fillCardBand(GuiGraphicsExtractor g,int x,int y,int w,int h,int bandTop,int color){
