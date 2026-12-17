@@ -15,6 +15,7 @@ import com.micaftic.morpher.client.render.BuiltModel;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -56,9 +57,10 @@ public final class GeometryBaker {
             return mesh;
         }
 
-        List<ModelBone> geoBones = new ArrayList<>();
-        List<BuiltModel.BakedBone> bakedBones = new ArrayList<>();
-        Map<String, String> parentMap = new HashMap<>();
+        int boneCount = rawGeo.bones.size();
+        List<ModelBone> geoBones = new ArrayList<>(boneCount);
+        List<BuiltModel.BakedBone> bakedBones = new ArrayList<>(boneCount);
+        Map<String, String> parentMap = new HashMap<>(Math.max(16, boneCount * 2));
         int glowBoneCount = 0;
         int glowBonesWithoutGeometry = 0;
         StringBuilder glowBonesWithoutGeometryNames = GLOW_DEBUG ? new StringBuilder() : null;
@@ -225,7 +227,7 @@ public final class GeometryBaker {
         finalizeOptimizationStats(bakedBones, stats);
 
         boolean[] translucencyArray = scanner != null ? scanner.getResults() : new boolean[Math.max(1, textureCount)];
-        BuiltModel mesh = buildMesh(geoBones.toArray(new ModelBone[0]), parentMap, context, translucencyArray, specialHandLocatorProfile);
+        BuiltModel mesh = buildMesh(geoBones.toArray(new ModelBone[0]), parentMap, context, translucencyArray, specialHandLocatorProfile, false);
 
         if (GLOW_DEBUG && glowBoneCount > 0) {
             // Diagnostic only: which glow bones can never be drawn because bake-time alpha pruning
@@ -266,18 +268,27 @@ public final class GeometryBaker {
     }
 
     public static BuiltModel buildMesh(ModelBone[] bones, Map<String, String> parentMap, GeometryDescription context, boolean[] translucencyArray, SpecialHandLocatorProfile specialHandLocatorProfile) {
-        String[][] boneNameArrays = buildBoneNameArrays(parentMap, specialHandLocatorProfile);
+        return buildMesh(bones, parentMap, context, translucencyArray, specialHandLocatorProfile, true);
+    }
+
+    private static BuiltModel buildMesh(ModelBone[] bones, Map<String, String> parentMap, GeometryDescription context,
+                                      boolean[] translucencyArray, SpecialHandLocatorProfile specialHandLocatorProfile,
+                                      boolean applyMasks) {
+        NormalizedBoneIndex index = NormalizedBoneIndex.of(parentMap);
+        String[][] boneNameArrays = buildBoneNameArrays(index, specialHandLocatorProfile);
         // 这里的三面旗标决定「这个模型有没有自定义左右手 / 有没有 Background 层」，是第一人称手部
         // （ReplacePlayerHandRenderEvent#hasArmBone）与首身后景渲染的总开关。
         // 不能直接用 parentMap.containsKey：YSM 原生骨名是 LeftArm/RightArm，bbmodel 与 Figura
         // 导入普遍是 rightArm / right_arm / Left Arm，精确键比对会一律判 false，
         // 表现为 bbmodel 在第一人称下不渲染自定义手、只剩原版史蒂夫的手。
         boolean[] flags = new boolean[]{
-                hasNormalizedExactBone(parentMap, "LeftArm"),
-                hasNormalizedExactBone(parentMap, "RightArm"),
-                hasNormalizedExactBone(parentMap, "Background")};
+                index.hasExact("LeftArm"),
+                index.hasExact("RightArm"),
+                index.hasExact("Background")};
         BuiltModel mesh = new BuiltModel(bones, boneNameArrays, flags, context, translucencyArray);
-        applyArmPartMasks(bones, parentMap);
+        if (applyMasks) {
+            applyArmPartMasks(bones, parentMap);
+        }
         return mesh;
     }
 
@@ -367,10 +378,10 @@ public final class GeometryBaker {
     }
 
     public static Map<String, String> buildParentMap(RawYsmModel.RawGeometry rawGeo) {
-        Map<String, String> parentMap = new HashMap<>();
         if (rawGeo == null || rawGeo.bones == null) {
-            return parentMap;
+            return new HashMap<>();
         }
+        Map<String, String> parentMap = new HashMap<>(Math.max(16, rawGeo.bones.size() * 2));
         for (RawYsmModel.RawBone bone : rawGeo.bones) {
             if (bone != null && bone.name != null && !bone.name.isEmpty()) {
                 parentMap.put(bone.name, bone.parentName);
@@ -381,8 +392,100 @@ public final class GeometryBaker {
 
     // ---- locator / 骨名解析（assembly policy 依赖的纯几何查表） ----
 
-    public static String[] buildPath(String targetBone, Map<String, String> parentMap) {
-        String resolvedTarget = findBoneName(targetBone, parentMap);
+    /**
+     * Single-pass index of normalized bone names preserving {@code parentMap.keySet()} order so
+     * multiple locator/flag queries avoid repeatedly scanning large skeletons.
+     */
+    public static final class NormalizedBoneIndex {
+        private final Map<String, String> parentMap;
+        private final Map<String, String> byNormalized;
+
+        private NormalizedBoneIndex(Map<String, String> parentMap) {
+            this.parentMap = parentMap == null ? Map.of() : parentMap;
+            if (this.parentMap.isEmpty()) {
+                this.byNormalized = Map.of();
+            } else {
+                Map<String, String> indexed = new LinkedHashMap<>(Math.max(16, this.parentMap.size() * 2));
+                for (String boneName : this.parentMap.keySet()) {
+                    indexed.putIfAbsent(normalizeBoneName(boneName), boneName);
+                }
+                this.byNormalized = indexed;
+            }
+        }
+
+        public static NormalizedBoneIndex of(Map<String, String> parentMap) {
+            return new NormalizedBoneIndex(parentMap);
+        }
+
+        public String findExact(String targetBone) {
+            if (parentMap.containsKey(targetBone)) {
+                return targetBone;
+            }
+            return byNormalized.get(normalizeBoneName(targetBone));
+        }
+
+        public boolean hasExact(String targetBone) {
+            return findExact(targetBone) != null;
+        }
+
+        public String findSword(String baseName) {
+            String exact = findExact(baseName);
+            if (exact != null) {
+                return exact;
+            }
+            String normalizedBase = normalizeBoneName(baseName);
+            for (Map.Entry<String, String> entry : byNormalized.entrySet()) {
+                if (matchesSwordNormalized(entry.getKey(), normalizedBase)) {
+                    return entry.getValue();
+                }
+            }
+            return null;
+        }
+
+        public boolean hasSword(String baseName) {
+            return findSword(baseName) != null;
+        }
+
+        public String[] buildPath(String targetBone) {
+            return tracePath(findExact(targetBone), parentMap);
+        }
+
+        public String[] buildPathFirst(String... targetBones) {
+            for (String targetBone : targetBones) {
+                String[] path = buildPath(targetBone);
+                if (path.length > 0) {
+                    return path;
+                }
+            }
+            return new String[0];
+        }
+
+        public String[] buildSwordPath(String baseName) {
+            return tracePath(findSword(baseName), parentMap);
+        }
+    }
+
+    /** Returns whether the skeleton's hand/sword locator bones match the Carry On hiding heuristic. */
+    public static boolean hasCarryOnHandLocatorBones(Map<String, String> parentMap) {
+        if (parentMap == null || parentMap.isEmpty()) {
+            return false;
+        }
+        NormalizedBoneIndex index = NormalizedBoneIndex.of(parentMap);
+        if (!index.hasExact("LeftHandLocator") || !index.hasExact("RightHandLocator")) {
+            return false;
+        }
+        if (index.hasSword("LeftSword") || index.hasSword("RightSword")) {
+            return false;
+        }
+        for (int i = 2; i <= 8; i++) {
+            if (index.hasExact("LeftHandLocator" + i) || index.hasExact("RightHandLocator" + i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String[] tracePath(String resolvedTarget, Map<String, String> parentMap) {
         if (resolvedTarget == null) {
             return new String[0];
         }
@@ -394,6 +497,25 @@ public final class GeometryBaker {
         }
         Collections.reverse(path);
         return path.toArray(new String[0]);
+    }
+
+    private static boolean matchesSwordNormalized(String normalizedName, String normalizedBase) {
+        return normalizedName.equals(normalizedBase)
+                || (normalizedName.startsWith(normalizedBase)
+                && isDigitsSuffix(normalizedName, normalizedBase.length()));
+    }
+
+    private static boolean isDigitsSuffix(String text, int startIndex) {
+        for (int i = startIndex, n = text.length(); i < n; i++) {
+            if (!Character.isDigit(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static String[] buildPath(String targetBone, Map<String, String> parentMap) {
+        return tracePath(findBoneName(targetBone, parentMap), parentMap);
     }
 
     public static String[] buildPathFirst(Map<String, String> parentMap, String... targetBones) {
@@ -414,7 +536,7 @@ public final class GeometryBaker {
         String normalizedBase = normalizeBoneName(baseName);
         for (String boneName : parentMap.keySet()) {
             String normalizedName = normalizeBoneName(boneName);
-            if (normalizedName.startsWith(normalizedBase) && normalizedName.substring(normalizedBase.length()).chars().allMatch(Character::isDigit)) {
+            if (normalizedName.startsWith(normalizedBase) && isDigitsSuffix(normalizedName, normalizedBase.length())) {
                 return buildPath(boneName, parentMap);
             }
         }
@@ -438,8 +560,20 @@ public final class GeometryBaker {
         if (name == null || name.isEmpty()) {
             return "";
         }
-        StringBuilder out = new StringBuilder(name.length());
-        for (int i = 0; i < name.length(); i++) {
+        int len = name.length();
+        boolean allNormalized = true;
+        for (int i = 0; i < len; i++) {
+            char c = name.charAt(i);
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) {
+                allNormalized = false;
+                break;
+            }
+        }
+        if (allNormalized) {
+            return name;
+        }
+        StringBuilder out = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
             char c = Character.toLowerCase(name.charAt(i));
             if (Character.isLetterOrDigit(c)) {
                 out.append(c);
@@ -456,9 +590,7 @@ public final class GeometryBaker {
         String normalizedBase = normalizeBoneName(baseName);
         for (String boneName : parentMap.keySet()) {
             String normalizedName = normalizeBoneName(boneName);
-            if (normalizedName.equals(normalizedBase)
-                    || (normalizedName.startsWith(normalizedBase)
-                    && normalizedName.substring(normalizedBase.length()).chars().allMatch(Character::isDigit))) {
+            if (matchesSwordNormalized(normalizedName, normalizedBase)) {
                 return true;
             }
         }
@@ -466,10 +598,10 @@ public final class GeometryBaker {
     }
 
     private static String[][] buildBoneNameArrays(Map<String, String> parentMap) {
-        return buildBoneNameArrays(parentMap, SpecialHandLocatorProfile.NONE);
+        return buildBoneNameArrays(NormalizedBoneIndex.of(parentMap), SpecialHandLocatorProfile.NONE);
     }
 
-    private static String[][] buildBoneNameArrays(Map<String, String> parentMap, SpecialHandLocatorProfile specialHandLocatorProfile) {
+    private static String[][] buildBoneNameArrays(NormalizedBoneIndex index, SpecialHandLocatorProfile specialHandLocatorProfile) {
         String[][] arrays = new String[37][];
 
         // 模型骨骼大全
@@ -515,23 +647,23 @@ public final class GeometryBaker {
 
         for (int i = 0; i < arrays.length; i++) {
             if (i == 0) {
-                arrays[i] = buildPathFirst(parentMap,
+                arrays[i] = index.buildPathFirst(
                         "LeftHandLocator", "LeftItem", "LeftHand", "LeftPalm", "LeftWrist",
                         "LeftForeArm", "LeftLowerArm", "LeftArm");
             } else if (i == 1) {
-                arrays[i] = buildPathFirst(parentMap,
+                arrays[i] = index.buildPathFirst(
                         "RightHandLocator", "RightItem", "RightHand", "RightPalm", "RightWrist",
                         "RightForeArm", "RightLowerArm", "RightArm");
             } else if (i == 35) {
                 arrays[i] = specialHandLocatorProfile == SpecialHandLocatorProfile.HAND_LOCATOR_HIDDEN_BY_CARRYON
-                        ? buildPath("LeftHandLocator", parentMap)
-                        : buildSwordPath(parentMap, "LeftSword");
+                        ? index.buildPath("LeftHandLocator")
+                        : index.buildSwordPath("LeftSword");
             } else if (i == 36) {
                 arrays[i] = specialHandLocatorProfile == SpecialHandLocatorProfile.HAND_LOCATOR_HIDDEN_BY_CARRYON
-                        ? buildPath("RightHandLocator", parentMap)
-                        : buildSwordPath(parentMap, "RightSword");
+                        ? index.buildPath("RightHandLocator")
+                        : index.buildSwordPath("RightSword");
             } else if (targetLocators[i] != null && !targetLocators[i].isEmpty()) {
-                arrays[i] = buildPath(targetLocators[i], parentMap);
+                arrays[i] = index.buildPath(targetLocators[i]);
             } else {
                 arrays[i] = new String[0];
             }
