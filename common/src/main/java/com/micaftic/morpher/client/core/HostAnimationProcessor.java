@@ -797,7 +797,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 ? snapshotAllRoaming(this.roamingStruct)
                 : Map.of();
         Map<MolangHooks.Phase, List<MolangValue>> hookArgs = buildHookArguments(isFirstCodedEval, deferRoamingSyncForInit);
-        SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, commands, hookArgs);
+        SceneInputs baseInputs = HostMolangBindings.buildInputs(event, sampledCalls, active, commands, hookArgs, callCache);
         int baseInputsCallCount = sampledCalls.size();
         long phaseInputsDone = System.nanoTime();
 
@@ -1063,7 +1063,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 // First attempt reuses this frame's host sample directly (already includes commands).
                 SceneInputs inputs = (attempt == 0 && sampledCalls.size() == baseInputsCallCount)
                         ? baseInputs
-                        : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs);
+                        : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs, callCache);
                 CodedPoseFrame evaluated = this.codedCollection.evaluate(frameId, attemptNanos, inputs, budget);
                 this.lastFrameBudgetUsed += frameBudgetSteps - budget.remainingSteps();
                 return evaluated;

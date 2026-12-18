@@ -1350,6 +1350,13 @@ class YsmPackRuntimeHarnessTest {
                 + cappedNanos.length + " droppedSteps=" + hostBudget.droppedSteps()
                 + " perRenderFrame p50=" + fmt(cappedNanos[cappedNanos.length / 2] / 1_000_000.0) + "ms"
                 + " max=" + fmt(cappedNanos[cappedNanos.length - 1] / 1_000_000.0) + "ms");
+        for (var tl : collection.lastCost().timelines()) {
+            if (tl.lastChargedSteps() >= 500 || tl.skipped() > 0 || tl.lastDivisor() > 1) {
+                System.out.println(PREFIX + "timelineUsage id=" + tl.programId() + " pure=" + tl.purePhysics()
+                        + " divisor=" + tl.lastDivisor() + " exec=" + tl.executions()
+                        + " skip=" + tl.skipped() + " ewmaSteps=" + tl.ewmaChargedSteps());
+            }
+        }
 
         // ---- 全部 clip 逐条采样：哪些 clip 真的让骨骼转起来（主身体动作是否存在）
         long tAll = System.nanoTime();

@@ -55,6 +55,13 @@ public final class Blaze3DRenderPath {
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
     private static final AtomicBoolean warnedStaleDynamicTransform = new AtomicBoolean(false);
     private static final AtomicBoolean reportedTexelDraw = new AtomicBoolean();
+    private static final boolean RENDER_TRACE = Boolean.getBoolean("sm.render.trace");
+    private static long tracePrepares;
+    private static long traceOutlineReuses;
+    private static long traceUploadBytes;
+    private static long traceDraws;
+    private static long traceFallbackIndices;
+    private static long traceSubmittedIndices;
     private static final ThreadLocal<ByteBuffer> PAGE_BASE_BUFFER =
             ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(Integer.BYTES).order(ByteOrder.nativeOrder()));
 
@@ -131,14 +138,17 @@ public final class Blaze3DRenderPath {
             }
             ByteBuffer bones = mesh.perFrameBoneBuffer;
             bones.position(0);
-            BoneBindings bindings = uploadBonePages(mesh, bones, boneCount);
+            boolean[] hiddenBones = mesh.inspectHiddenGeometryBones(bones);
+            int requiredPages = mesh.requiredPageMask(renderPartMask);
+            BoneBindings bindings = uploadBonePages(mesh, bones, boneCount, requiredPages);
             if (bindings == null) {
                 return prepareCpuFallback(boneCount);
             }
             RenderPipeline pipeline = outline
                     ? Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE
                     : translucent ? translucentPipeline() : opaquePipeline();
-            return new PreparedDraw(mesh, bindings, new Vector4f(r, g, b, a), packedOverlay,
+            recordTracePrepare(bindings.uploadedBytes, false);
+            return new PreparedDraw(mesh, bindings, hiddenBones, new Vector4f(r, g, b, a), packedOverlay,
                     modelTexture.textureView(), modelTexture.sampler(), overlayTexture.getTextureView(),
                     lightmap, renderPartMask, pipeline, new com.mojang.renderpearl.util.ScissorState());
         } catch (Throwable failure) {
@@ -160,11 +170,41 @@ public final class Blaze3DRenderPath {
         return pipeline == Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE;
     }
 
+    public static PreparedDraw prepareWithSharedBones(PreparedDraw source, float r, float g, float b, float a,
+            Identifier texture, boolean translucent, boolean outline) {
+        if (source == null || !isEnabled() || texture == null) {
+            return null;
+        }
+        try {
+            RenderSystem.assertOnRenderThread();
+            Minecraft mc = Minecraft.getInstance();
+            TextureHandle modelTexture = mc.getTextureManager().getTexture(texture);
+            var overlayTexture = mc.gameRenderer.overlayTexture();
+            var lightmap = mc.gameRenderer.lightmap();
+            if (modelTexture == null || modelTexture.textureView() == null || modelTexture.sampler() == null
+                    || overlayTexture == null || overlayTexture.getTextureView() == null || lightmap == null) {
+                return null;
+            }
+            RenderPipeline pipeline = outline
+                    ? Blaze3DBoneSkinPipeline.OUTLINE_PIPELINE
+                    : translucent ? translucentPipeline() : opaquePipeline();
+            recordTracePrepare(0L, true);
+            return new PreparedDraw(source.mesh, source.bindings, source.hiddenBones, new Vector4f(r, g, b, a),
+                    source.packedOverlay, modelTexture.textureView(), modelTexture.sampler(),
+                    overlayTexture.getTextureView(), lightmap, source.partMask, pipeline,
+                    new com.mojang.renderpearl.util.ScissorState());
+        } catch (Throwable failure) {
+            return null;
+        }
+    }
+
     private static final class BoneBindings {
         final GpuBufferSlice[] pages;
+        final long uploadedBytes;
 
-        BoneBindings(GpuBufferSlice[] pages) {
+        BoneBindings(GpuBufferSlice[] pages, long uploadedBytes) {
             this.pages = pages;
+            this.uploadedBytes = uploadedBytes;
         }
     }
 
@@ -177,14 +217,18 @@ public final class Blaze3DRenderPath {
         return slice;
     }
 
-    private static BoneBindings uploadBonePages(Blaze3DModelMesh mesh, ByteBuffer bones, int boneCount) {
+    private static BoneBindings uploadBonePages(Blaze3DModelMesh mesh, ByteBuffer bones, int boneCount, int requiredPages) {
         int pages = Blaze3DBonePages.pageCount(boneCount);
         if (pages <= 0 || pages > mesh.pageCount || boneCount != mesh.boneCount) {
             return null;
         }
         GpuBufferSlice[] slices = new GpuBufferSlice[pages];
+        long uploadedBytes = 0L;
         if (vulkanBackend()) {
             for (int page = 0; page < pages; page++) {
+                if ((requiredPages & (1 << page)) == 0) {
+                    continue;
+                }
                 int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
                 long offset = VulkanBoneArena.allocate(pageBytes);
                 if (offset < 0L) {
@@ -199,26 +243,38 @@ public final class Blaze3DRenderPath {
                     return null;
                 }
                 slices[page] = slice;
+                uploadedBytes += pageBytes;
             }
         } else {
-            GpuBuffer[] created = mesh.rotateGlBoneBuffers(pages, page -> {
-                int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
-                ByteBuffer pageData = pageSlice(bones,
-                        Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
-                String label = "spm-bone-texel-gl-p" + page;
-                return RenderSystem.getDevice().createBuffer(
-                        () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
-            });
+            GpuDevice device = RenderSystem.getDevice();
+            GpuBuffer[] created = mesh.acquireGlBoneBuffers(
+                    device,
+                    pages,
+                    page -> Blaze3DBonePages.pageBytes(boneCount, page),
+                    page -> {
+                        int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                        return pageSlice(bones, Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                    },
+                    page -> {
+                        int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                        ByteBuffer pageData = pageSlice(bones,
+                                Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                        String label = "spm-bone-texel-gl-p" + page;
+                        return device.createBuffer(
+                                () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
+                    });
             for (int page = 0; page < pages; page++) {
                 slices[page] = created[page].slice();
+                uploadedBytes += Blaze3DBonePages.pageBytes(boneCount, page);
             }
         }
-        return new BoneBindings(slices);
+        return new BoneBindings(slices, uploadedBytes);
     }
 
     public static final class PreparedDraw implements AutoCloseable {
         private final Blaze3DModelMesh mesh;
         private final BoneBindings bindings;
+        private final boolean[] hiddenBones;
         private final Matrix4f preparePhaseModelView = new Matrix4f();
         private final Vector4f color;
         private final int packedOverlay;
@@ -229,13 +285,15 @@ public final class Blaze3DRenderPath {
         private final int partMask;
         private final RenderPipeline pipeline;
         private final com.mojang.renderpearl.util.ScissorState scissor;
+        private boolean skippedAllHidden;
 
-        private PreparedDraw(Blaze3DModelMesh mesh, BoneBindings bindings, Vector4f color,
+        private PreparedDraw(Blaze3DModelMesh mesh, BoneBindings bindings, boolean[] hiddenBones, Vector4f color,
                 int packedOverlay, GpuTextureView texture, GpuSampler sampler, GpuTextureView overlay,
                 GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
                 com.mojang.renderpearl.util.ScissorState scissor) {
             this.mesh = mesh;
             this.bindings = bindings;
+            this.hiddenBones = hiddenBones;
             this.color = color;
             this.packedOverlay = packedOverlay;
             this.texture = texture;
@@ -292,12 +350,17 @@ public final class Blaze3DRenderPath {
             pass.setUniform("Sampler2", lightmap, clamp);
             pass.setVertexBuffer(0, mesh.vertexSlice());
             pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-            drawMeshParts(pass, mesh, partMask, translucentOnly, bindings, ledger);
+            if (!drawMeshParts(pass, mesh, partMask, translucentOnly, hiddenBones, bindings, ledger)) {
+                skippedAllHidden = true;
+            }
         }
 
         @Override
         public void close() {
             Blaze3DBoneTelemetry.Completion result = ledger.finish();
+            if (skippedAllHidden && result.drawCalls() == 0) {
+                return;
+            }
             Blaze3DBoneTelemetry.Submission submission = result.gpuSubmission(mesh.boneCount);
             if (submission == null) {
                 cpuFallback(mesh.boneCount);
@@ -373,10 +436,12 @@ public final class Blaze3DRenderPath {
                 return cpuFallback(boneCount);
             }
             boneBuf.position(0);
-            BoneBindings bindings = uploadBonePages(mesh, boneBuf, boneCount);
+            boolean[] hiddenBones = mesh.inspectHiddenGeometryBones(boneBuf);
+            BoneBindings bindings = uploadBonePages(mesh, boneBuf, boneCount, mesh.requiredPageMask(renderPartMask));
             if (bindings == null) {
                 return cpuFallback(boneCount);
             }
+            recordTracePrepare(bindings.uploadedBytes, false);
 
             CommandEncoder encoder = device.createCommandEncoder();
             RenderPassLayout.Builder layout = RenderPassLayout.builder("spm model frame");
@@ -403,7 +468,7 @@ public final class Blaze3DRenderPath {
                 pass.setUniform("Sampler2", lightmapTextureView, clampSampler);
                 pass.setVertexBuffer(0, mesh.vertexSlice());
                 pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-                drawMeshParts(pass, mesh, renderPartMask, false, bindings, ledger);
+                boolean drew = drawMeshParts(pass, mesh, renderPartMask, false, hiddenBones, bindings, ledger);
                 if (translucentTexture && mesh.hasTranslucentIndices(renderPartMask)) {
                     pass.setPipeline(RenderSystem.getCompiledPipeline(translucentPipeline(), pass.activeSubpass()));
                     ledger.beginPass();
@@ -414,7 +479,10 @@ public final class Blaze3DRenderPath {
                     pass.setUniform("Sampler2", lightmapTextureView, clampSampler);
                     pass.setVertexBuffer(0, mesh.vertexSlice());
                     pass.setIndexBuffer(mesh.indexBuffer, IndexType.INT);
-                    drawMeshParts(pass, mesh, renderPartMask, true, bindings, ledger);
+                    drew |= drawMeshParts(pass, mesh, renderPartMask, true, hiddenBones, bindings, ledger);
+                }
+                if (!drew) {
+                    return true;
                 }
             }
 
@@ -465,9 +533,26 @@ public final class Blaze3DRenderPath {
         }
     }
 
-    private static void drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask,
-            boolean translucentOnly, BoneBindings bindings, Blaze3DBoneTelemetry.DrawLedger ledger) {
-        List<Blaze3DDrawPlan.DrawCommand> commands = mesh.drawCommands(renderPartMask, translucentOnly);
+    private static boolean drawMeshParts(RenderPass pass, Blaze3DModelMesh mesh, int renderPartMask,
+            boolean translucentOnly, boolean[] hiddenBones, BoneBindings bindings, Blaze3DBoneTelemetry.DrawLedger ledger) {
+        List<Blaze3DDrawPlan.DrawCommand> fallback = mesh.drawCommands(renderPartMask, translucentOnly);
+        List<Blaze3DDrawPlan.DrawCommand> commands = mesh.visibleDrawCommands(renderPartMask, translucentOnly, hiddenBones);
+        if (RENDER_TRACE && !fallback.isEmpty()) {
+            long fallbackIdx = 0L;
+            for (Blaze3DDrawPlan.DrawCommand cmd : fallback) {
+                fallbackIdx += cmd.indexCount();
+            }
+            long submittedIdx = 0L;
+            for (Blaze3DDrawPlan.DrawCommand cmd : commands) {
+                submittedIdx += cmd.indexCount();
+            }
+            traceFallbackIndices += fallbackIdx;
+            traceSubmittedIndices += submittedIdx;
+            traceDraws += commands.size();
+        }
+        if (commands.isEmpty()) {
+            return false;
+        }
         int boundPage = -1;
         for (Blaze3DDrawPlan.DrawCommand command : commands) {
             Blaze3DDrawPlan.submit(command, boundPage, new Blaze3DDrawPlan.PageDrawSink() {
@@ -487,6 +572,32 @@ public final class Blaze3DRenderPath {
                 }
             });
             boundPage = command.page();
+        }
+        return true;
+    }
+
+    private static void recordTracePrepare(long uploadedBytes, boolean outlineReuse) {
+        if (!RENDER_TRACE) {
+            return;
+        }
+        tracePrepares++;
+        if (outlineReuse) {
+            traceOutlineReuses++;
+        }
+        traceUploadBytes += uploadedBytes;
+        if (tracePrepares % 600L == 0L) {
+            long skipped = Math.max(0L, traceFallbackIndices - traceSubmittedIndices);
+            com.micaftic.morpher.YesSteveModel.LOGGER.info(
+                    "[SM-RENDER-TRACE] prepares={} outlineReuses={} uploadBytes={} draws={} "
+                            + "submittedIndices={} skippedHiddenIndices={}",
+                    tracePrepares, traceOutlineReuses, traceUploadBytes, traceDraws,
+                    traceSubmittedIndices, skipped);
+            tracePrepares = 0L;
+            traceOutlineReuses = 0L;
+            traceUploadBytes = 0L;
+            traceDraws = 0L;
+            traceFallbackIndices = 0L;
+            traceSubmittedIndices = 0L;
         }
     }
 }
