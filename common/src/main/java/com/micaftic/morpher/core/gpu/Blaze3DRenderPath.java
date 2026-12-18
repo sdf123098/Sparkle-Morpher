@@ -226,14 +226,24 @@ public final class Blaze3DRenderPath {
             }
             bones.position(0);
             int boneCount = model.bakedBones.size();
-            GpuBuffer[] glBones = mesh.rotateGlBoneBuffers(pages, page -> {
-                int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
-                ByteBuffer pageData = pageSlice(bones,
-                        Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
-                String label = "spm-bone-gl-p" + page;
-                return RenderSystem.getDevice().createBuffer(
-                        () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
-            });
+            boolean[] hiddenBones = mesh.inspectHiddenGeometryBones(bones);
+            GpuDevice device = RenderSystem.getDevice();
+            GpuBuffer[] glBones = mesh.acquireGlBoneBuffers(
+                    device,
+                    pages,
+                    page -> Blaze3DBonePages.pageBytes(boneCount, page),
+                    page -> {
+                        int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                        return pageSlice(bones, Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                    },
+                    page -> {
+                        int pageBytes = Blaze3DBonePages.pageBytes(boneCount, page);
+                        ByteBuffer pageData = pageSlice(bones,
+                                Blaze3DBonePages.pageByteOffset(boneCount, page), pageBytes);
+                        String label = "spm-bone-gl-p" + page;
+                        return device.createBuffer(
+                                () -> label, Blaze3DBoneStorage.bufferUsage(), pageData);
+                    });
             // 26.1.2 的 prepare 发生在 CustomFeatureRenderer 的**执行**期（submit 回调此刻才被调用），
             // 所以此刻的 ModelViewMat / scissor 就是这批几何真正该用的状态；整份拷下来，
             // 避免 flush 时（阶段末尾）被后续 pass 改过。
@@ -249,7 +259,7 @@ public final class Blaze3DRenderPath {
                             modelView, new Vector4f(r, g, b, a), new Vector3f(packedOverlay, 0f, 0f),
                             IDENTITY_MATRIX);
             PreparedDraw draw = new PreparedDraw(
-                    mesh, glBones, dynamicTransform, packedOverlay,
+                    mesh, glBones, hiddenBones, dynamicTransform, packedOverlay,
                     modelTextureView, modelSampler,
                     overlayView, lightmap, renderPartMask,
                     translatePipeline(translucentTexture), modelView,
@@ -463,6 +473,7 @@ public final class Blaze3DRenderPath {
     private static final class PreparedDraw {
         private final Blaze3DModelMesh mesh;
         private final GpuBuffer[] bonePages;
+        private final boolean[] hiddenBones;
         /** 录制期算好的 DynamicTransforms（见 prepare 里的注释：不能在 pass 打开后 mapBuffer）。 */
         private final com.mojang.blaze3d.buffers.GpuBufferSlice dynamicTransform;
         private final int packedOverlay;
@@ -477,7 +488,7 @@ public final class Blaze3DRenderPath {
         private final boolean scissorEnabled;
         private final int scissorX, scissorY, scissorWidth, scissorHeight;
 
-        PreparedDraw(Blaze3DModelMesh mesh, GpuBuffer[] bonePages,
+        PreparedDraw(Blaze3DModelMesh mesh, GpuBuffer[] bonePages, boolean[] hiddenBones,
                 com.mojang.blaze3d.buffers.GpuBufferSlice dynamicTransform, int packedOverlay,
                 GpuTextureView texture, GpuSampler sampler, GpuTextureView overlay,
                 GpuTextureView lightmap, int partMask, RenderPipeline pipeline,
@@ -485,6 +496,7 @@ public final class Blaze3DRenderPath {
                 int scissorX, int scissorY, int scissorWidth, int scissorHeight) {
             this.mesh = mesh;
             this.bonePages = bonePages;
+            this.hiddenBones = hiddenBones;
             this.dynamicTransform = dynamicTransform;
             this.packedOverlay = packedOverlay;
             this.texture = texture;
@@ -550,7 +562,7 @@ public final class Blaze3DRenderPath {
         }
 
         private int drawParts(RenderPass pass, boolean translucentOnly) {
-            List<Blaze3DDrawPlan.DrawCommand> commands = mesh.drawCommands(partMask, translucentOnly);
+            List<Blaze3DDrawPlan.DrawCommand> commands = mesh.visibleDrawCommands(partMask, translucentOnly, hiddenBones);
             if (commands.isEmpty()) {
                 return 0;
             }

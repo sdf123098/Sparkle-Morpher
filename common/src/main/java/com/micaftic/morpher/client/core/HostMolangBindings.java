@@ -378,6 +378,16 @@ public final class HostMolangBindings {
             boolean effectsAllowed,
             Map<String, CodedControllerCommand> commands,
             Map<dev.spm.core.scene.MolangHooks.Phase, List<MolangValue>> hookArguments) {
+        return buildInputs(event, sampledCalls, effectsAllowed, commands, hookArguments, null);
+    }
+
+    public static SceneInputs buildInputs(
+            HostActionEvent<?> event,
+            Map<MolangBindings.Call, MolangValue> sampledCalls,
+            boolean effectsAllowed,
+            Map<String, CodedControllerCommand> commands,
+            Map<dev.spm.core.scene.MolangHooks.Phase, List<MolangValue>> hookArguments,
+            @Nullable FrameCallCache callCache) {
         ensureExtensionsInitialized();
         Entity entity = event.getAnimatable().getEntity();
         LivingEntity living = entity instanceof LivingEntity le ? le : null;
@@ -796,7 +806,7 @@ public final class HostMolangBindings {
         var syncMode = client.hasSingleplayerServer() ? SceneInputs.SyncMode.LOCAL : SceneInputs.SyncMode.HOST;
         return new SceneInputs(
                 queries,
-                molangBindings(values, sampledCalls, dynamicHostCalls(event)),
+                molangBindings(values, sampledCalls, dynamicHostCalls(event, callCache)),
                 effectsAllowed,
                 syncMode,
                 hookArguments != null ? hookArguments : Map.of(),
@@ -886,9 +896,11 @@ public final class HostMolangBindings {
      * <p>{@code occurrence} 传 {@code -1}：解析只用名字、参数和 controller scope，而动画时间线的
      * occurrence 可能超过 {@code Call} 允许的 4096 上界。</p>
      */
-    private static Map<String, MolangBindings.Provider> dynamicHostCalls(HostActionEvent<?> event) {
+    private static Map<String, MolangBindings.Provider> dynamicHostCalls(
+            HostActionEvent<?> event,
+            @Nullable FrameCallCache callCache) {
         MolangBindings.Provider physics = (name, arguments, occurrence, controllerScope) ->
-                resolveCall(event, new MolangBindings.Call(name, arguments, -1L, controllerScope));
+                resolveCall(event, new MolangBindings.Call(name, arguments, -1L, controllerScope), callCache);
         // One loop over DYNAMIC_HOST_CALLS instead of a hand-written Map.of: the skip list in
         // HostAnimationProcessor.registerKnownCall reads the same constant, so a call can never end up
         // with neither a key-table slot nor a provider (that state costs 8 whole re-evaluations/frame).
@@ -919,6 +931,16 @@ public final class HostMolangBindings {
             // Per-bone queries: argument is a bone name, evaluated once per controller slot.
             "ysm.equipped_enchantment_level",
             "ysm.bone_pivot_abs", "ysm.bone_rot", "ysm.bone_pos", "ysm.bone_scale",
+            // World/block/biome/equipment/input queries: arguments vary by position, slot or scope, so
+            // answering via Provider backed by FrameCallCache avoids multi-attempt frame drops and 4096 bloat.
+            "ysm.relative_block_name", "ysm.relative_block_name_any",
+            "query.relative_block_has_all_tags", "query.relative_block_has_any_tag",
+            "query.biome_has_all_tags", "query.biome_has_any_tag",
+            "query.is_item_name_any", "query.equipped_item_all_tags", "query.equipped_item_any_tag",
+            "query.max_durability", "query.remaining_durability", "query.rotation_to_camera",
+            "query.get_equipped_item_name", "ysm.get_equipped_item_name",
+            "ysm.effect_level", "ysm.keyboard", "ysm.mouse", "ysm.mod_version",
+            "query.position", "query.position_delta",
             // Physics filters: their argument list carries a per-frame scalar, so the key never repeats.
             "query.mod.ysm.first_order", "query.mod.ysm.second_order",
             // Side-effect calls: the core stamps occurrence (effect queue position) into Call, so the

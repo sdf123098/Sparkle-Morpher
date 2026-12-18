@@ -157,6 +157,11 @@ final class RibbonAuthorDrive {
         return this.authoredCount;
     }
 
+    /** {@code true} 当本模型全部物理通道目前都由作者脚本接管，宿主求解器无需再步进。 */
+    boolean allChannelsAuthored() {
+        return this.bones.length > 0 && this.authoredCount >= this.bones.length;
+    }
+
     /**
      * 推进一步判定（只在真的推进了 1/60 秒求解步时调用，见 {@link RibbonPhysicsRuntime#update}）。
      *
