@@ -58,6 +58,29 @@ class Blaze3DDrawFrameTest {
     }
 
     @Test
+    void visibleCommandsSkipHiddenBonesAndCoalesceAdjacentVisibleSpans() {
+        List<Blaze3DDrawPlan.Segment> segments = List.of(
+                new Blaze3DDrawPlan.Segment(0, 0, false, 0, 24));
+        List<Blaze3DDrawPlan.BoneSpan> spans = List.of(
+                new Blaze3DDrawPlan.BoneSpan(0, 0, false, 0, 0, 6),
+                new Blaze3DDrawPlan.BoneSpan(0, 0, false, 1, 6, 6),
+                new Blaze3DDrawPlan.BoneSpan(0, 0, false, 2, 12, 6),
+                new Blaze3DDrawPlan.BoneSpan(0, 0, false, 3, 18, 6));
+        List<Blaze3DDrawPlan.DrawCommand> fallback = Blaze3DDrawPlan.commands(segments, 0, false);
+
+        boolean[] hidden = new boolean[]{false, false, true, false};
+        List<Blaze3DDrawPlan.DrawCommand> coalesced = Blaze3DDrawPlan.visibleCommands(
+                spans, 0, false, hidden, fallback, 32, 10);
+        assertEquals(2, coalesced.size());
+        assertEquals(new Blaze3DDrawPlan.DrawCommand(0, 0, 0, 12), coalesced.get(0));
+        assertEquals(new Blaze3DDrawPlan.DrawCommand(0, 0, 18, 6), coalesced.get(1));
+
+        boolean[] allHidden = new boolean[]{true, true, true, true};
+        assertTrue(Blaze3DDrawPlan.visibleCommands(
+                spans, 0, false, allHidden, fallback, 32, 10).isEmpty());
+    }
+
+    @Test
     void anEmptyPassDoesNotRecordAnAcceptedGpuSubmission() {
         var ledger = new Blaze3DBoneTelemetry.DrawLedger(8_000);
         ledger.bind(0, 0);

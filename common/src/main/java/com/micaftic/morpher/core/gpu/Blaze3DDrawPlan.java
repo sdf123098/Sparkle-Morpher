@@ -17,6 +17,9 @@ public final class Blaze3DDrawPlan {
     public record Segment(int page, int partMask, boolean translucent, int firstIndex, int indexCount) {
     }
 
+    public record BoneSpan(int page, int partMask, boolean translucent, int boneIdx, int firstIndex, int indexCount) {
+    }
+
     public record DrawCommand(int page, int pageBase, int firstIndex, int indexCount) {
     }
 
@@ -103,15 +106,97 @@ public final class Blaze3DDrawPlan {
         sink.drawIndexed(command.firstIndex(), command.indexCount());
     }
 
+    /**
+     * Builds coalesced visible draw commands from per-bone spans when skipping hidden bones removes a
+     * meaningful fraction of indices within {@code maxRuns}. Falls back to {@code fallbackCommands}
+     * if spans are empty, few indices are hidden, or visible ranges fragment into too many draws.
+     */
+    public static List<DrawCommand> visibleCommands(
+            List<BoneSpan> spans,
+            int renderPartMask,
+            boolean translucentOnly,
+            boolean[] hiddenBones,
+            List<DrawCommand> fallbackCommands,
+            int maxRuns,
+            int minSkippedPercent
+    ) {
+        if (spans == null || spans.isEmpty() || hiddenBones == null || fallbackCommands == null || fallbackCommands.isEmpty()) {
+            return fallbackCommands;
+        }
+        long totalIndices = 0L;
+        long visibleIndices = 0L;
+        for (BoneSpan span : spans) {
+            if (!selectedPart(span.partMask(), span.translucent(), renderPartMask, translucentOnly) || span.indexCount() <= 0) {
+                continue;
+            }
+            totalIndices += span.indexCount();
+            if (span.boneIdx() < 0 || span.boneIdx() >= hiddenBones.length || !hiddenBones[span.boneIdx()]) {
+                visibleIndices += span.indexCount();
+            }
+        }
+        if (totalIndices <= 0L) {
+            return fallbackCommands;
+        }
+        if (visibleIndices == totalIndices) {
+            return fallbackCommands;
+        }
+        long skippedIndices = totalIndices - visibleIndices;
+        if (visibleIndices > 0L && (skippedIndices * 100L) < (totalIndices * Math.max(1, minSkippedPercent))) {
+            return fallbackCommands;
+        }
+        if (visibleIndices == 0L) {
+            return List.of();
+        }
+        List<DrawCommand> commands = new ArrayList<>();
+        int lastPage = -1;
+        int pageBase = 0;
+        int firstIndex = 0;
+        int indexCount = 0;
+        for (BoneSpan span : spans) {
+            if (span.indexCount() <= 0 || !selectedPart(span.partMask(), span.translucent(), renderPartMask, translucentOnly)) {
+                continue;
+            }
+            if (span.boneIdx() >= 0 && span.boneIdx() < hiddenBones.length && hiddenBones[span.boneIdx()]) {
+                continue;
+            }
+            int start = span.firstIndex();
+            int count = span.indexCount();
+            boolean contiguous = span.page() == lastPage
+                    && (indexCount == 0 || firstIndex + indexCount == start);
+            if (contiguous) {
+                indexCount += count;
+                continue;
+            }
+            if (indexCount > 0) {
+                commands.add(new DrawCommand(lastPage, pageBase, firstIndex, indexCount));
+                if (commands.size() >= maxRuns) {
+                    return fallbackCommands;
+                }
+            }
+            lastPage = span.page();
+            pageBase = Blaze3DBonePages.pageBase(span.page());
+            firstIndex = start;
+            indexCount = count;
+        }
+        if (indexCount > 0) {
+            commands.add(new DrawCommand(lastPage, pageBase, firstIndex, indexCount));
+        }
+        return commands.size() <= maxRuns ? List.copyOf(commands) : fallbackCommands;
+    }
+
     private static boolean selected(Segment segment, int renderPartMask, boolean translucentOnly) {
-        if (translucentOnly && !segment.translucent()) {
+        return selectedPart(segment.partMask(), segment.translucent(), renderPartMask, translucentOnly);
+    }
+
+    private static boolean selectedPart(int partMask, boolean translucent, int renderPartMask, boolean translucentOnly) {
+        if (translucentOnly && !translucent) {
             return false;
         }
         return switch (renderPartMask) {
             case 0 -> true;
-            case 1 -> segment.partMask() == 1 || segment.partMask() == 3;
-            case 2 -> segment.partMask() == 2 || segment.partMask() == 3;
-            case 3 -> segment.partMask() == 3;
+            case 1 -> partMask == 1 || partMask == 3;
+            case 2 -> partMask == 2 || partMask == 3;
+            case 3 -> partMask == 3;
             default -> false;
         };
     }

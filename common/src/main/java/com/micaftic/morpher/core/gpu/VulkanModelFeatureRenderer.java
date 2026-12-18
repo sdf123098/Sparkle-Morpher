@@ -36,6 +36,14 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             PoseStack.Pose pose, BuiltModel model, float[] bones, float[] state, int packedLight,
             int packedOverlay, float r, float g, float b, float a, Identifier texture, BoneRenderPass bonePass,
             int renderPartMask) {
+        return trySubmitPrepared(collector, renderType, pose, model, bones, state, packedLight, packedOverlay,
+                r, g, b, a, texture, bonePass, renderPartMask) != null;
+    }
+
+    public static Blaze3DRenderPath.PreparedDraw trySubmitPrepared(SubmitNodeCollector collector, RenderType renderType,
+            PoseStack.Pose pose, BuiltModel model, float[] bones, float[] state, int packedLight,
+            int packedOverlay, float r, float g, float b, float a, Identifier texture, BoneRenderPass bonePass,
+            int renderPartMask) {
         boolean shaderPackInUse = OculusCompat.isShaderPackInUse()
                 && !com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
         // Both OpenGL and Vulkan share the Blaze3D texel-buffer channel. Only the explicit
@@ -44,21 +52,42 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
             if (!Blaze3DBoneStorageMode.isTexelEnabled() && model != null && model.bakedBones != null) {
                 Blaze3DBoneTelemetry.recordCpuFallback(model.bakedBones.size());
             }
-            return false;
+            return null;
         }
-        if (shaderPackInUse || !(collector.order(0) instanceof SubmitNodeCollection collection)) return false;
+        if (shaderPackInUse || !(collector.order(0) instanceof SubmitNodeCollection collection)) return null;
         var prepared = Blaze3DRenderPath.prepare(model, pose, bones, state, renderPartMask, packedLight, packedOverlay,
                 r, g, b, a, texture, renderType.hasBlending(), bonePass, renderType.isOutline());
         if (prepared == null) {
             // prepare() owns failure telemetry (texture/device/upload/snapshot); the gates above
             // are the only returns that have not recorded a rejected submission yet.
+            return null;
+        }
+        submitPrepared(collection, renderType, prepared);
+        return prepared;
+    }
+
+    public static boolean trySubmitSharedBones(SubmitNodeCollector collector, RenderType renderType,
+            Blaze3DRenderPath.PreparedDraw source, float r, float g, float b, float a, Identifier texture) {
+        boolean shaderPackInUse = OculusCompat.isShaderPackInUse()
+                && !com.micaftic.morpher.client.render.RenderContext.isAnyPreview();
+        if (source == null || shaderPackInUse || !(collector.order(0) instanceof SubmitNodeCollection collection)) {
             return false;
         }
+        var prepared = Blaze3DRenderPath.prepareWithSharedBones(
+                source, r, g, b, a, texture, renderType.hasBlending(), renderType.isOutline());
+        if (prepared == null) {
+            return false;
+        }
+        submitPrepared(collection, renderType, prepared);
+        return true;
+    }
+
+    private static void submitPrepared(SubmitNodeCollection collection, RenderType renderType,
+            Blaze3DRenderPath.PreparedDraw prepared) {
         Draw draw = new Draw(renderType, prepared);
         if (renderType.isOutline()) collection.outline.submit(draw);
         else if (renderType.hasBlending()) collection.translucentCustomGeometry.submit(draw);
         else collection.solid.submit(draw);
-        return true;
     }
 
     @Override public void prepareGroup(FeatureFrameContext context, List<Draw> submits, boolean ordered) {

@@ -4,12 +4,15 @@ import com.micaftic.morpher.util.ModelMemoryProfiler;
 import com.micaftic.morpher.util.ResourceLifecycleStats;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Blaze3D-owned model mesh resources shared by OpenGL and Vulkan.
@@ -22,6 +25,7 @@ public final class Blaze3DModelMesh implements AutoCloseable {
     /** Position(12)+UV0(8)+Normal(4)+BoneId(4)+Cullable(4)=32, 4-byte aligned for Vulkan. */
     static final int VERTEX_STRIDE = 32;
     static final int GL_BONE_RING = 4;
+    static final boolean GL_REUSE_RING = !"legacy".equalsIgnoreCase(System.getProperty("sm.gl.boneRing", "reuse"));
 
     public final GpuBuffer vertexBuffer;
     public final GpuBuffer indexBuffer;
@@ -33,9 +37,13 @@ public final class Blaze3DModelMesh implements AutoCloseable {
     public final long estimatedBytes;
 
     private final List<Blaze3DDrawPlan.Segment> segments;
+    private final List<Blaze3DDrawPlan.BoneSpan> boneSpans;
+    private final int[] geometryBones;
     private final List<Blaze3DDrawPlan.DrawCommand>[] cutoutPlans;
     private final List<Blaze3DDrawPlan.DrawCommand>[] translucentPlans;
+    private final int[] pageMasks;
     private final GpuBuffer[][] glBoneRing = new GpuBuffer[GL_BONE_RING][];
+    private final int[][] glBoneCapacities = new int[GL_BONE_RING][];
     private int glBoneCursor;
     private boolean closed;
 
@@ -47,6 +55,19 @@ public final class Blaze3DModelMesh implements AutoCloseable {
             int boneCount,
             List<Blaze3DDrawPlan.Segment> segments
     ) {
+        this(vertexBuffer, indexBuffer, vertexCount, indexCount, boneCount, segments, List.of(), new int[0]);
+    }
+
+    Blaze3DModelMesh(
+            GpuBuffer vertexBuffer,
+            GpuBuffer indexBuffer,
+            int vertexCount,
+            int indexCount,
+            int boneCount,
+            List<Blaze3DDrawPlan.Segment> segments,
+            List<Blaze3DDrawPlan.BoneSpan> boneSpans,
+            int[] geometryBones
+    ) {
         this.vertexBuffer = vertexBuffer;
         this.indexBuffer = indexBuffer;
         this.vertexCount = vertexCount;
@@ -54,8 +75,11 @@ public final class Blaze3DModelMesh implements AutoCloseable {
         this.boneCount = boneCount;
         this.pageCount = Blaze3DBonePages.pageCount(boneCount);
         this.segments = List.copyOf(segments);
+        this.boneSpans = boneSpans == null ? List.of() : List.copyOf(boneSpans);
+        this.geometryBones = geometryBones == null ? new int[0] : geometryBones;
         this.cutoutPlans = buildPlans(this.segments, false);
         this.translucentPlans = buildPlans(this.segments, true);
+        this.pageMasks = buildPageMasks(this.cutoutPlans);
         this.estimatedBytes = estimateBytes(vertexCount, indexCount, boneCount);
         this.perFrameBoneBuffer = MemoryUtil.memAlloc(Math.multiplyExact(boneCount, BONE_MATRIX_BYTES))
                 .order(ByteOrder.nativeOrder());
@@ -115,6 +139,125 @@ public final class Blaze3DModelMesh implements AutoCloseable {
 
     public boolean hasTranslucentIndices(int renderPartMask) {
         return !drawCommands(renderPartMask, true).isEmpty();
+    }
+
+    private static int[] buildPageMasks(List<Blaze3DDrawPlan.DrawCommand>[] cutoutPlans) {
+        int[] masks = new int[4];
+        for (int mask = 0; mask < plansLength(cutoutPlans); mask++) {
+            int bits = 0;
+            for (Blaze3DDrawPlan.DrawCommand command : cutoutPlans[mask]) {
+                if (command.page() >= 0 && command.page() < 31) {
+                    bits |= 1 << command.page();
+                }
+            }
+            masks[mask] = bits;
+        }
+        return masks;
+    }
+
+    private static int plansLength(List<Blaze3DDrawPlan.DrawCommand>[] plans) {
+        return plans == null ? 0 : plans.length;
+    }
+
+    public int requiredPageMask(int renderPartMask) {
+        if (renderPartMask < 0 || renderPartMask >= pageMasks.length) {
+            return ~0;
+        }
+        int bits = pageMasks[renderPartMask];
+        return bits == 0 ? 1 : bits;
+    }
+
+    public boolean[] inspectHiddenGeometryBones(ByteBuffer bones) {
+        if (bones == null || boneSpans.isEmpty() || geometryBones.length == 0) {
+            return null;
+        }
+        boolean anyHidden = false;
+        for (int i = 0; i < geometryBones.length; i++) {
+            int boneIdx = geometryBones[i];
+            if (bones.getFloat(boneIdx * BONE_MATRIX_BYTES + 132) > 0.5f) {
+                anyHidden = true;
+                break;
+            }
+        }
+        if (!anyHidden) {
+            return null;
+        }
+        boolean[] hidden = new boolean[boneCount];
+        for (int i = 0; i < geometryBones.length; i++) {
+            int boneIdx = geometryBones[i];
+            if (bones.getFloat(boneIdx * BONE_MATRIX_BYTES + 132) > 0.5f) {
+                hidden[boneIdx] = true;
+            }
+        }
+        return hidden;
+    }
+
+    public List<Blaze3DDrawPlan.DrawCommand> visibleDrawCommands(
+            int renderPartMask,
+            boolean translucentOnly,
+            boolean[] hiddenBones
+    ) {
+        List<Blaze3DDrawPlan.DrawCommand> fallback = drawCommands(renderPartMask, translucentOnly);
+        if (hiddenBones == null || boneSpans.isEmpty()) {
+            return fallback;
+        }
+        return Blaze3DDrawPlan.visibleCommands(
+                boneSpans, renderPartMask, translucentOnly, hiddenBones, fallback, 32, 10);
+    }
+
+    public GpuBuffer[] acquireGlBoneBuffers(
+            GpuDevice device,
+            int pages,
+            IntUnaryOperator pageBytesFn,
+            IntFunction<ByteBuffer> pageDataFn,
+            IntFunction<GpuBuffer> legacyFactory
+    ) {
+        if (!GL_REUSE_RING || device == null) {
+            return rotateGlBoneBuffers(pages, legacyFactory);
+        }
+        if (pages <= 0) {
+            return new GpuBuffer[0];
+        }
+        if (pages > pageCount) {
+            throw new IllegalArgumentException("No bone page geometry for " + pages + "/" + pageCount);
+        }
+        int slot = glBoneCursor;
+        glBoneCursor = (glBoneCursor + 1) % GL_BONE_RING;
+        GpuBuffer[] buffers = glBoneRing[slot];
+        int[] capacities = glBoneCapacities[slot];
+        if (buffers == null || buffers.length != pages) {
+            if (buffers != null) {
+                for (GpuBuffer old : buffers) {
+                    if (old != null) {
+                        old.close();
+                    }
+                }
+            }
+            buffers = new GpuBuffer[pages];
+            capacities = new int[pages];
+            glBoneRing[slot] = buffers;
+            glBoneCapacities[slot] = capacities;
+        }
+        CommandEncoder encoder = null;
+        for (int page = 0; page < pages; page++) {
+            int requiredBytes = pageBytesFn.applyAsInt(page);
+            ByteBuffer data = pageDataFn.apply(page);
+            if (buffers[page] == null || capacities[page] != requiredBytes) {
+                if (buffers[page] != null) {
+                    buffers[page].close();
+                }
+                final int p = page;
+                buffers[page] = device.createBuffer(
+                        () -> "spm-bone-texel-gl-p" + p, Blaze3DBoneStorage.bufferUsage(), data);
+                capacities[page] = requiredBytes;
+            } else {
+                if (encoder == null) {
+                    encoder = device.createCommandEncoder();
+                }
+                encoder.writeToBuffer(buffers[page].slice(0, requiredBytes), data);
+            }
+        }
+        return buffers;
     }
 
     /**
