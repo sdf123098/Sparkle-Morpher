@@ -176,6 +176,11 @@ public final class SpmApiRegistry {
         }
     }
 
+    /** True when at least one first-person arm provider is registered. */
+    public static boolean hasArmProviders() {
+        return !ARM_PROVIDERS.isEmpty();
+    }
+
     /** True when a provider claims the first-person arm for this frame. */
     public static boolean claimsArm(FirstPersonArmContext context) {
         for (FirstPersonArmProvider provider : ARM_PROVIDERS) {
