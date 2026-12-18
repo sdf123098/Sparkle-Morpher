@@ -58,15 +58,16 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                                              float red, float green, float blue, float alpha, Identifier textureLocation) {
         SubmitNodeCollector collector = SubmitRenderContext.get();
         boolean allowDirectGpuRenderer = !(animatable instanceof SpmVehicleEntity);
-        boolean hasEmissiveBones = vertexConsumer == null && textureLocation != null
+        boolean emissiveSplitRequested = !renderType.isOutline()
+                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit();
+        boolean hasEmissiveBones = emissiveSplitRequested && vertexConsumer == null && textureLocation != null
                 && ModelRendererBridge.shouldUseEmissiveBoneMaterial(model.getGeoModel(), model.getAbsPivotData());
         // Both Vulkan (blaze3d_bone_skin*.fsh) and OpenGL (bone_skin.vsh/.fsh) as well as CPU skinning
         // apply per-bone emissive fullbright lighting in a single pass, and GlowAdditiveBlend has already
         // been merged into the shared entityTranslucentEmissive material. Splitting into NON_GLOW + GLOW
         // is therefore only needed when an external render-compat module (e.g. Caustica) explicitly
         // requires separate capture boundaries for emissive bones.
-        boolean splitEmissiveBones = hasEmissiveBones && !renderType.isOutline()
-                && ClientRenderCompatibilityRegistry.requiresEmissiveBoneSplit();
+        boolean splitEmissiveBones = hasEmissiveBones && emissiveSplitRequested;
         if (collector != null && vertexConsumer == null) {
             animatable.resetAnimationState();
             float[] rawMatrixData = model.getMatrixData();
@@ -86,9 +87,10 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                         vertexConsumer == null ? "null" : "nonnull", collector != null,
                         renderType, previewMode);
             }
-            if (VulkanModelFeatureRenderer.trySubmit(
+            var basePrepared = VulkanModelFeatureRenderer.trySubmitPrepared(
                     collector, renderType, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
-                    packedLight, packedOverlay, red, green, blue, alpha, textureLocation, basePass)) {
+                    packedLight, packedOverlay, red, green, blue, alpha, textureLocation, basePass, 0);
+            if (basePrepared != null) {
                 if (splitEmissiveBones) {
                     RenderType emissiveType = glowMaterial(textureLocation);
                     if (!VulkanModelFeatureRenderer.trySubmit(
@@ -107,13 +109,16 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
                         && entity.isCurrentlyGlowing()) {
                     renderType.outline().ifPresent(outline -> {
                         int color = entity.getTeamColor();
-                        VulkanModelFeatureRenderer.trySubmit(
-                                collector, outline, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
-                                packedLight, packedOverlay,
-                                ((color >> 16) & 255) / 255f,
-                                ((color >> 8) & 255) / 255f,
-                                (color & 255) / 255f,
-                                1f, textureLocation, ModelRendererBridge.BoneRenderPass.ALL);
+                        float or = ((color >> 16) & 255) / 255f;
+                        float og = ((color >> 8) & 255) / 255f;
+                        float ob = (color & 255) / 255f;
+                        if (splitEmissiveBones || !VulkanModelFeatureRenderer.trySubmitSharedBones(
+                                collector, outline, basePrepared, or, og, ob, 1f, textureLocation)) {
+                            VulkanModelFeatureRenderer.trySubmit(
+                                    collector, outline, poseStack.last(), model.getGeoModel(), rawMatrixData, rawAbsPivotData,
+                                    packedLight, packedOverlay, or, og, ob,
+                                    1f, textureLocation, ModelRendererBridge.BoneRenderPass.ALL);
+                        }
                     });
                 }
                 setCurrentModelRenderCycle(RenderCycle.REPEATED);

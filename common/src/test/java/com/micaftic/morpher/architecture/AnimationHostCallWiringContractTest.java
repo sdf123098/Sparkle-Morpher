@@ -28,7 +28,7 @@ class AnimationHostCallWiringContractTest {
                 "the namespaced spellings must delegate to PhysicsManager, not re-implement the filters");
         assertTrue(bindings.contains("aliasNamespacedYsmValues(values)"),
                 "ysm.* host values must also answer to query.mod.ysm.* — the pack mixes both spellings in one clip");
-        assertTrue(bindings.contains("molangBindings(values, sampledCalls, dynamicHostCalls(event))"),
+        assertTrue(bindings.contains("molangBindings(values, sampledCalls, dynamicHostCalls(event, callCache))"),
                 "buildInputs must route through the binding-budget guard; constructing MolangBindings "
                         + "directly throws IllegalArgumentException once the three tables exceed 4096");
     }

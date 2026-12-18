@@ -280,10 +280,27 @@ public final class RibbonPhysicsRuntime {
             delta = 0.0;
         }
         this.pendingSeconds = Math.min(this.pendingSeconds + delta, RibbonPhysicsSolver.STEP_SECONDS * MAX_STEPS_PER_FRAME);
+
+        int steps = 0;
+        if (this.authorDrive.allChannelsAuthored()) {
+            // Every channel is currently authored by the model's own timeline: advance the fixed 60 Hz
+            // cadence for ownership observation without integrating the redundant host spring chains.
+            while (this.pendingSeconds >= RibbonPhysicsSolver.STEP_SECONDS && steps < MAX_STEPS_PER_FRAME) {
+                this.pendingSeconds -= RibbonPhysicsSolver.STEP_SECONDS;
+                steps++;
+            }
+            if (steps > 0) {
+                this.authorDrive.observe(authoredVariables);
+            }
+            if (this.authorDrive.allChannelsAuthored()) {
+                return;
+            }
+            steps = 0;
+        }
+
         RibbonPhysicsSolver.Motion motion = sampleMotion(entity);
 
         long start = TRACE ? System.nanoTime() : 0L;
-        int steps = 0;
         while (this.pendingSeconds >= RibbonPhysicsSolver.STEP_SECONDS && steps < MAX_STEPS_PER_FRAME) {
             this.solver.step(motion);
             this.pendingSeconds -= RibbonPhysicsSolver.STEP_SECONDS;
@@ -408,12 +425,12 @@ public final class RibbonPhysicsRuntime {
      */
     private void onChannelDriveChanged(int channel, String bone, boolean authoredByModel) {
         if (authoredByModel) {
-            YesSteveModel.LOGGER.info("[SM-PHYSICS] ribbon channel '{}' now driven by the model's own "
+            YesSteveModel.LOGGER.debug("[SM-PHYSICS] ribbon channel '{}' now driven by the model's own "
                     + "timeline (host solver standing down)", bone);
             return;
         }
         this.solver.resettle(bone, this.authorDrive.variablesOf(channel));
-        YesSteveModel.LOGGER.info("[SM-PHYSICS] ribbon channel '{}' authored values went idle; "
+        YesSteveModel.LOGGER.debug("[SM-PHYSICS] ribbon channel '{}' authored values went idle; "
                 + "host solver resumed", bone);
     }
 

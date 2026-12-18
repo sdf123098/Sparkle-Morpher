@@ -84,4 +84,16 @@ class HostAnimationP0RecoveryContractTest {
                     effect + " must bypass the occurrence-bearing exact Call table");
         }
     }
+
+    @Test
+    void worldBlockAndEquipmentQueriesUseDynamicProviders() {
+        for (String query : new String[]{
+                "ysm.relative_block_name", "ysm.relative_block_name_any",
+                "query.relative_block_has_all_tags", "query.relative_block_has_any_tag",
+                "query.biome_has_any_tag", "query.equipped_item_any_tag",
+                "query.get_equipped_item_name", "ysm.get_equipped_item_name"}) {
+            assertTrue(HostMolangBindings.isDynamicHostCall(query),
+                    query + " must use FrameCallCache-backed Provider to prevent 8-attempt drops");
+        }
+    }
 }

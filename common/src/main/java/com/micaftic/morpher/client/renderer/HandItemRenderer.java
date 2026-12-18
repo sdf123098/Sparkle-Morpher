@@ -82,9 +82,12 @@ public class HandItemRenderer {
         // 恒用 entityTranslucent）；对不透明贴图改用 entityCutout 会让手部几何不进入该 pass，
         // 表现为手完全不可见。恒用 translucent 与 1.21.1 分支（CustomEntityTranslucentRenderType）一致。
         RenderType renderType = RenderTypes.entityTranslucent(Identifier);
-        float[] boneParams = model.getMatrixData().clone();
-        SpmApiRegistry.applyArmPose(new FirstPersonArmContext(localPlayer, arm, capability.getModelId(), partialTick, false), model, boneParams);
-        float[] absPivotData = model.getAbsPivotData().clone();
+        boolean cloneForArmApi = SpmApiRegistry.hasArmProviders();
+        float[] boneParams = cloneForArmApi ? model.getMatrixData().clone() : model.getMatrixData();
+        if (cloneForArmApi) {
+            SpmApiRegistry.applyArmPose(new FirstPersonArmContext(localPlayer, arm, capability.getModelId(), partialTick, false), model, boneParams);
+        }
+        float[] absPivotData = cloneForArmApi ? model.getAbsPivotData().clone() : model.getAbsPivotData();
         if (com.micaftic.morpher.core.gpu.VulkanModelFeatureRenderer.trySubmit(
                 collector, renderType, poseStack.last(), model.getGeoModel(), boneParams, absPivotData,
                 packedLight, OverlayTexture.NO_OVERLAY, 1f, 1f, 1f, 1f, Identifier,
@@ -92,11 +95,13 @@ public class HandItemRenderer {
             poseStack.popPose();
             return true;
         }
+        float[] fallbackBoneParams = cloneForArmApi ? boneParams : boneParams.clone();
+        float[] fallbackPivotData = cloneForArmApi ? absPivotData : absPivotData.clone();
         collector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> {
             boolean previousFirstPersonPass = ModelPreviewRenderer.isFirstPersonPass();
             ModelPreviewRenderer.setFirstPersonMode(true);
             try {
-                ModelRendererBridge.renderMesh(buffer, pose, model.getGeoModel(), boneParams, absPivotData, textureIndex, renderPartMask, packedLight, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f, Identifier, false);
+                ModelRendererBridge.renderMesh(buffer, pose, model.getGeoModel(), fallbackBoneParams, fallbackPivotData, textureIndex, renderPartMask, packedLight, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f, Identifier, false);
             } finally {
                 ModelPreviewRenderer.setFirstPersonMode(previousFirstPersonPass);
             }
