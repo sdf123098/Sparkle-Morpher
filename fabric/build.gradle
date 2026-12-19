@@ -23,7 +23,7 @@ configurations {
     }
 }
 
-def releaseArchiveName = "${rootProject.archives_name}-${project.version}-fa${rootProject.minecraft_version}"
+def releaseArchiveName = "${rootProject.archives_name}-${project.version}-fa${rootProject.artifact_minecraft_version}"
 
 // Symmetric loader layout: `common/` is the shared source layer at the repo root,
 // this module owns src/{main,native,curseforge,test}/ exactly like :neoforge does.

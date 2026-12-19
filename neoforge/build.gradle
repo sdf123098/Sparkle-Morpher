@@ -13,11 +13,11 @@ apply from: rootProject.file('gradle/distribution.gradle')
 def isCurseForgeDist = rootProject.ext.isCurseForgeDist
 
 base {
-    archivesName = "sparkle-morpher-${project.version}-neo${rootProject.minecraft_version}"
+    archivesName = "sparkle-morpher-${project.version}-neo${rootProject.artifact_minecraft_version}"
 }
 
 tasks.named("jar") {
-    archiveFileName = rootProject.ext.distributionArchiveName("sparkle-morpher-${project.version}-neo${rootProject.minecraft_version}")
+    archiveFileName = rootProject.ext.distributionArchiveName("sparkle-morpher-${project.version}-neo${rootProject.artifact_minecraft_version}")
 }
 
 repositories {

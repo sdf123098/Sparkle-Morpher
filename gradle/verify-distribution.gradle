@@ -18,6 +18,7 @@ import java.util.zip.ZipInputStream
 def distributionProjectName = project.name
 def isNeoForge = distributionProjectName == 'neoforge'
 def distributionProjectVersion = project.version.toString()
+def artifactTag = (isNeoForge ? 'neo' : 'fa') + rootProject.property('artifact_minecraft_version')
 def distributionRootDirectory = rootProject.projectDir
 def distributionLoaderProjectDir = project.projectDir
 // Audit identity must also work in an arbitrarily named clone or CI checkout.
@@ -227,9 +228,8 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             def coreErrors = coreArtifactEntryViolations(names, metadataPath)
             if (!coreErrors.isEmpty()) throw new GradleException("Final JAR entry audit failed for ${artifact.name}: ${coreErrors}")
             String repoTag = distributionRepositoryName.replaceFirst('(?i)^Sparkle-Morpher-', '').toLowerCase()
-            String artifactTag = repoTag in ['fa26.1.2', 'neo26.1.2'] ? repoTag.replace('26.1.2', '26.1.x') : repoTag
             String suffix = distributionName == 'curseforge' ? '-curseforge.jar' : '.jar'
-            if (!artifact.name.startsWith("sparkle-morpher-${distributionProjectVersion}-${artifactTag}") || !artifact.name.endsWith(suffix)) {
+            if (artifact.name != "sparkle-morpher-${distributionProjectVersion}-${artifactTag}${suffix}") {
                 throw new GradleException("Artifact filename does not match branch/distribution metadata: ${artifact.name} (expected ${artifactTag}, ${distributionName})")
             }
 
