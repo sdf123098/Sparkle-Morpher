@@ -763,6 +763,7 @@
   "gui.sparkle_morpher.model_panel.cloud.batch_progress": "正在修改可见性：%s / %s",
   "gui.sparkle_morpher.model_panel.cloud.open_textures": "全部贴图",
   "gui.sparkle_morpher.cloud.manage.error.connection": "无法连接 Cloud，请检查网络及启动器代理设置；详细原因见 latest.log。",
+  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及时响应。稍后重试通常会成功；若持续失败请查看 latest.log。",
   "gui.sparkle_morpher.cloud.asset_download_failed": "Cloud 模型下载失败：%s",
   "gui.sparkle_morpher.import.error.local_storage": "无法访问本地存储，请检查文件权限和可用空间。",
   "gui.sparkle_morpher.import.state.importing": "正在上传……",
@@ -1401,5 +1402,9 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "选中与悬停",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "全部卡片",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "关闭（静态）",
-  "gui.sparkle_morpher.cloud.manage.error.timeout": "Cloud 未及时响应。稍后重试通常会成功；若持续失败请查看 latest.log。"
+  "gui.sparkle_morpher.cloud.cache.thumbs": "缩略图",
+  "gui.sparkle_morpher.cloud.cache.invalid": "清理无效文件",
+  "gui.sparkle_morpher.cloud.cache.refresh": "重新下载",
+  "gui.sparkle_morpher.cloud.cache.active": "使用中",
+  "gui.sparkle_morpher.cloud.cache.passive": "被动模型"
 }

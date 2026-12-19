@@ -176,6 +176,15 @@ public final class CloudAssetClient {
 
     /** Authorize every exact reference before allowing cross-ID payload reuse. */
     public CompletableFuture<MemoryAsset> select(CloudAssetSummary summary, long limit, boolean localOnly) {
+        return select(summary, limit, localOnly, false);
+    }
+
+    /** Refresh the verified file without changing the active model or deleting a good fallback. */
+    public CompletableFuture<MemoryAsset> refresh(CloudAssetSummary summary, long limit) {
+        return select(summary, limit, false, true);
+    }
+
+    private CompletableFuture<MemoryAsset> select(CloudAssetSummary summary, long limit, boolean localOnly, boolean refresh) {
         var ref = summary.ref();
         String format = normalizedFormat(summary.format());
         if (format == null) return CompletableFuture.failedFuture(new IllegalArgumentException("Missing Cloud format"));
@@ -183,6 +192,7 @@ public final class CloudAssetClient {
         var subscription = new java.util.concurrent.atomic.AtomicReference<CompletableFuture<MemoryAsset>>();
         CompletableFuture<MemoryAsset> answer = new CompletableFuture<>();
         if (summary.byteLength() > limit) return CompletableFuture.failedFuture(new IllegalArgumentException("Cloud asset exceeds display budget"));
+        if (!localOnly) selections.track(summary, refresh, answer);
         answer.whenComplete((value, error) -> {
             var shared = subscription.get();
             if (answer.isCancelled() && shared != null) shared.cancel(true);
@@ -195,7 +205,7 @@ public final class CloudAssetClient {
             String jobKey = localOnly ? "restore/" + ref.rawSha256() : ref.rawSha256();
             var task = selections.submit(jobKey, meter -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                 meter.phase = CloudTransfers.Phase.READING;
-                return cachedObject(ref, format, limit);
+                return refresh ? null : cachedObject(ref, format, limit);
             }).thenCompose(bytes -> {
                 if (epoch != CloudClientRuntime.displayGeneration()) throw new java.util.concurrent.CancellationException();
                 if (bytes != null) return CompletableFuture.completedFuture(new MemoryAsset(bytes, format));
@@ -208,7 +218,7 @@ public final class CloudAssetClient {
                     throw new IllegalArgumentException("Cloud model size mismatch");
                 if (diskCache != null) {
                     meter.phase = CloudTransfers.Phase.SAVING;
-                    diskCache.retain(ref.rawSha256(), asset.bytes());
+                    diskCache.retain(ref.rawSha256(), asset.bytes(), refresh);
                 }
                 return asset;
             }));

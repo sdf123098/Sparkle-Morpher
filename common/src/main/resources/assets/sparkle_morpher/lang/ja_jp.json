@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "ホバー時のみ",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "選択中とホバー時",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "すべてのカード",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "静止"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "静止",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "サムネイル",
+  "gui.sparkle_morpher.cloud.cache.invalid": "無効なファイルを削除",
+  "gui.sparkle_morpher.cloud.cache.refresh": "再ダウンロード",
+  "gui.sparkle_morpher.cloud.cache.active": "使用中",
+  "gui.sparkle_morpher.cloud.cache.passive": "受動モデル"
 }

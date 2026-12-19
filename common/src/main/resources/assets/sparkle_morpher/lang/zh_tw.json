@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "僅懸停播放",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "選取與懸停",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "全部卡片",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "關閉（靜態）"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "關閉（靜態）",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "縮圖",
+  "gui.sparkle_morpher.cloud.cache.invalid": "清理無效檔案",
+  "gui.sparkle_morpher.cloud.cache.refresh": "重新下載",
+  "gui.sparkle_morpher.cloud.cache.active": "使用中",
+  "gui.sparkle_morpher.cloud.cache.passive": "被動模型"
 }
