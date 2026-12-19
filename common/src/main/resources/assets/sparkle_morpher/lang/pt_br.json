@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Apenas ao passar o mouse",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Selecionado e sob o mouse",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Todos os cartões",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Estático"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Estático",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Miniaturas",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Remover arquivos inválidos",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Baixar novamente",
+  "gui.sparkle_morpher.cloud.cache.active": "Em uso",
+  "gui.sparkle_morpher.cloud.cache.passive": "Modelos passivos"
 }

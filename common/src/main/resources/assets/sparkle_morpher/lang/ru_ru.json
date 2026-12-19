@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Только при наведении",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Выбранная и при наведении",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Все карточки",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Миниатюры",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Удалить повреждённые файлы",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Скачать заново",
+  "gui.sparkle_morpher.cloud.cache.active": "Используется",
+  "gui.sparkle_morpher.cloud.cache.passive": "Пассивные модели"
 }

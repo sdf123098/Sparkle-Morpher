@@ -1244,7 +1244,75 @@ public class ModernPlayerModelScreen extends Screen {
         resetCloudPage();
     }
 
+    private boolean downloadsExpanded;
+    private int downloadPage;
+
+    private boolean drawDownloads(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, int h) {
+        if (!downloadsExpanded) return false;
+        var runtime = CloudClientRuntime.state(controller.cloudInstanceId());
+        if (runtime == null) return downloadsExpanded = false;
+        var entries = runtime.assets().transfers().entries();
+        if (entries.isEmpty()) return downloadsExpanded = false;
+        int row = Math.max(39, uiButtonHeight()+15);
+        int size = Math.max(1,(h-28)/row);
+        int pages = (entries.size()+size-1)/size;
+        downloadPage = Math.max(0,Math.min(downloadPage,pages-1));
+        renderTextButton(g,mx,my,x+3,y,24,22,Component.literal("×"),()->downloadsExpanded=false);
+        drawText(g,Component.translatable("gui.sparkle_morpher.model_panel.download"),x+32,y+7);
+        if (pages > 1) {
+            renderTextButton(g,mx,my,x+w-90,y,20,22,Component.literal("‹"),()->downloadPage--);
+            drawCentered(g,Component.literal((downloadPage+1)+"/"+pages),x+w-47,y+7,MUTED);
+            renderTextButton(g,mx,my,x+w-24,y,20,22,Component.literal("›"),()->downloadPage++);
+        }
+        for (int i=0;i<size && downloadPage*size+i<entries.size();i++) {
+            var task = entries.get(downloadPage*size+i);
+            var entry = task.model();
+            var view = task.view();
+            int top = y+26+i*row;
+            boolean failed = task.handle()==null;
+            String progress = failed ? view.error() : view.metrics().isEmpty()
+                    ? cloudProgress(entry) : view.metrics();
+            drawText(g,Component.literal(trim(cloudEntryName(entry),w-72)),x+6,top+4);
+            drawMuted(g,Component.literal(trim(progress,w-72)),x+6,top+17);
+            hit(x+4,top,w-70,row-3,Component.literal(cloudEntryName(entry)+"\n"+progress),()->focusCloudAsset(entry));
+            if (!failed && !view.metrics().isEmpty()) {
+                int span=Math.max(1,w-76);
+                int left=view.total()>0?0:(int)((System.nanoTime()/12000000L)%Math.max(1,span*3/4));
+                int len=view.total()>0?(int)(span*view.bytes()/view.total()):span/4;
+                g.fill(x+6+left,top+30,x+6+left+len,top+32,RED);
+            }
+            renderTextButton(g,mx,my,x+w-62,top+3,58,uiButtonHeight(),
+                    Component.translatable(failed?"gui.sparkle_morpher.resource_station.queue.action.retry":"gui.sparkle_morpher.config.cancel"),()->{
+                if (!failed) {
+                    if (controller.isCurrentSelection(task.handle())) {
+                        cloudImportGeneration++;
+                        pendingCloudImports.clear();
+                        controller.cancelSelection();
+                    } else task.cancel();
+                }
+                else if (task.refresh()) runtime.assets().refresh(entry,runtime.displayAssetBudget());
+                else clickCloudAsset(entry);
+            });
+        }
+        return true;
+    }
+
+    private static String cacheSize(long bytes) {
+        return com.micaftic.morpher.cloud.client.CloudTransfers.View.units(bytes);
+    }
+
+    private void confirmCache(Component title, String detail, Runnable action) {
+        confirmationTitle = Component.translatable("gui.sparkle_morpher.model_panel.delete");
+        confirmationBody = title.copy().append(" · "+detail);
+        confirmationAction = Component.translatable("gui.sparkle_morpher.model_select.confirm");
+        pendingConfirmation = () -> java.util.concurrent.CompletableFuture.runAsync(action)
+                .whenComplete((unused,error)->Minecraft.getInstance().execute(()->setStatus(
+                        error==null?Component.translatable("gui.done"):Component.translatable("gui.sparkle_morpher.import.error.local_storage"),
+                        error==null?ChatFormatting.GREEN:ChatFormatting.RED)));
+    }
+
     private void renderCloudGrid(GuiGraphicsExtractor g, int mouseX, int mouseY, int x, int y, int w, int h) {
+        if (drawDownloads(g,mouseX,mouseY,x,y,w,h)) return;
         List<CloudAssetSummary> visible = cloudVisibleEntries();
         if (!this.controller.cloudAvailable()) {
             renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.cloud.disconnected"),Component.literal(auditString("hardcoded_011")),cloudText("login"),this::openCloudAccount);
@@ -1321,7 +1389,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private com.micaftic.morpher.cloud.client.CloudTransfers.View cloudTransfer(CloudAssetSummary entry) {
         var runtime = CloudClientRuntime.state(controller.cloudInstanceId());
-        return runtime == null ? null : runtime.assets().transfers().view(entry.ref().rawSha256());
+        return runtime == null ? null : runtime.assets().transfers().status(entry.ref());
     }
 
     private String cloudProgress(CloudAssetSummary entry) {
@@ -1331,6 +1399,8 @@ public class ModernPlayerModelScreen extends Screen {
                 return Component.translatable("gui.sparkle_morpher.model_panel.preview_loading").getString();
             var runtime = CloudClientRuntime.state(controller.cloudInstanceId());
             var cache = runtime == null ? null : runtime.diskCache();
+            if (controller.cloudModelId(entry).equals(STATE.selectedModelId) && controller.residentAssemblyOrNull(STATE.selectedModelId)!=null)
+                return Component.translatable("gui.sparkle_morpher.cloud.cache.active").getString();
             if (cache != null && cache.known(entry.ref().rawSha256()))
                 return "✓ " + Component.translatable("gui.sparkle_morpher.resource_station.saved").getString();
             if (cache != null && cache.hasPrevious(entry.ref().assetId()))
@@ -1399,6 +1469,10 @@ public class ModernPlayerModelScreen extends Screen {
             int py = cy + coverH - 15;
             g.fill(cx+1,py,cx+cw-1,py+15,0xD0222430);
             if (transfer.total() > 0) g.fill(cx+1,py+13,cx+1+(int)((cw-2)*transfer.bytes()/transfer.total()),py+15,RED);
+            else {
+                int offset=(int)((System.nanoTime()/12000000L)%Math.max(1,cw*3/4));
+                g.fill(cx+1+offset,py+13,cx+offset+cw/4,py+15,RED);
+            }
             drawText(g,Component.literal(trim(transfer.metrics(),cw-6)),cx+3,py+2);
         }
         Component previewFailure=this.controller.cloudPreviewError(entry);
@@ -1413,7 +1487,7 @@ public class ModernPlayerModelScreen extends Screen {
         if (cloudMultiSelectMode) renderCloudSelection(g, entry, cx + 4, iconY + 2);
         drawText(g, Component.literal(trim(cloudEntryName(entry), cw - 26)), cx + 22,
                 dense ? cy + (ch - this.font.lineHeight) / 2 + 1 : cy + 6);
-        if (!dense) drawMuted(g, Component.literal(trim(entry.format().toUpperCase(Locale.ROOT), cw - 12)), cx + 6, cy + 22);
+        if (!dense) drawMuted(g, Component.literal(trim(cloudProgress(entry), cw - 12)), cx + 6, cy + 22);
 
         hit(cx, cy, cw, ch, cloudEntryTooltip(entry), () -> clickCloudAsset(entry));
     }
@@ -1428,6 +1502,18 @@ public class ModernPlayerModelScreen extends Screen {
         List<CloudAssetSummary> visible=cloudVisibleEntries();CloudModelPage page=cloudGridPage(w,h);int index=STATE.cloudPages.index()+1;
         var runtime = CloudClientRuntime.state(controller.cloudInstanceId());
         String transfers = runtime == null ? "" : runtime.assets().transfers().summary();
+        if (runtime != null && transfers.isEmpty() && runtime.assets().transfers().hasFailures())
+            transfers = "⚠ "+Component.translatable("gui.sparkle_morpher.resource_station.queue.action.retry").getString();
+        if (!transfers.isEmpty() || downloadsExpanded) {
+            String label = index+" / "+(STATE.cloudHasMore?"…":index);
+            var area = PaginationLayout.measure(x+4,y,w-8,font.width(appearanceText(Component.literal(label))),uiButtonHeight()).status();
+            Component title = Component.translatable("gui.sparkle_morpher.model_panel.details");
+            hit(area.x(),y,Math.max(1,area.w()),uiButtonHeight(),title.copy().append(" "+transfers),()->{
+                downloadsExpanded=!downloadsExpanded;
+                downloadPage=0;
+            });
+            transfers = (downloadsExpanded?"▴ ":"▾ ")+title.getString()+" "+transfers;
+        }
         drawPagination(g,mx,my,x,y,w,index+" / "+(STATE.cloudHasMore?"…":index),!transfers.isEmpty()?transfers:auditText("cloud_models_count",Math.max(0,page.end()-page.start()),visible.size()).getString()+(STATE.cloudHasMore?"+":""),!STATE.cloudLoading&&(page.scroll()>0||STATE.cloudPages.hasPrevious()),!STATE.cloudLoading&&(page.hasNext()||STATE.cloudHasMore),()->{if(page.scroll()>0)STATE.cloudScroll=page.previous();else if(STATE.cloudPages.hasPrevious())requestCloudBatch(STATE.cloudPages.previous());},()->advanceCloudPage(w,h));
     }
 
@@ -3834,18 +3920,22 @@ public class ModernPlayerModelScreen extends Screen {
         if (cloudRuntime == null) cloudRuntime = CloudClientRuntime.state();
         if (cloudRuntime != null && cloudRuntime.diskCache() != null) {
             var disk = cloudRuntime.diskCache();
-            String size = disk.selectedCount() + " · " + (disk.selectedBytes() / 1048576) + " MB";
+            String size = disk.selectedCount()+" · "+cacheSize(disk.selectedBytes());
+            String thumbs = cacheSize(disk.thumbnailBytes())+" / "+cacheSize(disk.thumbnailLimit());
+            String passive = cacheSize(disk.residentBytes());
             rows.add(new SettingRow(ModelPanelState.SettingGroup.CACHE,"gui.sparkle_morpher.resource_station.saved",null,
                     size+" ↗",controller::openCloudCache,null,null,null,null));
+            rows.add(new SettingRow(ModelPanelState.SettingGroup.CACHE,"gui.sparkle_morpher.cloud.cache.thumbs",null,
+                    thumbs+" ×",()->confirmCache(Component.translatable("gui.sparkle_morpher.cloud.cache.thumbs"),thumbs,disk::clearThumbnails),null,null,null,null));
+            rows.add(new SettingRow(ModelPanelState.SettingGroup.CACHE,"gui.sparkle_morpher.cloud.cache.invalid",null,
+                    "✓",()->confirmCache(Component.translatable("gui.sparkle_morpher.cloud.cache.invalid"),
+                    Component.translatable("gui.sparkle_morpher.model_panel.setting.cloud_disk_cache").getString(),disk::cleanInvalid),null,null,null,null));
             rows.add(new SettingRow(ModelPanelState.SettingGroup.CACHE,"gui.sparkle_morpher.model_panel.setting.cloud_disk_cache",null,
-                    Component.translatable("gui.sparkle_morpher.model_panel.delete").getString(),()->{
-                        confirmationTitle=Component.translatable("gui.sparkle_morpher.model_panel.delete");
-                        confirmationBody=Component.translatable("gui.sparkle_morpher.model_panel.setting.cloud_disk_cache").append(" · "+size);
-                        confirmationAction=Component.translatable("gui.sparkle_morpher.model_select.confirm");
-                        pendingConfirmation=()->java.util.concurrent.CompletableFuture.runAsync(disk::clearSelected);
-                    },null,null,null,null));
+                    Component.translatable("gui.sparkle_morpher.model_panel.delete").getString(),()->confirmCache(
+                            Component.translatable("gui.sparkle_morpher.resource_station.saved"),size+" + "+
+                            Component.translatable("gui.sparkle_morpher.cloud.cache.passive").getString()+" "+passive,disk::clearModels),null,null,null,null));
         }
-        rows.add(intRow(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cloud_disk_cache_size", GeneralConfig.CLOUD_DISK_CACHE_MEGABYTES, 64, 8192, 256, "MB"));
+        rows.add(intRow(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.cloud.cache.passive", GeneralConfig.CLOUD_DISK_CACHE_MEGABYTES, 64, 8192, 256, "MB"));
         rows.add(intRow(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.gpu_cache_limit", GeneralConfig.MAX_CACHED_GPU_MODELS, 0, 512, 1, ""));
         rows.add(intRow(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.cpu_cache_limit", GeneralConfig.MAX_RESIDENT_CPU_MODELS, 1, 512, 1, ""));
         rows.add(intRow(ModelPanelState.SettingGroup.CACHE, "gui.sparkle_morpher.model_panel.setting.unused_model_ttl", GeneralConfig.UNUSED_MODEL_TTL_SECONDS, 30, 86400, 30, "s"));
@@ -4844,13 +4934,16 @@ public class ModernPlayerModelScreen extends Screen {
         if (instance != null && instance.diskCache() != null && instance.diskCache().known(entry.ref().rawSha256())) {
             var disk = instance.diskCache();
             int bx = x+w-21, by = d.previewY()+3;
-            drawIconScaled(g,IconGlyph.INFO,bx,by,12);
-            hit(bx,by,14,14,Component.translatable("gui.sparkle_morpher.model_panel.delete").append(" · "+cloudEntryName(entry)),()->{
-                confirmationTitle=Component.translatable("gui.sparkle_morpher.model_panel.delete");
-                confirmationBody=Component.literal(cloudEntryName(entry)+" · "+entry.ref().rawSha256().substring(0,12));
-                confirmationAction=Component.translatable("gui.sparkle_morpher.model_select.confirm");
-                pendingConfirmation=()->java.util.concurrent.CompletableFuture.runAsync(()->disk.forget(entry.ref()));
+            String info = cloudEntryName(entry)+" · "+cacheSize(entry.byteLength())+" · "+entry.ref().rawSha256().substring(0,12);
+            drawIconScaled(g,IconGlyph.INFO,bx-36,by,12);
+            hit(bx-36,by,14,14,Component.literal(info),controller::openCloudCache);
+            drawIconScaled(g,IconGlyph.REFRESH,bx-18,by,12);
+            hit(bx-18,by,14,14,Component.translatable("gui.sparkle_morpher.cloud.cache.refresh"),()->{
+                instance.assets().refresh(entry,instance.displayAssetBudget());
             });
+            drawIconScaled(g,IconGlyph.DELETE,bx,by,12);
+            hit(bx,by,14,14,Component.translatable("gui.sparkle_morpher.model_panel.delete").append(" · "+info),
+                    ()->confirmCache(Component.translatable("gui.sparkle_morpher.resource_station.saved"),info,()->disk.forget(entry.ref())));
         }
         if(editable){int vw=(w-18)/2;
             renderRowButton(g,mx,my,x+7,d.actionsY(),vw,d.controlHeight(),Component.translatable("gui.sparkle_morpher.model_panel.cloud.public"),entry.isPublic(),()->startCloudVisibilityBatch(List.of(entry),"PUBLIC"));

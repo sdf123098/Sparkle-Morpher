@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Yalnızca üzerine gelince",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Seçili ve üzerine gelince",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Tüm kartlar",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Sabit"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Sabit",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Küçük resimler",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Geçersiz dosyaları sil",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Yeniden indir",
+  "gui.sparkle_morpher.cloud.cache.active": "Kullanımda",
+  "gui.sparkle_morpher.cloud.cache.passive": "Pasif modeller"
 }
