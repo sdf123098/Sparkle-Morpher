@@ -421,7 +421,7 @@ public final class ModernPlayerModelScreenController {
     /** 标记当前代际失效（原 {@code removed()} 中的 {@code screenGeneration++}）。 */
     public void invalidateGeneration() {
         this.screenGeneration.invalidate();
-        closeCloudPreviews();
+
         closeResourcePreviews();
     }
 
@@ -637,6 +637,11 @@ public final class ModernPlayerModelScreenController {
     public boolean previewInFlight(String id) { return ClientModelManager.previewInFlight(id); }
 
     /** Uses the manager's single-flight load for both hover and visible local cards. */
+    public void requestWarmup(String modelId, java.util.function.BooleanSupplier visible) {
+        long generation = screenGeneration.capture();
+        ClientModelManager.warmLocalPreview(modelId, () -> screenGeneration.isCurrent(generation) && visible.getAsBoolean());
+    }
+
     public void requestPreviewLoad(String modelId) {
         ClientModelManager.getModelContext(modelId);
     }
@@ -903,73 +908,68 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     public java.util.List<com.micaftic.morpher.client.gui.resource.download.DownloadQueue.TaskSnapshot> downloadTasks(){var snapshot=DownloadQueue.snapshot();var result=new ArrayList<com.micaftic.morpher.client.gui.resource.download.DownloadQueue.TaskSnapshot>(snapshot.unfinishedTasks());result.addAll(snapshot.finishedTasks());return result;}
     public void retryDownload(com.micaftic.morpher.client.gui.resource.download.DownloadQueue.TaskSnapshot task){DownloadQueue.retry(task);}
 
-    private com.micaftic.morpher.cloud.client.CloudPreviewQueue<CloudAssetSummary> previewQueue;
-    private CloudClientRuntime.RuntimeState previewRuntime;
-    private final java.util.Map<String,String> previewFailures=new java.util.concurrent.ConcurrentHashMap<>();
-    public Component cloudPreviewError(CloudAssetSummary entry){
-        if(!cloudAvailable())return null;
-        String failure=previewFailures.get(cloudModelId(entry));
-        return failure==null?null:Component.translatable("gui.sparkle_morpher.cloud.asset_download_failed",failure);
-    }
+    private volatile long cloudApplyRequest;
+    private volatile CompletableFuture<?> currentSelection;
 
-    public void requestCloudPreviews(java.util.Collection<CloudAssetSummary> visible) {
+    public void openCloudCache() {
         var runtime = CloudClientRuntime.state(cloudInstanceId());
-        if (previewQueue == null || previewRuntime != runtime) {
-            closeCloudPreviews();
-            previewRuntime = runtime;
-            previewQueue = new com.micaftic.morpher.cloud.client.CloudPreviewQueue<>(2, this::loadCloudPreview);
+        if (runtime == null || runtime.diskCache() == null) return;
+        try {
+            var path = runtime.diskCache().root();
+            Files.createDirectories(path);
+            net.minecraft.Util.getPlatform().openFile(path.toFile());
+        } catch (IOException e) {
+            host.postStatus(Component.translatable("gui.sparkle_morpher.import.error.open_folder", e.getMessage()), ChatFormatting.RED);
         }
-        if (runtime != null) previewQueue.update(visible);
     }
 
-    public void retryCloudPreviews() { previewFailures.clear(); if (previewQueue != null) previewQueue.retry(); }
-    private void closeCloudPreviews() {
-        if (previewQueue != null) previewQueue.close();
-        previewQueue = null; previewRuntime = null; previewFailures.clear();
-    }
-    private CompletableFuture<?> loadCloudPreview(CloudAssetSummary summary) {
-        var expected = previewRuntime;
-        long generation = screenGeneration.capture();
-        String instanceId = cloudInstanceId();
-        java.util.function.BooleanSupplier current = () -> screenGeneration.isCurrent(generation)
-                && CloudClientRuntime.state(instanceId) == expected && previewRuntime == expected;
-        if (expected == null || !current.getAsBoolean()) return CompletableFuture.completedFuture(null);
-        String modelId = cloudModelId(summary);
-        expected.assetCatalog().upsert(summary);
-        CompletableFuture<Void> result = new CompletableFuture<>();
-        ClientModelManager.ensureCloudRuntime(modelId, CloudAssetImportName.fileName(summary), current,
-                () -> expected.assetMaterialization().ensure(summary.ref()),
-                () -> expected.assets().authorizeDisplay(summary.ref()), error -> {
-                    if (error != null) result.completeExceptionally(new IllegalStateException(error.getString()));
-                    else result.complete(null);
-                }, true);
-        return result.whenComplete((ignored,error)->{
-            if(current.getAsBoolean()){
-                if(error==null)previewFailures.remove(modelId);else previewFailures.put(modelId,rootMessage(error));
-            }
-        });
+    public Component cloudPreviewError(CloudAssetSummary entry) {
+        var runtime = CloudClientRuntime.state(cloudInstanceId());
+        if (runtime == null) return null;
+        var view = runtime.assets().transfers().view(entry.ref().rawSha256());
+        return view == null || view.error().isEmpty() ? null
+                : Component.translatable("gui.sparkle_morpher.cloud.asset_download_failed", view.error());
     }
 
-    private long cloudApplyRequest;
+    public void cancelSelection() {
+        cloudApplyRequest++;
+        var task = currentSelection;
+        currentSelection = null;
+        if (task != null) task.cancel(true);
+    }
+
     public void importCloudAsset(CloudAssetSummary summary, Consumer<Component> callback) {
         long request = ++cloudApplyRequest;
-        long generation = this.screenGeneration.capture();
+        currentSelection = null;
+        long generation = screenGeneration.capture();
         String instanceId = cloudInstanceId();
-        CloudClientRuntime.RuntimeState expectedRuntime = CloudClientRuntime.state(instanceId);
-        if (expectedRuntime == null) { callback.accept(Component.translatable("gui.sparkle_morpher.cloud.disconnected")); return; }
-        String modelId = cloudIdentity(expectedRuntime, summary).runtimeModelId();
-        expectedRuntime.assetCatalog().upsert(summary);
-        boolean previouslyApplied = false;
-        try { previouslyApplied = CloudModelSelectionStore.recent(instanceId).stream().anyMatch(entry -> entry.ref().equals(summary.ref())); }
-        catch (RuntimeException error) { reportCloudStoreFailure(error); }
-        boolean restore = previouslyApplied;
-        ClientModelManager.ensureCloudRuntime(modelId, CloudAssetImportName.fileName(summary),
-                () -> request == cloudApplyRequest && screenGeneration.isCurrent(generation) && CloudClientRuntime.state(instanceId) == expectedRuntime
-                        && !expectedRuntime.assetMaterialization().isClosed(),
-                () -> restore ? expectedRuntime.assetMaterialization().ensurePreviouslyApplied(summary.ref())
-                        : expectedRuntime.assetMaterialization().ensure(summary.ref()),
-                () -> expectedRuntime.assets().authorizeDisplay(summary.ref()), callback, false);
+        var runtime = CloudClientRuntime.state(instanceId);
+        if (runtime == null) { callback.accept(Component.translatable("gui.sparkle_morpher.cloud.disconnected")); return; }
+        String id = cloudIdentity(runtime, summary).runtimeModelId();
+        runtime.assetCatalog().upsert(summary);
+        ClientModelManager.ensureCloudRuntime(id, CloudAssetImportName.fileName(summary),
+                () -> request == cloudApplyRequest && screenGeneration.isCurrent(generation)
+                        && CloudClientRuntime.state(instanceId) == runtime && !runtime.assetMaterialization().isClosed(),
+                () -> {
+                    var task = runtime.assets().select(summary, runtime.displayAssetBudget(), false);
+                    if (request == cloudApplyRequest) currentSelection = task;
+                    return task;
+                },
+                () -> runtime.assets().authorizeDisplay(summary.ref()).thenApplyAsync(allowed -> {
+                    var cache = runtime.diskCache();
+                    if (Boolean.TRUE.equals(allowed) && cache != null) {
+                        String hash = summary.ref().rawSha256();
+                        if (!cache.retained(hash)) {
+                            byte[] bytes = cache.readObject(hash);
+                            if (bytes == null) bytes = ClientModelManager.cloudSourceSnapshot(id);
+                            if (bytes != null) cache.retain(hash, bytes);
+                        }
+                        cache.remember(summary.ref());
+                    }
+                    return allowed;
+                }), callback, false);
     }
+
     private static CloudAssetIdentity cloudIdentity(CloudClientRuntime.RuntimeState runtime, CloudAssetSummary summary) {
         return new CloudAssetIdentity(runtime.instance().instanceId(), "catalog", summary.ref().assetId(),
                 Long.toString(summary.ref().revision()), summary.ref().rawSha256());

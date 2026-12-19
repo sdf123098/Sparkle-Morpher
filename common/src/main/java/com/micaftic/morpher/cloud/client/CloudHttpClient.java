@@ -524,9 +524,21 @@ public final class CloudHttpClient {
 
     /** Binary download with a hard memory budget; the declared length is checked before the body is read. */
     public CompletableFuture<HttpResponse<byte[]>> getBoundedBytes(String path, long maximumBytes) {
+        return getBoundedBytes(path, maximumBytes, null);
+    }
+
+    CompletableFuture<HttpResponse<byte[]>> getBoundedBytes(String path, long maximumBytes, CloudTransfers.Meter meter) {
         long generation = CloudClientRuntime.displayGeneration();
+        var handler = boundedBinaryHandler(maximumBytes);
         return displayResponse(sendAsync(requestBuilder(path).timeout(TRANSFER_TIMEOUT)
-                .header("Accept", "application/octet-stream").GET().build(), boundedBinaryHandler(maximumBytes)), generation);
+                .header("Accept", "application/octet-stream").GET().build(), info -> {
+                    var body = (BoundedBinarySubscriber) handler.apply(info);
+                    if (meter != null && info.statusCode() == 200) {
+                        body.meter = meter;
+                        meter.start(System.nanoTime());
+                    }
+                    return body;
+                }), generation);
     }
 
     /**
@@ -566,6 +578,8 @@ public final class CloudHttpClient {
         private java.util.concurrent.Flow.Subscription subscription;
         private boolean finished;
 
+        private CloudTransfers.Meter meter;
+        private final byte[] chunk = new byte[8192];
         BoundedBinarySubscriber(int maximum, long declared) { this.maximum = maximum; this.declared = declared; }
         public java.util.concurrent.CompletionStage<byte[]> getBody() { return result; }
         public void onSubscribe(java.util.concurrent.Flow.Subscription next) {
@@ -579,12 +593,12 @@ public final class CloudHttpClient {
             for (var buffer : buffers) size += buffer.remaining();
             if (size > maximum) { subscription.cancel(); fail(); return; }
             for (var buffer : buffers) {
-                byte[] chunk = new byte[Math.min(8192, buffer.remaining())];
                 while (buffer.hasRemaining()) {
                     int length = Math.min(chunk.length, buffer.remaining());
                     buffer.get(chunk, 0, length); bytes.write(chunk, 0, length);
                 }
             }
+            if (meter != null) meter.progress(size, declared, System.nanoTime());
             subscription.request(1);
         }
         public void onError(Throwable error) {
