@@ -75,13 +75,26 @@ public final class HostAnimationAssets {
         private @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreRuntime;
         private @Nullable List<RawYsmModel.RawSoundEffect> extraSameTickSoundsCache;
 
+        private final int timelineStart;
+        private final int timelineEnd;
+
+        public int timelineStart() { return timelineStart; }
+        public int timelineEnd() { return timelineEnd; }
+
+        public ClipSpec(String name, RawYsmModel.RawAnimation raw, List<HostMolangScript> expressions,
+                        @Nullable String key, boolean primary, boolean stable) {
+            this(name, raw, expressions, key, primary, stable, 0, 0);
+        }
+
         public ClipSpec(
                 String name,
                 RawYsmModel.RawAnimation raw,
                 List<HostMolangScript> programExpressions,
                 @Nullable String sourceKey,
                 boolean fromPrimaryAssembly,
-                boolean stableKipfelAttachments) {
+                boolean stableKipfelAttachments, int timelineStart, int timelineEnd) {
+            this.timelineStart = timelineStart;
+            this.timelineEnd = timelineEnd;
             this.name = Objects.requireNonNull(name);
             this.raw = Objects.requireNonNull(raw);
             this.programExpressions = List.copyOf(programExpressions);
@@ -305,7 +318,7 @@ public final class HostAnimationAssets {
             copy.soundEffects = this.raw.soundEffects;
             copy.timelineEvents = this.raw.timelineEvents;
             return new ClipSpec(this.name, copy, this.programExpressions, this.sourceKey,
-                    this.fromPrimaryAssembly, this.stableKipfelAttachments);
+                    this.fromPrimaryAssembly, this.stableKipfelAttachments, timelineStart, timelineEnd);
         }
 
         /**
@@ -348,7 +361,7 @@ public final class HostAnimationAssets {
             copy.soundEffects = this.raw.soundEffects;
             copy.timelineEvents = this.raw.timelineEvents;
             return new ClipSpec(this.name, copy, this.programExpressions, this.sourceKey,
-                    this.fromPrimaryAssembly, this.stableKipfelAttachments);
+                    this.fromPrimaryAssembly, this.stableKipfelAttachments, timelineStart, timelineEnd);
         }
 
         public @Nullable ClipSpec deriveForBones(String newName, UnaryOperator<@Nullable String> targetBoneMapper) {
