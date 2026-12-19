@@ -21,12 +21,14 @@ final class CloudSelectedModelRecovery {
     private static long requestGeneration;
     private static String lastSavedModelId;
     private static String terminalPublicModelId;
+    private static String missingModel;
 
     static void reset() {
         requestGeneration++;
         inFlight = false;
         nextAttemptAt = 0;
         lastSavedModelId = null;
+        missingModel = null;
         terminalPublicModelId = null;
     }
 
@@ -44,8 +46,10 @@ final class CloudSelectedModelRecovery {
         String modelId = saved.getLeft();
         if (!Objects.equals(lastSavedModelId, modelId)) {
             lastSavedModelId = modelId;
+            missingModel = null;
             terminalPublicModelId = null;
         }
+        if (modelId.equals(missingModel)) return;
         if (modelId.equals(terminalPublicModelId)) {
             if (CloudCdnPolicy.enabled()) return;
             terminalPublicModelId = null;
@@ -66,12 +70,18 @@ final class CloudSelectedModelRecovery {
         }
         inFlight = true;
         long request = ++requestGeneration;
-        runtime.assetMaterialization().ensurePreviouslyApplied(asset.ref())
+        runtime.assets().select(asset, runtime.displayAssetBudget(), true)
                 .thenApply(CloudAssetClient.MemoryAsset::bytes)
                 .whenComplete((bytes, failure) -> client.execute(() -> {
             if (request != requestGeneration) return;
             if (failure != null) {
                 inFlight = false;
+                if (failure instanceof java.io.FileNotFoundException || failure.getCause() instanceof java.io.FileNotFoundException) {
+                    missingModel = modelId;
+                    if (client.player != null) client.player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                            "gui.sparkle_morpher.model_panel.download").append(" · " + asset.name()));
+                    return;
+                }
                 if (terminalPublicCdnMiss(asset, failure, CloudCdnPolicy.enabled())) {
                     terminalPublicModelId = modelId;
                 }
