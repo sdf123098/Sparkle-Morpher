@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Лише при наведенні",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Вибрана та при наведенні",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Усі картки",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Статично",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Мініатюри",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Видалити пошкоджені файли",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Завантажити знову",
+  "gui.sparkle_morpher.cloud.cache.active": "Використовується",
+  "gui.sparkle_morpher.cloud.cache.passive": "Пасивні моделі"
 }

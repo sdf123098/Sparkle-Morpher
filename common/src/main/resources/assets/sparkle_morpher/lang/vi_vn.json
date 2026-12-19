@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Chỉ khi di chuột",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Đang chọn & di chuột",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Tất cả thẻ",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Tĩnh"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Tĩnh",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Ảnh thu nhỏ",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Xóa tệp không hợp lệ",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Tải lại",
+  "gui.sparkle_morpher.cloud.cache.active": "Đang sử dụng",
+  "gui.sparkle_morpher.cloud.cache.passive": "Mô hình thụ động"
 }
