@@ -39,6 +39,7 @@ import com.micaftic.morpher.resource.YSMFolderDeserializer;
 import com.micaftic.morpher.resource.gltf.GltfLoader;
 import com.micaftic.morpher.resource.gltf.GltfModel;
 import com.micaftic.morpher.model.format.ModelMetadata;
+import com.micaftic.morpher.model.cache.LocalModelDiskCache;
 import com.micaftic.morpher.resource.models.Metadata;
 import com.micaftic.morpher.resource.models.ModelPackData;
 import com.micaftic.morpher.resource.pojo.RawYsmModel;
@@ -1250,6 +1251,9 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
                         ClientRenderCompatibilityRegistry.flush();
                         forEachGuiWidget(guiWidget -> guiWidget.onModelsUpdated(RESIDENCY.assemblies()));
                         if (restoreSelection) restorePersistedModelSelection();
+                        if (loadAllModels && isLazyModelLoading()) {
+                            scheduleLocalModelPreload(scanRevision);
+                        }
                         if (callback != null) callback.accept(result);
                     });
                     if (!finalized) {
@@ -1592,11 +1596,46 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
             if (size > MAX_LOCAL_MODEL_FILE_BYTES) {
                 throw new IOException("Local model file too large (" + size + " bytes), skipped: " + source.path);            }
             byte[] data = Files.readAllBytes(source.path);
-            rawModel = parseImportModel(source.path.getFileName().toString(), data);
+            String fileName = source.path.getFileName().toString();
+            rawModel = source.auth
+                    ? parseImportModel(fileName, data)
+                    : LocalModelDiskCache.decodeOrRead(LocalModelDiskCache.shared(), fileName, data,
+                            () -> parseImportModel(fileName, data));
         }
         if (scanRevision >= 0L && !isScanSourceCurrent(scanRevision, source)) return;
         if (requestLease != null && !RESIDENCY.cpuReloads().isCurrent(requestLease)) return;
         loadLocalModel(modelId, rawModel, source.auth, scanRevision, source, requestLease);
+    }
+
+    private static void scheduleLocalModelPreload(long scanRevision) {
+        ClientModelPreloader.schedule(
+                MODEL_SELECTION.selectedModelId(),
+                lazyModelSources,
+                () -> LOCAL_MODEL_SCAN_REVISION.isCurrent(scanRevision),
+                () -> RESIDENCY.cpuReloads().hasAnyInFlight(),
+                modelId -> {
+                    if (residentAssemblyOrNull(modelId) == null) {
+                        scheduleCachedModelReload(modelId);
+                    }
+                },
+                (modelId, entry) -> warmLocalModelDiskCache(entry));
+    }
+
+    private static void warmLocalModelDiskCache(LocalModelCatalog.Entry entry) {
+        LocalModelDiskCache cache = LocalModelDiskCache.shared();
+        if (cache == null || entry == null || entry.auth || entry.remote || entry.path == null) {
+            return;
+        }
+        try {
+            long size = Files.size(entry.path);
+            if (size <= 0L || size > MAX_LOCAL_MODEL_FILE_BYTES) {
+                return;
+            }
+            byte[] data = Files.readAllBytes(entry.path);
+            String fileName = entry.path.getFileName().toString();
+            cache.warmDecodedIfMissing(fileName, data, () -> parseImportModel(fileName, data));
+        } catch (Exception ignored) {
+        }
     }
 
     /** Rebuilds a trimmed Cloud resident from the bytes retained by its memory catalog entry. */
