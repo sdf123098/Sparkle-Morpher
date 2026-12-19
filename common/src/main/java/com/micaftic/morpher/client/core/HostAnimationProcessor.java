@@ -224,6 +224,15 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private long programGeneration;
     private @Nullable Object programWorld;
     private boolean programExternalWrites;
+    // BonePose accessors return defensive copies. Keep only two immutable endpoints
+    // and one output buffer, confined to this processor's synchronized evaluation.
+    private record PoseVectors(BonePose source, float[] rotation, float[] position, float[] scale) {
+        PoseVectors(BonePose pose) {
+            this(pose, pose.rotations(), pose.translations(), pose.scales());
+        }
+    }
+    private PoseVectors fromVectors, targetVectors;
+    private float[] blendRotation, blendPosition, blendScale;
     private @Nullable BonePose lastPose;
     /**
      * Pose produced by the 60Hz step immediately before {@link #lastPose}. Both zero-step frames
@@ -269,6 +278,20 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime,
             Map<String, HostMolangScript> extraFunctions,
             Map<String, List<HostMolangScript>> eventScripts) {
+        initModel(scenePose, library, coreClipRuntime, extraFunctions, eventScripts, null);
+    }
+
+    record RibbonRefresh(PoseAnimationLibrary library,
+            com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime runtime) {}
+
+    synchronized @Nullable RibbonRefresh ribbonForRefresh() {
+        return this.ribbonPhysicsRuntime == null ? null : new RibbonRefresh(this.library, this.ribbonPhysicsRuntime);
+    }
+
+    synchronized void initModel(@Nullable ModelScenePose scenePose, @Nullable PoseAnimationLibrary library,
+            @Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime,
+            Map<String, HostMolangScript> extraFunctions, Map<String, List<HostMolangScript>> eventScripts,
+            @Nullable RibbonRefresh previous) {
         reset();
         this.coreClipRuntime = coreClipRuntime;
         this.extraFunctions.putAll(extraFunctions);
@@ -293,6 +316,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // null，此后每帧只多一次判空（不分配、不遍历）。模型切换/重载会走到这里 → 状态必然换新。
         // 卡片预览跳过世界态丝带物理，保留预并行动画与主封面姿势。
         this.ribbonPhysicsRuntime = cardPreview ? null
+                : previous != null && previous.library() == this.library ? previous.runtime().rebindPose()
                 : com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime
                         .install(this.animatable, this.library, this.skeleton);
 
@@ -714,7 +738,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 && this.watchRegistry == null
                 && (!hasKipfel || this.kipfelRuntime != null)
                 && wouldProduceZeroSteps(nowNanos)) {
-            scenePose.writeBonePose(interpolatedSubStepPose(nowNanos));
+            writeSubStepPose(scenePose, nowNanos);
             if (isCardPreview()) scenePose.hideCardProps();
             if (!this.cachedDrivenRotationBones.isEmpty()) {
                 scenePose.markDrivenRotationBones(this.cachedDrivenRotationBones);
@@ -802,6 +826,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         long phaseInputsDone = System.nanoTime();
 
         // 3. Evaluate unified CodedAnimationCollection (coded + hybrid JSON controllers) in spm-core 1.3.1
+        boolean interpolate = false;
         BonePose pose = this.lastPose != null ? this.lastPose : this.bindPose;
         boolean advancedStep = false;
         if (active) {
@@ -833,7 +858,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 if (!advancedStep && this.lastPose != null && frame.effects().isEmpty()) {
                     // Zero-step frame (e.g. 120-240Hz render frame between 60Hz animation ticks):
                     // reuse the already-evaluated pose without re-allocating.
-                    pose = interpolatedSubStepPose(nowNanos);
+                    interpolate = true;
                 } else {
                     pose = frame.pose();
                     Map<String, CodedControllerSnapshot> snapByName = new HashMap<>(frame.controllers().size() * 2);
@@ -907,14 +932,18 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         // Also interpolate on step frames using the remainder phase after the step;
                         // writing lastPose directly on step frames and previousPose on the next
                         // zero-step frame produced a 60Hz forward-then-backward sawtooth snap.
-                        pose = interpolatedSubStepPose(nowNanos);
+                        interpolate = true;
                     }
                 }
             }
         }
 
         // 4. Write pose into ModelScenePose
-        scenePose.writeBonePose(pose);
+        if (interpolate) {
+            writeSubStepPose(scenePose, nowNanos);
+        } else {
+            scenePose.writeBonePose(pose);
+        }
         if (isCardPreview()) scenePose.hideCardProps();
         if (active && this.library != null) {
             if (advancedStep || this.cachedDrivenRotationBones.isEmpty()) {
@@ -1786,6 +1815,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.lastZeroWeightWarnStep.clear();
         this.lastPose = null;
         this.previousPose = null;
+        this.fromVectors = this.targetVectors = null;
+        this.blendRotation = this.blendPosition = this.blendScale = null;
         this.initialized = false;
         this.frameCounter = 0;
         this.stepBudget.reset();
@@ -1830,7 +1861,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * start / turn / jump" report. It costs up to one 60Hz step of pose latency in exchange for
      * motion that is continuous at any frame rate.</p>
      */
-    private BonePose interpolatedSubStepPose(long nowNanos) {
+    private void writeSubStepPose(ModelScenePose scenePose, long nowNanos) {
         BonePose target = this.lastPose;
         BonePose from = this.previousPose;
         if (!SUB_STEP_POSE_INTERPOLATION
@@ -1840,31 +1871,46 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 || !this.mirrorClockStarted
                 || nowNanos < this.mirrorClockLastNanos
                 || from.boneCount() != target.boneCount()) {
-            return target;
+            scenePose.writeBonePose(target);
+            return;
         }
         long delta = nowNanos - this.mirrorClockLastNanos;
         if (delta >= 1_000_000_000L) {
-            return target;
+            scenePose.writeBonePose(target);
+            return;
         }
         double progress = (delta * 60L + this.mirrorClockPhase) / 1_000_000_000.0;
         if (progress >= 0.995) {
-            return target;
+            scenePose.writeBonePose(target);
+            return;
         }
         if (progress <= 0.005) {
-            return from;
+            scenePose.writeBonePose(from);
+            return;
         }
         float alpha = (float) progress;
-        float[] fromRotations = from.rotations();
-        float[] fromTranslations = from.translations();
-        float[] fromScales = from.scales();
-        float[] targetRotations = target.rotations();
-        float[] targetTranslations = target.translations();
-        float[] targetScales = target.scales();
+        if (fromVectors == null || fromVectors.source() != from) {
+            fromVectors = targetVectors != null && targetVectors.source() == from
+                    ? targetVectors : new PoseVectors(from);
+        }
+        if (targetVectors == null || targetVectors.source() != target) {
+            targetVectors = new PoseVectors(target);
+        }
+        float[] fromRotations = fromVectors.rotation();
+        float[] fromTranslations = fromVectors.position();
+        float[] fromScales = fromVectors.scale();
+        float[] targetRotations = targetVectors.rotation();
+        float[] targetTranslations = targetVectors.position();
+        float[] targetScales = targetVectors.scale();
         int components = targetRotations.length;
-        float[] rotations = new float[components];
-        float[] translations = new float[components];
-        float[] scales = new float[components];
-        boolean anyChanged = false;
+        if (blendRotation == null || blendRotation.length != components) {
+            blendRotation = new float[components];
+            blendPosition = new float[components];
+            blendScale = new float[components];
+        }
+        float[] rotations = blendRotation;
+        float[] translations = blendPosition;
+        float[] scales = blendScale;
         for (int offset = 0; offset + 2 < components; offset += 3) {
             float fx = fromRotations[offset], fy = fromRotations[offset + 1], fz = fromRotations[offset + 2];
             float tx = targetRotations[offset], ty = targetRotations[offset + 1], tz = targetRotations[offset + 2];
@@ -1873,7 +1919,6 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 rotations[offset + 1] = fy;
                 rotations[offset + 2] = fz;
             } else {
-                anyChanged = true;
                 nlerpEuler(fx, fy, fz, tx, ty, tz, alpha, rotations, offset);
             }
         }
@@ -1882,22 +1927,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             if (ft == tt) {
                 translations[i] = ft;
             } else {
-                anyChanged = true;
                 translations[i] = ft + (tt - ft) * alpha;
             }
             float fs = fromScales[i], ts = targetScales[i];
             if (fs == ts) {
                 scales[i] = fs;
             } else {
-                anyChanged = true;
                 scales[i] = fs + (ts - fs) * alpha;
             }
         }
-        if (!anyChanged) {
-            return target;
-        }
-        return new BonePose(rotations, translations, scales,
-                target.ownHidden(), target.childrenHidden(), target.glow(), target.colorsRgba());
+        scenePose.writePoseVectors(target, rotations, translations, scales);
     }
 
     /**

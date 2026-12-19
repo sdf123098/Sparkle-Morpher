@@ -532,7 +532,22 @@ public final class HostAnimationAssets {
             return compile(library, this.mergeMultilineExpr);
         }
 
-        public @Nullable PoseControllerDefinition compile(PoseAnimationLibrary library, boolean mergeMultilineExpr) {
+        // Definitions contain clip descriptors, not playback state. Weak keys let unloaded
+        // libraries go, and a cached null records a failed normalization attempt.
+        private final Map<PoseAnimationLibrary, PoseControllerDefinition> merged = new java.util.WeakHashMap<>();
+        private final Map<PoseAnimationLibrary, PoseControllerDefinition> separate = new java.util.WeakHashMap<>();
+
+        public synchronized @Nullable PoseControllerDefinition compile(PoseAnimationLibrary library, boolean mergeMultilineExpr) {
+            var cache = mergeMultilineExpr ? merged : separate;
+            if (cache.containsKey(library)) {
+                return cache.get(library);
+            }
+            PoseControllerDefinition definition = decodeController(library, mergeMultilineExpr);
+            cache.put(library, definition);
+            return definition;
+        }
+
+        private @Nullable PoseControllerDefinition decodeController(PoseAnimationLibrary library, boolean mergeMultilineExpr) {
             try {
                 ModelDocument.JsonObject json = controllerToCoreJson(this.raw, mergeMultilineExpr, false, false, library);
                 ScriptBudget budget = new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken());
@@ -1119,6 +1134,7 @@ public final class HostAnimationAssets {
         // Anything outside the group that mentions a group-produced variable keeps the group alive.
         boolean consumed = false;
         for (Map.Entry<String, ModelDocument.JsonValue> entry : animEntries.entrySet()) {
+            if (writtenByGroup.isEmpty()) break;
             if (deadGroup.contains(entry.getKey())) {
                 continue;
             }
@@ -1235,10 +1251,10 @@ public final class HostAnimationAssets {
 
     private static final Set<String> REPORTED_ENGINE_ACTIONS = ConcurrentHashMap.newKeySet();
 
-    private static boolean mentionsVariable(CharSequence text, String name) {
+    private static boolean mentionsVariable(StringBuilder text, String name) {
         int from = 0;
         while (true) {
-            int at = text.toString().indexOf(name, from);
+            int at = text.indexOf(name, from);
             if (at < 0) {
                 return false;
             }

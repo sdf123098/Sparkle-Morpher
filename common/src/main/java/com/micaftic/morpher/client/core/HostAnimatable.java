@@ -574,12 +574,17 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     public void initAnimationControllers(@NotNull BuiltModel model, Map<String, List<HostMolangScript>> eventScripts) {
+        initAnimationControllers(model, eventScripts, null);
+    }
+
+    private void initAnimationControllers(BuiltModel model, Map<String, List<HostMolangScript>> eventScripts,
+            @Nullable HostAnimationProcessor.RibbonRefresh previous) {
         reset();
         this.currentModel = new ModelScenePose(model);
         this.currentModel.markTrackedLocators(collectTrackedLocatorBones());
         this.animationMap = eventScripts == null ? Map.of() : eventScripts;
         registerAnimationControllers();
-        this.animationProcessor.initModel(this.currentModel, resolveAnimationLibrary(), resolveCoreClipRuntime(), resolveExtraFunctions(), this.animationMap);
+        this.animationProcessor.initModel(this.currentModel, resolveAnimationLibrary(), resolveCoreClipRuntime(), resolveExtraFunctions(), this.animationMap, previous);
         setCurrentModel(this.currentModel);
     }
 
@@ -587,8 +592,10 @@ public abstract class HostAnimatable<TEntity extends Entity> {
         if (this.currentModel != null) {
             BuiltModel model = this.currentModel.getGeoModel();
             Map<String, List<HostMolangScript>> scripts = this.animationMap;
-            reset();
-            initAnimationControllers(model, scripts);
+            // Roaming variables arrived for the current model. Keep this entity's springs
+            // across the controller reset, but never carry them into a different library.
+            var previous = this.animationProcessor.ribbonForRefresh();
+            initAnimationControllers(model, scripts, previous);
         }
     }
 
