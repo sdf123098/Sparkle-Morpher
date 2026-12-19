@@ -25,9 +25,37 @@ public final class CloudDiskCache {
     static final String THUMBS = "thumbs";
 
     private final ContentAddressedDiskStore store;
+    private final ContentAddressedDiskStore selected;
+    private static final String SAVED = "selected";
+
+    private final CloudRetention index;
+
+    public boolean known(String hash) { return index.has(hash); }
+    public boolean hasPrevious(String asset) { return index.hasPrevious(asset); }
+    public synchronized void remember(CloudAssetRef ref) {
+        if (retained(ref.rawSha256())) index.add(ref);
+    }
+    public synchronized void forget(CloudAssetRef ref) {
+        if (index.release(ref)) selected.remove(ref.rawSha256());
+    }
+    public long selectedBytes() { return selected.residentBytes(); }
+    public int selectedCount() { return index.count(); }
+    public boolean retained(String hash) { return selected.has(SAVED, hash, MAX_OBJECT_BYTES); }
+    public synchronized void clearSelected() { index.clear(); selected.clear(); }
+
+    /** A selected file has no LRU expiry. Only store verified complete objects. */
+    public synchronized void retain(String hash, byte[] bytes) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_OBJECT_BYTES
+                || !CloudAssetCache.sha256(bytes).equals(hash)) throw new IllegalArgumentException("Invalid Cloud payload");
+        if (!retained(hash)) selected.write(SAVED, hash, bytes);
+        if (!retained(hash)) throw new java.io.UncheckedIOException(new java.io.IOException("Cannot save Cloud model to disk"));
+        store.remove(OBJECTS, hash);
+    }
 
     public CloudDiskCache(Path root, long maxBytes) {
         this.store = new ContentAddressedDiskStore(root, List.of(OBJECTS, THUMBS), maxBytes);
+        this.index = new CloudRetention(root);
+        this.selected = new ContentAddressedDiskStore(root, List.of(SAVED), Long.MAX_VALUE);
     }
 
     /**
@@ -63,6 +91,11 @@ public final class CloudDiskCache {
 
     /** Verified original model bytes, or {@code null} when absent or unusable. */
     public byte[] readObject(String sha256) {
+        byte[] pinned = selected.read(SAVED, sha256, MAX_OBJECT_BYTES);
+        if (pinned != null) {
+            if (CloudAssetCache.sha256(pinned).equals(sha256)) return pinned;
+            selected.remove(sha256);
+        }
         return store.read(OBJECTS, sha256, store.maxBytes());
     }
 
