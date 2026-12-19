@@ -210,20 +210,27 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
             if (controller == null) controller = new GltfAnimationController(model);
             controller.selectState(GltfPlayerActionMapper.resolveForMotion(entity), clock);
             GltfSceneEvaluator.Pose pose = controller.evaluate(evaluator, model.defaultScene(), clock);
-            java.util.function.Function<GltfModel.Material, VertexConsumer> consumerFactory = material -> {
-                GltfMaterialResolver.ResolvedMaterial<Identifier> resolved = GltfMaterialResolver.resolve(
-                        material, ClientModelManager.getDefaultTexture(), overrideTexture, textureIndex -> {
-                            if (material == null) return null;
-                            var texture = assembly.getGltfTexture(material.baseColorTextureIndex());
-                            if (texture == null) return null;
-                            IResourceLocatable locatable = UploadManager.getOrCreateLocatable(texture, true);
-                            return locatable.getResourceLocationOrNull();
-                        });
-                return bufferSource.getBuffer(GltfRenderTypes.get(resolved.texture(), resolved.alphaMode(), resolved.doubleSided()));
-            };
-            GltfVertexConsumerRenderer.render(model, evaluator, pose, poseStack, consumerFactory,
-                    packedLight, packOverlayCoords(entity, getHurtOverlayProgress(entity, partialTick)),
-                    1.0f, 1.0f, 1.0f, 1.0f);
+            java.util.function.Function<GltfModel.Material, GltfMaterialResolver.ResolvedMaterial<Identifier>> materialResolver =
+                    material -> GltfMaterialResolver.resolve(
+                            material, ClientModelManager.getDefaultTexture(), overrideTexture, textureIndex -> {
+                                if (material == null) return null;
+                                var texture = assembly.getGltfTexture(material.baseColorTextureIndex());
+                                if (texture == null) return null;
+                                IResourceLocatable locatable = UploadManager.getOrCreateLocatable(texture, true);
+                                return locatable.getResourceLocationOrNull();
+                            });
+            int overlay = packOverlayCoords(entity, getHurtOverlayProgress(entity, partialTick));
+            net.minecraft.client.renderer.SubmitNodeCollector collector = SubmitRenderContext.get();
+            if (collector == null || !com.micaftic.morpher.core.gpu.Blaze3DGltfRenderPath.trySubmit(
+                    collector, model, pose, model.defaultScene(), poseStack.last(), materialResolver,
+                    packedLight, overlay, 1.0f, 1.0f, 1.0f, 1.0f)) {
+                java.util.function.Function<GltfModel.Material, VertexConsumer> consumerFactory = material -> {
+                    GltfMaterialResolver.ResolvedMaterial<Identifier> resolved = materialResolver.apply(material);
+                    return bufferSource.getBuffer(GltfRenderTypes.get(resolved.texture(), resolved.alphaMode(), resolved.doubleSided()));
+                };
+                GltfVertexConsumerRenderer.render(model, evaluator, pose, poseStack, consumerFactory,
+                        packedLight, overlay, 1.0f, 1.0f, 1.0f, 1.0f);
+            }
             renderGltfHeldItems(animatable, model, pose, poseStack, bufferSource, packedLight, partialTick, model.recommendedMinecraftScale());
         } finally {
             poseStack.popPose();

@@ -15,23 +15,36 @@ import dev.spm.core.api.ResourceBudget;
 import dev.spm.core.api.ResourceKey;
 import dev.spm.core.api.Skeleton;
 import dev.spm.core.format.figura.FiguraAvatarRuntime;
+import dev.spm.core.format.figura.FiguraAvatarRuntime.ActionWheelState;
 import dev.spm.core.format.figura.FiguraAvatarRuntime.EffectCommand;
 import dev.spm.core.format.figura.FiguraAvatarRuntime.FiguraFrame;
 import dev.spm.core.format.figura.FiguraAvatarRuntime.HostSnapshot;
+import dev.spm.core.format.figura.FiguraAvatarRuntime.KeybindState;
+import dev.spm.core.format.figura.FiguraAvatarRuntime.NameplateState;
+import dev.spm.core.format.figura.FiguraAvatarRuntime.RenderPartState;
+import dev.spm.core.format.figura.FiguraAvatarRuntime.TypedEffect;
+import dev.spm.core.format.figura.FiguraPermissions;
 import dev.spm.core.lua.LuaBudget;
 import dev.spm.core.parser.SpmModelParser;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Holder;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleType;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,8 +58,12 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
     private final ImportResult imported;
     private final FiguraAvatarRuntime runtime;
     private final Map<String, Skeleton> skeletonsByKey;
+    private final Map<String, SoundInstance> activeSounds = new HashMap<>();
     private long lastTickedGameTime = Long.MIN_VALUE;
     private boolean failed;
+    private volatile @Nullable FiguraFrame latestFrame;
+    private volatile @Nullable Double shadowRadius;
+    private volatile boolean renderHud = true;
 
     private FiguraRuntimeBridge(ImportResult imported, FiguraAvatarRuntime runtime,
                                 Map<String, Skeleton> skeletonsByKey) {
@@ -58,11 +75,26 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
     public static @Nullable FiguraRuntimeBridge create(byte @Nullable [] archiveBytes,
                                                        @Nullable String sourceName,
                                                        @Nullable String playerName) {
+        return create(archiveBytes, sourceName, playerName, true);
+    }
+
+    public static @Nullable FiguraRuntimeBridge create(byte @Nullable [] archiveBytes,
+                                                       @Nullable String sourceName,
+                                                       @Nullable String playerName,
+                                                       boolean isHost) {
+        return create(archiveBytes, sourceName, playerName, FiguraPermissions.forHost(isHost));
+    }
+
+    public static @Nullable FiguraRuntimeBridge create(byte @Nullable [] archiveBytes,
+                                                       @Nullable String sourceName,
+                                                       @Nullable String playerName,
+                                                       FiguraPermissions permissions) {
         if (archiveBytes == null || archiveBytes.length == 0) {
             return null;
         }
         String entry = (sourceName == null || sourceName.isBlank()) ? "avatar.zip" : sourceName;
         String safePlayer = (playerName == null || playerName.isBlank()) ? "Player" : playerName;
+        FiguraPermissions effectivePermissions = permissions != null ? permissions : FiguraPermissions.hostDefaults();
         CancellationToken cancellation = new CancellationToken();
         try {
             SpmModelParser parser = new SpmModelParser();
@@ -83,7 +115,8 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
             FiguraAvatarRuntime runtime = FiguraAvatarRuntime.create(
                     imported,
                     LuaBudget.avatarDefault(cancellation),
-                    HostSnapshot.idle(safePlayer));
+                    HostSnapshot.idle(safePlayer),
+                    effectivePermissions);
             runtime.initialize();
             return new FiguraRuntimeBridge(imported, runtime, skeletons);
         } catch (Throwable t) {
@@ -116,10 +149,11 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
         }
         try {
             FiguraFrame frame = runtime.render(partialTick, sampleHostSnapshot(entity, isHost));
+            this.latestFrame = frame;
             if (geoModel != null) {
                 applyPoses(frame.modelPoses(), geoModel);
             }
-            dispatchEffects(entity, frame.effects());
+            dispatchEffects(entity, isHost, frame.effects());
             for (String msg : frame.logs()) {
                 YesSteveModel.LOGGER.debug("[SM][Figura][Lua] {}", msg);
             }
@@ -163,34 +197,169 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
         }
     }
 
-    private void dispatchEffects(LivingEntity entity, List<EffectCommand> effects) {
+    public @Nullable FiguraFrame latestFrame() {
+        return latestFrame;
+    }
+
+    public FiguraPermissions permissions() {
+        return runtime.permissions();
+    }
+
+    public Map<String, RenderPartState> renderParts() {
+        FiguraFrame frame = latestFrame;
+        return frame != null ? frame.renderParts() : Map.of();
+    }
+
+    public Map<String, NameplateState> nameplates() {
+        FiguraFrame frame = latestFrame;
+        return frame != null ? frame.nameplates() : Map.of();
+    }
+
+    public ActionWheelState actionWheel() {
+        FiguraFrame frame = latestFrame;
+        return frame != null ? frame.actionWheel() : ActionWheelState.EMPTY;
+    }
+
+    public List<KeybindState> keybinds() {
+        FiguraFrame frame = latestFrame;
+        return frame != null ? frame.keybinds() : List.of();
+    }
+
+    public @Nullable Double shadowRadius() {
+        return shadowRadius;
+    }
+
+    public boolean renderHud() {
+        return renderHud;
+    }
+
+    public void pressKey(String keyName) {
+        if (!failed && keyName != null && !keyName.isBlank()) {
+            try {
+                runtime.pressKey(keyName);
+            } catch (Throwable t) {
+                failed = true;
+                YesSteveModel.LOGGER.warn("[SM][Figura] pressKey('{}') failed: {}", keyName, t.toString());
+            }
+        }
+    }
+
+    public void releaseKey(String keyName) {
+        if (!failed && keyName != null && !keyName.isBlank()) {
+            try {
+                runtime.releaseKey(keyName);
+            } catch (Throwable t) {
+                failed = true;
+                YesSteveModel.LOGGER.warn("[SM][Figura] releaseKey('{}') failed: {}", keyName, t.toString());
+            }
+        }
+    }
+
+    public boolean triggerWheelAction(int slot, boolean rightClick) {
+        if (failed) {
+            return false;
+        }
+        try {
+            return runtime.triggerWheelAction(slot, rightClick);
+        } catch (Throwable t) {
+            failed = true;
+            YesSteveModel.LOGGER.warn("[SM][Figura] triggerWheelAction({}) failed: {}", slot, t.toString());
+            return false;
+        }
+    }
+
+    FiguraFrame stepFrameForTest(float partialTick, HostSnapshot snapshot) {
+        runtime.tick(snapshot);
+        FiguraFrame frame = runtime.render(partialTick, snapshot);
+        this.latestFrame = frame;
+        for (EffectCommand cmd : frame.effects()) {
+            if (cmd.asTyped() instanceof TypedEffect.Renderer r) {
+                if (r.shadowRadius() != null) {
+                    this.shadowRadius = r.shadowRadius();
+                }
+                if (r.renderHud() != null) {
+                    this.renderHud = r.renderHud();
+                }
+            }
+        }
+        return frame;
+    }
+
+    private void dispatchEffects(LivingEntity entity, boolean isHost, List<EffectCommand> effects) {
         if (effects.isEmpty() || entity.level() == null) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         for (EffectCommand cmd : effects) {
-            if ("sound".equals(cmd.kind())) {
-                Object idObj = cmd.arguments().get("id");
-                if (idObj instanceof String id && !id.isBlank()) {
-                    Identifier loc = Identifier.tryParse(id);
+            switch (cmd.asTyped()) {
+                case TypedEffect.Sound s -> {
+                    Identifier loc = Identifier.tryParse(s.id());
                     if (loc != null) {
                         SoundEvent sound = BuiltInRegistries.SOUND_EVENT.get(loc).map(Holder.Reference::value).orElse(null);
                         if (sound != null) {
-                            float vol = numberArg(cmd.arguments().get("volume"), 1.0f);
-                            float pitch = numberArg(cmd.arguments().get("pitch"), 1.0f);
-                            entity.level().playLocalSound(entity.getX(), entity.getY(), entity.getZ(),
-                                    sound, SoundSource.PLAYERS, vol, pitch, false);
+                            float vol = Math.clamp(s.volume(), 0.001f, 1000.0f);
+                            float pitch = Math.clamp(s.pitch(), 0.001f, 1000.0f);
+                            if (mc != null && mc.getSoundManager() != null) {
+                                SoundInstance previous = activeSounds.remove(s.id());
+                                if (previous != null) {
+                                    mc.getSoundManager().stop(previous);
+                                }
+                                SoundInstance instance = new SimpleSoundInstance(
+                                        sound, SoundSource.PLAYERS, vol, pitch,
+                                        RandomSource.create(), s.x(), s.y(), s.z());
+                                activeSounds.put(s.id(), instance);
+                                mc.getSoundManager().play(instance);
+                            } else {
+                                entity.level().playLocalSound(s.x(), s.y(), s.z(),
+                                        sound, SoundSource.PLAYERS, vol, pitch, false);
+                            }
                         }
                     }
                 }
-            } else if ("ping".equals(cmd.kind()) && mc.getConnection() != null) {
-                YesSteveModel.LOGGER.debug("[SM][Figura] Queued ping effect: {}", cmd.arguments());
+                case TypedEffect.StopSound s -> {
+                    if (mc != null && mc.getSoundManager() != null) {
+                        if (s.id().isBlank()) {
+                            activeSounds.values().forEach(mc.getSoundManager()::stop);
+                            activeSounds.clear();
+                        } else {
+                            SoundInstance stopped = activeSounds.remove(s.id());
+                            if (stopped != null) {
+                                mc.getSoundManager().stop(stopped);
+                            }
+                        }
+                    }
+                }
+                case TypedEffect.Particle p -> {
+                    Identifier loc = Identifier.tryParse(p.id());
+                    if (loc != null) {
+                        ParticleType<?> type = BuiltInRegistries.PARTICLE_TYPE.get(loc).map(Holder.Reference::value).orElse(null);
+                        if (type instanceof ParticleOptions opts) {
+                            entity.level().addParticle(opts, p.x(), p.y(), p.z(), 0.0, 0.0, 0.0);
+                        }
+                    }
+                }
+                case TypedEffect.Actionbar ab -> {
+                    if (isHost && mc != null && mc.player != null && ab.text() != null) {
+                        mc.player.sendOverlayMessage(Component.literal(ab.text()));
+                    }
+                }
+                case TypedEffect.Renderer r -> {
+                    if (r.shadowRadius() != null) {
+                        this.shadowRadius = r.shadowRadius();
+                    }
+                    if (r.renderHud() != null) {
+                        this.renderHud = r.renderHud();
+                    }
+                }
+                case TypedEffect.Ping p -> {
+                    if (mc != null && mc.getConnection() != null) {
+                        YesSteveModel.LOGGER.debug("[SM][Figura] Queued ping effect: {} ({} args)", p.name(), p.argCount());
+                    }
+                }
+                case TypedEffect.Custom ignored -> {
+                }
             }
         }
-    }
-
-    private static float numberArg(@Nullable Object value, float fallback) {
-        return value instanceof Number num ? num.floatValue() : fallback;
     }
 
     private static HostSnapshot sampleHostSnapshot(LivingEntity entity, boolean isHost) {
@@ -224,6 +393,14 @@ public final class FiguraRuntimeBridge implements AutoCloseable {
 
     @Override
     public void close() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getSoundManager() != null && !activeSounds.isEmpty()) {
+                activeSounds.values().forEach(mc.getSoundManager()::stop);
+                activeSounds.clear();
+            }
+        } catch (Throwable ignored) {
+        }
         try {
             imported.close();
         } catch (RuntimeException ignored) {

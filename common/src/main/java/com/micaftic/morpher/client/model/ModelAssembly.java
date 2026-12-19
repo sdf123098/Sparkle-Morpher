@@ -310,6 +310,9 @@ public class ModelAssembly {
                 animationBundle.getArmModel().freeGpuCache();
             }
         }
+        if (gltfModel != null) {
+            com.micaftic.morpher.core.gpu.Blaze3DGltfRenderPath.disposeModel(gltfModel);
+        }
     }
 
     /**

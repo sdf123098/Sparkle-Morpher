@@ -22,9 +22,19 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     /** Frames whose prepared list was dropped because finishExecute never ran; diagnostic only. */
     private int staleFrames;
 
-    public record Draw(RenderType renderType, Blaze3DRenderPath.PreparedDraw prepared) implements BatchableSubmit {
+    public record Draw(RenderType renderType, Blaze3DGpuDraw prepared) implements BatchableSubmit {
         @Override public Object batchKey() { return renderType; }
         @Override public FeatureRendererType<Draw> featureType() { return TYPE; }
+    }
+
+    public static boolean trySubmitCustom(SubmitNodeCollector collector, RenderType renderType,
+            Blaze3DGpuDraw prepared) {
+        if (collector == null || renderType == null || prepared == null
+                || !(collector.order(0) instanceof SubmitNodeCollection collection)) {
+            return false;
+        }
+        submitPrepared(collection, renderType, prepared);
+        return true;
     }
 
     public static boolean trySubmit(SubmitNodeCollector collector, RenderType renderType,
@@ -81,7 +91,7 @@ public final class VulkanModelFeatureRenderer implements FeatureRenderer<VulkanM
     }
 
     private static void submitPrepared(SubmitNodeCollection collection, RenderType renderType,
-            Blaze3DRenderPath.PreparedDraw prepared) {
+            Blaze3DGpuDraw prepared) {
         Draw draw = new Draw(renderType, prepared);
         if (renderType.isOutline()) collection.outline.submit(draw);
         else if (renderType.hasBlending()) collection.translucentCustomGeometry.submit(draw);
