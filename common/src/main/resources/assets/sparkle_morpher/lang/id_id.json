@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Saat diarahkan saja",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Dipilih & diarahkan",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "Semua kartu",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statis"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Statis",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Gambar mini",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Hapus berkas rusak",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Unduh ulang",
+  "gui.sparkle_morpher.cloud.cache.active": "Digunakan",
+  "gui.sparkle_morpher.cloud.cache.passive": "Model pasif"
 }

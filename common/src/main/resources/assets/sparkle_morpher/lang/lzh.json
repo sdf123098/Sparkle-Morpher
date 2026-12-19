@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "唯指所及",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "既選並指",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "盡皆動之",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "靜止不移"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "靜止不移",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "縮圖",
+  "gui.sparkle_morpher.cloud.cache.invalid": "清無效檔",
+  "gui.sparkle_morpher.cloud.cache.refresh": "再下載",
+  "gui.sparkle_morpher.cloud.cache.active": "使用中",
+  "gui.sparkle_morpher.cloud.cache.passive": "被動模型"
 }

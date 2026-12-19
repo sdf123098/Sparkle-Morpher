@@ -224,6 +224,18 @@ class CloudDiskCacheDownloadTest {
         } catch (IOException ignored) { }
     }
 
+    @Test void explicitRefreshReauthorizesAndBypassesTheStoredPayload() throws Exception {
+        byte[] payload = "refresh".getBytes(StandardCharsets.UTF_8);
+        var fixture = fixture(payload, true);
+        var ref = new CloudAssetRef("refresh", 1, CloudAssetCache.sha256(payload));
+        var entry = new CloudAssetSummary(ref, "refresh", "ysm", payload.length);
+        fixture.client().select(entry, 1024, false).get(10, TimeUnit.SECONDS);
+        fixture.client().refresh(entry, 1024).get(10, TimeUnit.SECONDS);
+        assertEquals(2, fixture.probe().access().get());
+        assertEquals(2, fixture.probe().content().get());
+        assertArrayEquals(payload, fixture.cache().readObject(ref.rawSha256()));
+    }
+
     @Test void activeSelectionPersistsAndAuthorizesEveryReference() throws Exception {
         byte[] payload = "permanent".getBytes(StandardCharsets.UTF_8);
         var fixture = fixture(payload, true);

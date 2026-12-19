@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "Hover only",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "Selected & hover",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "All cards",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Static"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "Static",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "Thumbnails",
+  "gui.sparkle_morpher.cloud.cache.invalid": "Remove invalid files",
+  "gui.sparkle_morpher.cloud.cache.refresh": "Download again",
+  "gui.sparkle_morpher.cloud.cache.active": "In use",
+  "gui.sparkle_morpher.cloud.cache.passive": "Passive models"
 }
