@@ -16,7 +16,7 @@ public final class CloudTransfers {
             String size = total > 0 ? String.format(Locale.ROOT, "%.1f%% %s/%s", 100.0 * bytes / total, units(bytes), units(total)) : units(bytes);
             return size + " ↓ " + units(speed) + "/s";
         }
-        private static String units(long n) {
+        public static String units(long n) {
             if (n < 1024) return n + " B";
             return String.format(Locale.ROOT, "%.2f %s", n < 1048576 ? n / 1024.0 : n / 1048576.0, n < 1048576 ? "KB" : "MB");
         }
@@ -80,6 +80,53 @@ public final class CloudTransfers {
     private final Map<String,Job> jobs = new HashMap<>();
     private final LinkedHashMap<String,Meter> history = new LinkedHashMap<>();
     private final Deque<String> waiting = new ArrayDeque<>();
+    public record Entry(CloudAssetSummary model, View view, boolean refresh, CompletableFuture<?> handle) {
+        public void cancel() { handle.cancel(true); }
+    }
+    private record Selection(CloudAssetSummary model, boolean refresh) {}
+    private final Map<CompletableFuture<?>, Selection> pending = new LinkedHashMap<>();
+    private final Map<CloudAssetRef, Entry> failures = new LinkedHashMap<>();
+
+    synchronized void track(CloudAssetSummary summary, boolean refresh, CompletableFuture<?> answer) {
+        pending.put(answer, new Selection(summary, refresh));
+        failures.remove(summary.ref());
+        answer.whenComplete((value, error) -> settle(summary, refresh, answer, error));
+    }
+
+    private synchronized void settle(CloudAssetSummary summary, boolean refresh, CompletableFuture<?> answer, Throwable error) {
+        if (pending.remove(answer) == null) return;
+        if (error == null || answer.isCancelled()) {
+            failures.remove(summary.ref());
+            return;
+        }
+        while (error.getCause() != null && error instanceof CompletionException) error = error.getCause();
+        failures.put(summary.ref(), new Entry(summary,
+                new View(Phase.FAILED,0,-1,0,String.valueOf(error.getMessage())),refresh,null));
+        if (failures.size() > 64) failures.remove(failures.keySet().iterator().next());
+    }
+
+    public synchronized boolean hasFailures() { return !failures.isEmpty(); }
+
+    public synchronized List<Entry> entries() {
+        List<Entry> rows = new ArrayList<>();
+        pending.forEach((handle, selection) -> {
+            View progress = view(selection.model().ref().rawSha256());
+            if (progress == null || progress.phase() == Phase.SAVED || progress.phase() == Phase.FAILED)
+                progress = new View(Phase.CONNECTING,0,-1,0,"");
+            rows.add(new Entry(selection.model(),progress,selection.refresh(),handle));
+        });
+        Collections.reverse(rows);
+        rows.addAll(failures.values());
+        return rows;
+    }
+
+    public synchronized View status(CloudAssetRef ref) {
+        Entry failure = failures.get(ref);
+        if (failure != null) return failure.view();
+        View v = view(ref.rawSha256());
+        return v != null && v.phase() == Phase.FAILED ? null : v;
+    }
+
     private int active;
     private long finishedBytes;
     private long finishedCount;
@@ -121,7 +168,7 @@ public final class CloudTransfers {
     }
 
     public synchronized String summary() {
-        if (jobs.isEmpty()) return "";
+        if (jobs.isEmpty()) return pending.isEmpty() ? "" : "↓ " + pending.size() + " …";
         long now = System.nanoTime(), speed = 0, received = finishedBytes, total = finishedBytes;
         if (now < nextSummary) return totals;
         nextSummary = now + 200_000_000L;
@@ -133,7 +180,7 @@ public final class CloudTransfers {
             if (view.total() <= 0) known = false;
             else total += view.total();
         }
-        return totals = "↓ " + finishedCount + "/" + (finishedCount + jobs.size()) + " · "
+        return totals = "↓ " + jobs.size() + " · " + finishedCount + "/" + (finishedCount + jobs.size()) + " · "
                 + (known && total > 0 ? Math.round(100.0 * received / total) + "% · " : "")
                 + View.units(received) + " · " + View.units(speed) + "/s";
     }
@@ -184,9 +231,13 @@ public final class CloudTransfers {
         return m == null ? null : m.view(System.nanoTime());
     }
     synchronized void reset() {
-        var pending = List.copyOf(jobs.values());
+        var previous = List.copyOf(jobs.values());
+        var handles = List.copyOf(pending.keySet());
+        pending.clear();
+        failures.clear();
         jobs.clear(); history.clear(); waiting.clear(); active = 0;
-        for (Job j : pending) {
+        for (var handle : handles) handle.cancel(true);
+        for (Job j : previous) {
             j.meter.cancel();
             if (j.running != null) j.running.cancel(true);
             j.result.cancel(true);

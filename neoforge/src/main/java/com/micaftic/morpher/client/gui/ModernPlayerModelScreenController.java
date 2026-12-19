@@ -926,9 +926,13 @@ public boolean cloudAvailable() { return CloudClientRuntime.state(state.selected
     public Component cloudPreviewError(CloudAssetSummary entry) {
         var runtime = CloudClientRuntime.state(cloudInstanceId());
         if (runtime == null) return null;
-        var view = runtime.assets().transfers().view(entry.ref().rawSha256());
+        var view = runtime.assets().transfers().status(entry.ref());
         return view == null || view.error().isEmpty() ? null
                 : Component.translatable("gui.sparkle_morpher.cloud.asset_download_failed", view.error());
+    }
+
+    public boolean isCurrentSelection(java.util.concurrent.CompletableFuture<?> task) {
+        return task != null && task == currentSelection;
     }
 
     public void cancelSelection() {

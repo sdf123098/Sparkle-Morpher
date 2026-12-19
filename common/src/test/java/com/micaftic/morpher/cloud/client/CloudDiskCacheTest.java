@@ -76,11 +76,11 @@ class CloudDiskCacheTest {
     }
 
     @Test
-    void theBudgetEvictsLeastRecentlyUsedBlobsAcrossBothNamespaces() throws Exception {
+    void independentBudgetsEvictWithinTheirOwnNamespace() throws Exception {
         Path root = Files.createTempDirectory("sm-cloud-cache-");
         try {
             // A deliberately tiny budget keeps the eviction path cheap to exercise.
-            CloudDiskCache cache = new CloudDiskCache(root, 900L);
+            CloudDiskCache cache = new CloudDiskCache(root, 900L, 500L);
             byte[] first = payload(400, 7);
             byte[] second = payload(400, 11);
             String firstSha = CloudAssetCache.sha256(first);
@@ -95,6 +95,15 @@ class CloudDiskCacheTest {
             assertNotNull(cache.readObject(firstSha), "reading refreshes the recency of the first blob");
             String key = CloudDiskCache.thumbnailKey("/v1/public/assets/audit/revisions/1/thumbnail");
             cache.writeThumbnail(key, payload(400, 13));
+            assertNotNull(cache.readObject(secondSha));
+            cache.writeThumbnail(CloudDiskCache.thumbnailKey("second"), payload(400, 14));
+            assertNull(cache.readThumbnail(key));
+            assertEquals(400L, cache.thumbnailBytes());
+            cache.clearThumbnails();
+            assertEquals(0L, cache.thumbnailBytes());
+            Files.setLastModifiedTime(stored, java.nio.file.attribute.FileTime.fromMillis(1L));
+            byte[] third = payload(400, 15);
+            cache.writeObject(CloudAssetCache.sha256(third), third);
             assertTrue(cache.residentBytes() <= 900L, "the store must stay inside its budget");
             assertNotNull(cache.readObject(firstSha), "the recently used object survives");
             assertNull(cache.readObject(secondSha), "the least recently used object is evicted");
@@ -119,7 +128,7 @@ class CloudDiskCacheTest {
     }
 
     @Test
-    void thumbnailsUseTheSameBudgetButTheirOwnNamespace() throws Exception {
+    void thumbnailsHaveIndependentAccounting() throws Exception {
         Path root = Files.createTempDirectory("sm-cloud-cache-");
         try {
             CloudDiskCache cache = new CloudDiskCache(root, CloudDiskCache.MIN_MAX_BYTES);
@@ -130,7 +139,7 @@ class CloudDiskCacheTest {
             assertArrayEquals(png, cache.readThumbnail(key));
             assertTrue(Files.isRegularFile(root.resolve("thumbs").resolve(key.substring(0, 2)).resolve(key + ".bin")));
             assertEquals(0, cache.objectCount(), "a card image is not a model object");
-            assertEquals(png.length, cache.residentBytes(), "both namespaces share one budget");
+            assertEquals(png.length, cache.thumbnailBytes(), "independent thumbnail budget");
         } finally { deleteTree(root); }
     }
 
@@ -190,6 +199,28 @@ class CloudDiskCacheTest {
         byte[] bytes = new byte[size];
         for (int i = 0; i < size; i++) bytes[i] = (byte) ((i + seed * 31) % 251);
         return bytes;
+    }
+
+    @Test
+    void invalidCleanupPreservesGoodRevisionsAndThumbnails() throws Exception {
+        Path root = Files.createTempDirectory("cloud-clean");
+        try {
+            var cache = new CloudDiskCache(root, 1024);
+            String hash = CloudAssetCache.sha256(MODEL);
+            cache.retain(hash, MODEL);
+            String bad = CloudAssetCache.sha256(payload(12, 1));
+            cache.writeObject(bad, payload(12, 2));
+            byte[] png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            cache.writeThumbnail(hash, png);
+            cache.writeThumbnail(bad, payload(12, 3));
+            cache.cleanInvalid();
+            assertEquals(0, cache.objectCount());
+            assertNull(cache.readThumbnail(bad));
+            assertArrayEquals(MODEL, cache.readObject(hash));
+            cache.clearModels();
+            assertNull(cache.readObject(hash));
+            assertNotNull(cache.readThumbnail(hash));
+        } finally { deleteTree(root); }
     }
 
     private static void deleteTree(Path root) {

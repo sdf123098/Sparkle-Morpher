@@ -77,6 +77,16 @@ final class CloudRetention {
         hashes.remove(hash);
         return true;
     }
+    synchronized void discard(String hash) {
+        var ids = owners.remove(hash);
+        hashes.remove(hash);
+        if (ids == null) return;
+        for (String key : ids) {
+            if (owners.values().stream().noneMatch(values -> values.contains(key))) knownIds.remove(key);
+            try { Files.deleteIfExists(root.resolve("references").resolve(hash).resolve(key)); }
+            catch (IOException error) { throw new UncheckedIOException(error); }
+        }
+    }
     synchronized void clear() {
         for (var entry : owners.entrySet()) {
             for (String key : entry.getValue()) {

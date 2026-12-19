@@ -1401,5 +1401,10 @@
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.hover_only": "마우스 올릴 때만",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.selected_and_hover": "선택 및 마우스 올릴 때",
   "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.all": "모든 카드",
-  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "정지"
+  "gui.sparkle_morpher.model_panel.setting.card_animation_mode.value.off": "정지",
+  "gui.sparkle_morpher.cloud.cache.thumbs": "썸네일",
+  "gui.sparkle_morpher.cloud.cache.invalid": "잘못된 파일 삭제",
+  "gui.sparkle_morpher.cloud.cache.refresh": "다시 다운로드",
+  "gui.sparkle_morpher.cloud.cache.active": "사용 중",
+  "gui.sparkle_morpher.cloud.cache.passive": "수동 모델"
 }
