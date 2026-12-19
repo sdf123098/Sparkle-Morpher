@@ -1,9 +1,13 @@
 package com.micaftic.morpher.client.core;
 
+import dev.spm.core.scene.program.AnimationProgramAnalyzer.Analysis;
+import dev.spm.core.scene.program.AnimationProgramAnalyzer.Binding;
 import dev.spm.core.scene.MolangContext;
 import dev.spm.core.scene.MolangProgram;
 import dev.spm.core.scene.MolangValue;
 import org.jetbrains.annotations.Nullable;
+
+import java.lang.ref.WeakReference;
 
 /**
  * Host Molang expression wrapper backed exclusively by {@code spm-core}'s {@link MolangProgram}.
@@ -36,7 +40,7 @@ public final class HostMolangScript {
      * 不缓存时同样的源串被逐语句 / 逐帧重复编译，直接把 60 fps 拖到 10 fps。
      * 只缓存结果（成功与失败都缓存），键是原文，条目上限防止恶意包无限增长。
      */
-    private static final java.util.concurrent.ConcurrentHashMap<String, HostMolangScript> COMPILE_CACHE =
+    private static final java.util.concurrent.ConcurrentHashMap<String, WeakReference<HostMolangScript>> COMPILE_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final int COMPILE_CACHE_LIMIT = 8192;
 
@@ -44,16 +48,20 @@ public final class HostMolangScript {
         if (source == null || source.isBlank()) {
             return ZERO;
         }
-        HostMolangScript cached = COMPILE_CACHE.get(source);
-        if (cached != null) {
-            return cached;
-        }
+        // The cache must not keep an unloaded assembly's summaries alive.
+        var ref = COMPILE_CACHE.get(source);
+        HostMolangScript cached = ref == null ? null : ref.get();
+        if (cached != null) return cached;
         HostMolangScript compiled = compileUncached(source);
-        if (COMPILE_CACHE.size() >= COMPILE_CACHE_LIMIT) {
-            COMPILE_CACHE.clear();
+        if (COMPILE_CACHE.size() >= COMPILE_CACHE_LIMIT) COMPILE_CACHE.clear();
+        var replacement = new WeakReference<>(compiled);
+        for (;;) {
+            var previous = COMPILE_CACHE.putIfAbsent(source, replacement);
+            if (previous == null) return compiled;
+            HostMolangScript live = previous.get();
+            if (live != null) return live;
+            if (COMPILE_CACHE.replace(source, previous, replacement)) return compiled;
         }
-        HostMolangScript existing = COMPILE_CACHE.putIfAbsent(source, compiled);
-        return existing != null ? existing : compiled;
     }
 
     private static HostMolangScript compileUncached(String source) {
@@ -85,6 +93,30 @@ public final class HostMolangScript {
     public static HostMolangScript failed(String source, Throwable error) {
         String msg = error == null ? "parse error" : error.toString();
         return new HostMolangScript(source, msg, null, false, 0.0);
+    }
+
+    private volatile Analysis analysis;
+
+    public void register(Binding binding, String key) {
+        binding.register(key, source, program, failure, constant, constantValue);
+    }
+
+    public void installAnalysis(Analysis summary) {
+        this.analysis = summary;
+    }
+
+    /** Runtime-generated scripts outside model assembly are analyzed lazily once. */
+    public Analysis analysis() {
+        Analysis current = analysis;
+        if (current != null) return current;
+        synchronized (this) {
+            if (analysis == null) {
+                Binding binding = new Binding();
+                register(binding, "runtime");
+                analysis = binding.summary("runtime");
+            }
+            return analysis;
+        }
     }
 
     public String source() {

@@ -15,6 +15,20 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AnimationProgramTest {
+    @Test
+    void propertyAnalysisMatchesCore() {
+        String source = "v.x=q.position(v.axis).x + .25;";
+        var script = HostMolangScript.compile(source);
+        assertTrue(script.parsedSuccessfully());
+        var host = AnimationProgramAnalyzer.inspect(script);
+        var core = dev.spm.core.scene.program.AnimationProgramAnalyzer.inspect(source);
+        assertEquals(core.reasons(), host.reasons());
+        assertEquals(core.reads(), host.reads());
+        assertTrue(core.reads().contains("axis"), core::toString);
+        assertTrue(core.reasons().stream().noneMatch(r -> r.contains("parse failure")), core::toString);
+        assertTrue(AnimationProgramAnalyzer.literalCalls(script, "scope").isEmpty());
+    }
+
     private static MolangContext emptyContext() {
         return new MolangContext(Map.of(), Map.of(), Map.of(),
                 new ScriptBudget(10_000, 16, new CancellationToken()));
@@ -313,5 +327,22 @@ class AnimationProgramTest {
         var reused = HostMolangScript.compile("t.actual=2;t.actual;");
         assertTrue(reused.parsedSuccessfully());
         assertEquals(2f, reused.evaluateAsFloat(emptyContext()));
+    }
+
+    @Test
+    void reusingScriptsAcrossScopesKeepsSummaryAndRebindingClearsPlan() {
+        var f = fixture("motion", "x", "v.x=1;");
+        assertTrue(f.bind().getFirst().accepted());
+        assertNotNull(f.animation.programPlan());
+        var script = f.animation.programExpressions().getFirst();
+        var summary = script.analysis();
+        for (int i = 0; i < 3; i++) {
+            AnimationProgramAnalyzer.literalCalls(script, "scope" + i);
+            AnimationProgramAnalyzer.inspect(script);
+            assertSame(summary, script.analysis());
+        }
+        AnimationProgramAnalyzer.bind(f.files, List.of(), Map.of(), "reloaded");
+        assertNull(f.animation.programPlan());
+        assertNotSame(summary, script.analysis());
     }
 }
