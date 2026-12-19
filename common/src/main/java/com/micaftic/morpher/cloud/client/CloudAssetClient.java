@@ -171,9 +171,73 @@ public final class CloudAssetClient {
         return downloadUncached(ref, exactCatalogFormat, visibility, maximumBytes);
     }
 
+    private final CloudTransfers selections = new CloudTransfers();
+    public CloudTransfers transfers() { return selections; }
+
+    /** Authorize every exact reference before allowing cross-ID payload reuse. */
+    public CompletableFuture<MemoryAsset> select(CloudAssetSummary summary, long limit, boolean localOnly) {
+        var ref = summary.ref();
+        String format = normalizedFormat(summary.format());
+        if (format == null) return CompletableFuture.failedFuture(new IllegalArgumentException("Missing Cloud format"));
+        long epoch = CloudClientRuntime.displayGeneration();
+        var subscription = new java.util.concurrent.atomic.AtomicReference<CompletableFuture<MemoryAsset>>();
+        CompletableFuture<MemoryAsset> answer = new CompletableFuture<>();
+        if (summary.byteLength() > limit) return CompletableFuture.failedFuture(new IllegalArgumentException("Cloud asset exceeds display budget"));
+        answer.whenComplete((value, error) -> {
+            var shared = subscription.get();
+            if (answer.isCancelled() && shared != null) shared.cancel(true);
+        });
+        authorizeDisplay(ref).thenCompose(allowed -> {
+            if (!Boolean.TRUE.equals(allowed) || epoch != CloudClientRuntime.displayGeneration())
+                return CompletableFuture.failedFuture(new SecurityException("Cloud selection unavailable"));
+            if (answer.isCancelled()) throw new java.util.concurrent.CancellationException();
+            // Local recovery must never prevent an explicit click from fetching missing bytes.
+            String jobKey = localOnly ? "restore/" + ref.rawSha256() : ref.rawSha256();
+            var task = selections.submit(jobKey, meter -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                meter.phase = CloudTransfers.Phase.READING;
+                return cachedObject(ref, format, limit);
+            }).thenCompose(bytes -> {
+                if (epoch != CloudClientRuntime.displayGeneration()) throw new java.util.concurrent.CancellationException();
+                if (bytes != null) return CompletableFuture.completedFuture(new MemoryAsset(bytes, format));
+                if (localOnly) return CompletableFuture.failedFuture(new java.io.FileNotFoundException("Cloud model not cached"));
+                meter.phase = CloudTransfers.Phase.CONNECTING;
+                return downloadUncached(ref, format, summary.visibility(), limit, meter);
+            }).thenApplyAsync(asset -> {
+                if (epoch != CloudClientRuntime.displayGeneration()) throw new java.util.concurrent.CancellationException();
+                if (asset.bytes().length > limit || (summary.byteLength() > 0 && summary.byteLength() != asset.bytes().length))
+                    throw new IllegalArgumentException("Cloud model size mismatch");
+                if (diskCache != null) {
+                    meter.phase = CloudTransfers.Phase.SAVING;
+                    diskCache.retain(ref.rawSha256(), asset.bytes());
+                }
+                return asset;
+            }));
+            subscription.set(task);
+            if (answer.isCancelled()) task.cancel(true);
+            return task.thenApplyAsync(asset -> {
+                if (epoch != CloudClientRuntime.displayGeneration()) throw new java.util.concurrent.CancellationException();
+                if (asset.bytes().length > limit || (summary.byteLength() > 0 && summary.byteLength() != asset.bytes().length))
+                    throw new IllegalArgumentException("Cloud model size mismatch");
+                if (answer.isCancelled()) throw new java.util.concurrent.CancellationException();
+                if (diskCache != null) diskCache.remember(ref);
+                return new MemoryAsset(asset.bytes(), format);
+            });
+        }).whenComplete((value, error) -> {
+            if (error == null) answer.complete(value);
+            else answer.completeExceptionally(error);
+        });
+        return answer;
+    }
+
     private CompletableFuture<MemoryAsset> downloadUncached(CloudAssetRef ref, String exactCatalogFormat,
                                                             String visibility, long maximumBytes) {
-        var request = http.getBoundedBytes(ref.contentPath(visibility, CloudCdnPolicy.enabled()), maximumBytes);
+        return downloadUncached(ref, exactCatalogFormat, visibility, maximumBytes, null);
+    }
+
+    private CompletableFuture<MemoryAsset> downloadUncached(CloudAssetRef ref, String exactCatalogFormat,
+            String visibility, long maximumBytes, CloudTransfers.Meter meter) {
+        var request = http.getBoundedBytes(ref.contentPath(visibility, CloudCdnPolicy.enabled()), maximumBytes, meter);
+        if (meter != null) meter.attach(request);
         var verified = request.thenApply(response -> {
             if (response.statusCode() == 206) {
                 throw new CloudHttpException(206,
@@ -197,12 +261,13 @@ public final class CloudAssetClient {
                         com.micaftic.morpher.core.api.network.state.CloudErrorCode.MESSAGE_TOO_LARGE,
                         "Cloud asset exceeded its memory budget");
             }
+            if (meter != null) meter.phase = CloudTransfers.Phase.VERIFYING;
             if (!CloudAssetCache.sha256(bytes).equals(ref.rawSha256())) {
                 throw new CloudHttpException(200,
                         com.micaftic.morpher.core.api.network.state.CloudErrorCode.ASSET_HASH_MISMATCH,
                         "Cloud asset SHA-256 does not match its trusted reference");
             }
-            if (diskCache != null) {
+            if (diskCache != null && meter == null) {
                 // Written on the completion thread, not the render thread, and before the bytes are
                 // handed out: reopening the model immediately afterwards must already hit the cache.
                 diskCache.writeObject(ref.rawSha256(), bytes);

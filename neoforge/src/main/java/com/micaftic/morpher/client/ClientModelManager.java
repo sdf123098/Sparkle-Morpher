@@ -459,7 +459,21 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
         return id != null && RESIDENCY.cpuReloads().isInFlight(LocalModelCatalog.canonicalKey(id));
     }
 
+    public static byte[] cloudSourceSnapshot(String id) {
+        var source = lazyModelSources.get(id);
+        return source != null && source.sourceType == ModelSourceType.CLOUD && source.memoryBytes != null
+                ? source.memoryBytes.clone() : null;
+    }
+
+    public static void warmLocalPreview(String id, java.util.function.BooleanSupplier visible) {
+        if (localCardSource(id) && residentAssemblyOrNull(id) == null) scheduleCachedModelReload(id, visible);
+    }
+
     private static void scheduleCachedModelReload(String modelId) {
+        scheduleCachedModelReload(modelId, null);
+    }
+
+    private static void scheduleCachedModelReload(String modelId, java.util.function.BooleanSupplier visible) {
         String modelKey = LocalModelCatalog.canonicalKey(modelId);
         if (modelKey == null) return;
         LocalModelCatalog.Entry source = lazyModelSources.get(modelKey);
@@ -485,6 +499,12 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
             return;
         }
         submitModelTask(() -> {
+            // A discarded speculative load is not a parse failure. Release the lease
+            // without penalizing a subsequent explicit apply through the failure backoff.
+            if (visible != null && !visible.getAsBoolean()) {
+                RESIDENCY.cpuReloads().complete(requestLease);
+                return;
+            }
             try {
                 if (!RESIDENCY.cpuReloads().isCurrent(requestLease) || lazyModelSources.get(modelKey) != source) return;
                 if (source.remote) {

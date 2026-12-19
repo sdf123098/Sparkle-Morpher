@@ -36,6 +36,7 @@ public final class CloudClientRuntime {
         CloudSelectedModelRecovery.reset();
         for (RuntimeState runtime : INSTANCES.values()) {
             runtime.assetMaterialization().cancelPending();
+            runtime.assets().transfers().reset();
             runtime.http().cancelDisplayRequests();
         }
         displayReset.run();
@@ -371,6 +372,7 @@ public final class CloudClientRuntime {
         invalidateDisplay();
         CloudThumbnailService.clear();
         previous.assetMaterialization().close();
+        previous.assets().transfers().reset();
         previous.http().cancelDisplayRequests();
         previous.assetCatalog().clear();
         previous.animations().clear();

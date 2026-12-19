@@ -223,4 +223,52 @@ class CloudDiskCacheDownloadTest {
             });
         } catch (IOException ignored) { }
     }
+
+    @Test void activeSelectionPersistsAndAuthorizesEveryReference() throws Exception {
+        byte[] payload = "permanent".getBytes(StandardCharsets.UTF_8);
+        var fixture = fixture(payload, true);
+        var sha = CloudAssetCache.sha256(payload);
+        var first = new CloudAssetSummary(new CloudAssetRef("one", 1, sha), "one", "ysm", payload.length);
+        var other = new CloudAssetSummary(new CloudAssetRef("two", 3, sha), "two", "ysm", payload.length);
+        fixture.client().select(first, 1024, false).get(10, TimeUnit.SECONDS);
+        var reopened = new CloudDiskCache(fixture.cache().root(), 16);
+        for (int i = 0; i < 10; i++) {
+            byte[] bytes = ("passive-" + i).getBytes(StandardCharsets.UTF_8);
+            reopened.writeObject(CloudAssetCache.sha256(bytes), bytes);
+        }
+        var client = new CloudAssetClient(fixture.http(), reopened);
+        assertArrayEquals(payload, client.select(other, 1024, true).get(10, TimeUnit.SECONDS).bytes());
+        assertEquals(1, fixture.probe().content().get());
+        assertEquals(2, fixture.probe().access().get());
+        assertEquals(1, reopened.selectedCount());
+        reopened.forget(first.ref());
+        assertArrayEquals(payload, reopened.readObject(sha), "other authorized IDs retain the same blob");
+        reopened.forget(other.ref());
+        assertEquals(0, reopened.selectedCount());
+        reopened.clearSelected();
+        assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> client.select(first, 1024, true).get(10, TimeUnit.SECONDS));
+        assertEquals(1, fixture.probe().content().get());
+    }
+
+    @Test void corruptSelectedBlobIsRepairedByTheNextClick() throws Exception {
+        byte[] payload = {8,5,3,1};
+        var f = fixture(payload, true);
+        String sha = CloudAssetCache.sha256(payload);
+        var summary = new CloudAssetSummary(new CloudAssetRef("repair", 1, sha), "test", "ysm", 4);
+        f.client().select(summary, 1024, false).get(10, TimeUnit.SECONDS);
+        Files.write(f.cache().root().resolve("selected").resolve(sha.substring(0,2)).resolve(sha+".bin"),new byte[]{0});
+        assertArrayEquals(payload, f.client().select(summary, 1024, false).get(10, TimeUnit.SECONDS).bytes());
+        assertEquals(2, f.probe().content().get());
+        assertArrayEquals(payload, f.cache().readObject(sha));
+    }
+
+    @Test void deniedSelectionNeverFetchesContent() throws Exception {
+        byte[] payload = {1,2,3};
+        var f = fixture(payload, false);
+        var summary = new CloudAssetSummary(new CloudAssetRef("denied", 1, CloudAssetCache.sha256(payload)), "test", "ysm", 3);
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> f.client().select(summary,1024,false).get(10,TimeUnit.SECONDS));
+        assertEquals(0, f.probe().content().get());
+        assertEquals(0, f.cache().selectedCount());
+    }
 }

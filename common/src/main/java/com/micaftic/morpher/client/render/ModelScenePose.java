@@ -54,7 +54,7 @@ public final class ModelScenePose {
     private final List<List<ModelBoneView>> leftHandGroupChains = new ReferenceArrayList<>();
     private final List<List<ModelBoneView>> rightHandGroupChains = new ReferenceArrayList<>();
     private final List<List<ModelBoneView>> passengerGroupChains = new ReferenceArrayList<>();
-    private final java.util.Set<String> drivenRotationBones = new java.util.HashSet<>();
+    private final java.util.Set<String> drivenRotationBones = new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>();
     /** Bone ids whose absolute pivot ({@code absPivotData}) is read by model expressions. */
     private final it.unimi.dsi.fastutil.ints.IntOpenHashSet trackedLocatorBoneIds = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
 

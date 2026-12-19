@@ -217,7 +217,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private boolean hasSoundOverrideScripts;
     /** {@link #prefetchKnownCalls()} already walked this assembly. */
     private boolean callsPrefetched;
-    private final Set<String> cachedDrivenRotationBones = new java.util.HashSet<>();
+    private final Set<String> cachedDrivenRotationBones = new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>();
     private double lastSeekSeconds = -1.0;
     private float lastAudioTickTime;
     private boolean initialized;
