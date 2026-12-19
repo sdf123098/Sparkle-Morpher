@@ -134,7 +134,25 @@ public final class RibbonPhysicsRuntime {
                         + "these bones no longer stay at bind pose",
                 identity, spec.channelCount(), spec.chainCount(), spec.chainBoneCount(),
                 spec.springCount(), spec.maxChainLength());
-        return new RibbonPhysicsRuntime(owner, spec);
+        var runtime = new RibbonPhysicsRuntime(owner, spec);
+        runtime.traceBinding("install");
+        return runtime;
+    }
+
+    /** Only used when refreshing controllers on the same entity, model and library. */
+    public synchronized RibbonPhysicsRuntime rebindPose() {
+        this.boundPose = null;
+        java.util.Arrays.fill(this.boundBones, null);
+        traceBinding("reuse");
+        return this;
+    }
+
+    private void traceBinding(String action) {
+        if (TRACE) {
+            YesSteveModel.LOGGER.info("[SM-PHYSICS] action={} model={} owner={} solver={}",
+                    action, identityOf(this.owner), System.identityHashCode(this.owner),
+                    System.identityHashCode(this.solver));
+        }
     }
 
     /**
@@ -296,6 +314,10 @@ public final class RibbonPhysicsRuntime {
             steps = 0;
         }
 
+        if (this.lastMotionTick == entity.tickCount && this.pendingSeconds < RibbonPhysicsSolver.STEP_SECONDS) {
+            applyToPose(pose);
+            return;
+        }
         RibbonPhysicsSolver.Motion motion = sampleMotion(entity);
 
         long start = TRACE ? System.nanoTime() : 0L;
@@ -313,7 +335,7 @@ public final class RibbonPhysicsRuntime {
         if (TRACE) {
             this.logWindowSteps += Math.max(1, steps);
             this.logWindowNanos += System.nanoTime() - start;
-            if (this.solver.steps() % LOG_EVERY_STEPS == 0 && this.logWindowSteps > 0) {
+            if (this.logWindowSteps >= LOG_EVERY_STEPS) {
                 double costMs = this.logWindowNanos / 1.0e6 / this.logWindowSteps;
                 int authored = this.authorDrive.authoredCount();
                 YesSteveModel.LOGGER.info("[SM-PHYSICS] ribbon chains={} bones={} costMs={} authored={}{}",

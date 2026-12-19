@@ -46,7 +46,12 @@ public record CloudAssetIdentity(String instance, String tenant, String assetId,
     }
 
     public static boolean isRuntimeModelId(String modelId) {
-        return modelId != null && modelId.matches("cloud_[0-9a-f]{64}");
+        if (modelId == null || modelId.length() != 70 || !modelId.startsWith("cloud_")) return false;
+        for (int i = 6; i < 70; i++) {
+            char c = modelId.charAt(i);
+            if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
+        }
+        return true;
     }
 
     private static String segment(String value, String name) {

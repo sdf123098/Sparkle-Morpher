@@ -148,27 +148,28 @@ public class ModernPlayerModelScreen extends Screen {
     private long cardFrameNanos;
     private int cardPageVisibleCount;
     private long nextLocalWarmup;
-    private String warmingLocalCard;
+    private final LocalPreviewSchedule localPreviews = new LocalPreviewSchedule();
     private final Set<String> warmedCards = new java.util.HashSet<>();
     private List<String> localPage = List.of();
 
     private void warmLocalCards(List<ModelEntry> entries, int start, int count) {
         if (STATE.modelSource != ModelPanelState.ModelSource.LOCAL || count <= 0) return;
         if (cardFrameNanos < nextLocalWarmup) return;
-        nextLocalWarmup = cardFrameNanos + 250_000_000L;
+        nextLocalWarmup = cardFrameNanos + 125_000_000L;
         var visible = entries.subList(start, start + count).stream()
                 .filter(e -> !e.folder() && !e.locked() && !e.modelId().isBlank())
                 .map(ModelEntry::modelId).toList();
         if (!visible.equals(localPage)) {
             localPage = visible;
+            localPreviews.pageChanged(cardFrameNanos);
             warmedCards.clear();
             return;
         }
-        if (controller.previewInFlight(warmingLocalCard)) return;
+        if (!localPreviews.ready(cardFrameNanos, controller.previewInFlight(localPreviews.active()), false)) return;
         for (String id : visible) {
             if (!controller.localCardSource(id) || !warmedCards.add(id)
                     || controller.residentAssemblyOrNull(id) != null) continue;
-            warmingLocalCard = id;
+            localPreviews.started(id, cardFrameNanos);
             controller.requestPreviewLoad(id);
             break;
         }
@@ -1620,7 +1621,18 @@ public class ModernPlayerModelScreen extends Screen {
         boolean folder = entry.folder(), locked = !folder && entry.locked();
         if (!folder && !locked && !entry.modelId().isBlank()
                 && this.cardHoverGate.update(entry.modelId(), hover, System.nanoTime())) {
-            this.controller.requestPreviewLoad(entry.modelId());
+            String id = entry.modelId();
+            if (!controller.localCardSource(id)) {
+                controller.requestPreviewLoad(id);
+            } else if (controller.residentAssemblyOrNull(id) == null && !controller.previewInFlight(id)) {
+                if (localPreviews.ready(cardFrameNanos, controller.previewInFlight(localPreviews.active()), true)) {
+                    localPreviews.started(id, cardFrameNanos);
+                    controller.requestPreviewLoad(id);
+                } else {
+                    // Retry only if still hovered. Never queue stale cards across page changes.
+                    cardHoverGate.clear();
+                }
+            }
         }
         var artwork = folder || locked || entry.modelId().isBlank() ? ModelCardArtwork.NONE : modelCardArtwork(entry.modelId());
         int coverH = artwork.coverHeight(ch, ModelPickerLayout.nameBandH(ch));
