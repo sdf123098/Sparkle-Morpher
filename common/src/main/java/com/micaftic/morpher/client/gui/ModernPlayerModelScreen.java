@@ -159,6 +159,10 @@ public class ModernPlayerModelScreen extends Screen {
         var visible = entries.subList(start, start + count).stream()
                 .filter(e -> !e.folder() && !e.locked() && !e.modelId().isBlank())
                 .map(ModelEntry::modelId).toList();
+        // A cached static card may never request a render refresh on reopen.
+        for (String id : visible) {
+            if (controller.residentAssemblyOrNull(id) != null) controller.markModelUsed(id);
+        }
         if (!visible.equals(localPage)) {
             localPage = visible;
             localPreviews.pageChanged(cardFrameNanos);
@@ -167,7 +171,7 @@ public class ModernPlayerModelScreen extends Screen {
         }
         if (!localPreviews.ready(cardFrameNanos, controller.previewInFlight(localPreviews.active()), false)) return;
         for (String id : visible) {
-            if (!controller.localCardSource(id) || !warmedCards.add(id)
+            if (!controller.localCardSource(id) || controller.previewInFlight(id) || !warmedCards.add(id)
                     || controller.residentAssemblyOrNull(id) != null) continue;
             localPreviews.started(id, cardFrameNanos);
             var page = localPage;
@@ -3434,7 +3438,7 @@ public class ModernPlayerModelScreen extends Screen {
             setStatus(Component.translatable("gui.sparkle_morpher.model_panel.model_locked"), ChatFormatting.YELLOW);
             return;
         }
-        ModelAssembly assembly = this.controller.assemblyOrNull(entry.modelId());
+        ModelAssembly assembly = this.controller.selectedAssemblyOrNull(entry.modelId());
         if (assembly == null) {
             this.pendingModelApplyId = entry.modelId();
             setStatus(Component.translatable("gui.sparkle_morpher.model_panel.loading_model"), ChatFormatting.YELLOW);

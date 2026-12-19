@@ -119,27 +119,38 @@ public final class RibbonPhysicsRuntime {
     public static @Nullable RibbonPhysicsRuntime install(
             @Nullable HostAnimatable<?> owner,
             @Nullable PoseAnimationLibrary library,
-            @Nullable Skeleton skeleton) {
+            @Nullable Skeleton skeleton, @Nullable RibbonPhysicsRuntime previous) {
         if (owner == null || library == null) {
             return null;
         }
         String identity = identityOf(owner);
         RibbonPhysicsSpec spec = cachedSpec(owner, library, skeleton, identity);
-        if (!spec.enabled()) {
-            return null;
-        }
+        var runtime = bind(owner, spec, previous);
+        if (runtime == null || runtime == previous) return runtime;
         YesSteveModel.LOGGER.info(
                 "[SM-PHYSICS] YSM-native ribbon channels are now solved by the host spring solver "
-                        + "(model={} channels={} chains={} chainBones={} springs={} maxChain={}): "
+                        + "(model={} owner={} solver={} channels={} chains={} chainBones={} springs={} maxChain={}): "
                         + "these bones no longer stay at bind pose",
-                identity, spec.channelCount(), spec.chainCount(), spec.chainBoneCount(),
+                identity, System.identityHashCode(owner), System.identityHashCode(runtime.solver),
+                spec.channelCount(), spec.chainCount(), spec.chainBoneCount(),
                 spec.springCount(), spec.maxChainLength());
-        var runtime = new RibbonPhysicsRuntime(owner, spec);
         runtime.traceBinding("install");
         return runtime;
     }
 
-    /** Only used when refreshing controllers on the same entity, model and library. */
+    static @Nullable RibbonPhysicsRuntime bind(HostAnimatable<?> owner, RibbonPhysicsSpec spec,
+                                              @Nullable RibbonPhysicsRuntime previous) {
+        if (owner instanceof com.micaftic.morpher.client.entity.IPreviewAnimatable || !spec.enabled()) {
+            return null;
+        }
+        // A reassembled pack may have a new library but the exact same cached spec.
+        if (previous != null && previous.owner == owner && previous.spec == spec) {
+            return previous.rebindPose();
+        }
+        return new RibbonPhysicsRuntime(owner, spec);
+    }
+
+    /** Rebind only for the same owner and library or identical cached physics spec. */
     public synchronized RibbonPhysicsRuntime rebindPose() {
         this.boundPose = null;
         java.util.Arrays.fill(this.boundBones, null);
