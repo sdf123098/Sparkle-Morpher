@@ -122,6 +122,19 @@ class ModelScenePoseTrackedLocatorTest {
     }
 
     @Test
+    void borrowedVectorsMatchPoseWriteAndDoNotAliasTheScene() {
+        var scene = new ModelScenePose(model());
+        var target = BonePose.identity(2);
+        var positions = target.translations();
+        positions[0] = 0.5f;
+        scene.writePoseVectors(target, target.rotations(), positions, target.scales());
+        positions[0] = 0f;
+        assertEquals(-8f, scene.getMatrixData()[3], 0f);
+        scene.writeBonePose(target);
+        assertEquals(0f, scene.getMatrixData()[3], 0f);
+    }
+
+    @Test
     void markingAnAbsentBoneNameIsIgnored() {
         ModelScenePose pose = new ModelScenePose(model());
         pose.markTrackedLocators(List.of("", "   ", "missing"));
