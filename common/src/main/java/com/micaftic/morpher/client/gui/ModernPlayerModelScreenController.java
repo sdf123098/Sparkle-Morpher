@@ -596,20 +596,27 @@ public final class ModernPlayerModelScreenController {
     }
 
     public Set<String> availableModelIds() {
+        var preferences = com.micaftic.morpher.client.LocalDisplayPreferences.snapshot();
         return ClientModelManager.getAvailableModelIds().stream()
                 .filter(modelId -> !CloudAssetIdentity.isRuntimeModelId(modelId))
-                .filter(modelId -> com.micaftic.morpher.client.LocalDisplayPreferences.snapshot().visible(modelId))
+                .filter(modelId -> preferences.visible(modelId))
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     public int availableModelCount() {
-        return availableModelIds().size();
+        var preferences = com.micaftic.morpher.client.LocalDisplayPreferences.snapshot();
+        int count = 0;
+        for (String id : ClientModelManager.getAvailableModelIds()) {
+            if (!CloudAssetIdentity.isRuntimeModelId(id) && preferences.visible(id)) count++;
+        }
+        return count;
     }
 
     public Map<String, ModelAssembly> modelAssemblyMap() {
+        var preferences = com.micaftic.morpher.client.LocalDisplayPreferences.snapshot();
         return ClientModelManager.getModelAssemblyMap().entrySet().stream()
                 .filter(entry -> !CloudAssetIdentity.isRuntimeModelId(entry.getKey()))
-                .filter(entry -> com.micaftic.morpher.client.LocalDisplayPreferences.snapshot().visible(entry.getKey()))
+                .filter(entry -> preferences.visible(entry.getKey()))
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 

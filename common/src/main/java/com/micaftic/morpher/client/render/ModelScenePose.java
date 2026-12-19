@@ -183,22 +183,37 @@ public final class ModelScenePose {
 
     /** Writes a {@code spm-core} {@link BonePose} into the flat matrix buffer (radians + YSM pixel units). */
     public void writeBonePose(BonePose pose) {
-        this.drivenRotationBones.clear();
         if (pose == null) {
+            this.drivenRotationBones.clear();
+            metadataSource = null;
             for (ModelBoneView view : this.orderedBones) {
                 view.resetToBind();
             }
             reapplyTrackedLocators();
             return;
         }
+        writePoseVectors(pose, pose.rotations(), pose.translations(), pose.scales());
+    }
+
+    private BonePose metadataSource;
+    private boolean[] cachedHidden, cachedChildrenHidden;
+    private int[] cachedColors, cachedGlow;
+
+    /** Consumes borrowed vectors immediately. Visibility and glow follow the target pose. */
+    public void writePoseVectors(BonePose pose, float[] rot, float[] pos, float[] scale) {
+        this.drivenRotationBones.clear();
         int count = Math.min(this.orderedBones.size(), pose.boneCount());
-        float[] rot = pose.rotations();
-        float[] pos = pose.translations();
-        float[] scale = pose.scales();
-        boolean[] ownHidden = pose.ownHidden();
-        int[] colors = pose.colorsRgba();
-        boolean[] childrenHidden = pose.childrenHidden();
-        int[] glow = pose.glow();
+        if (metadataSource != pose) {
+            cachedHidden = pose.ownHidden();
+            cachedChildrenHidden = pose.childrenHidden();
+            cachedColors = pose.colorsRgba();
+            cachedGlow = pose.glow();
+            metadataSource = pose;
+        }
+        boolean[] ownHidden = cachedHidden;
+        boolean[] childrenHidden = cachedChildrenHidden;
+        int[] colors = cachedColors;
+        int[] glow = cachedGlow;
         List<BuiltModel.BakedBone> bakedBones = this.geoModel.bakedBones;
         for (int i = 0; i < count; i++) {
             int v = i * 3;

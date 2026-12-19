@@ -436,14 +436,14 @@ public final class AnimationProgramAnalyzer {
 
             List<HostMolangScript> poses = new ArrayList<>();
             for (Site site : sites) {
-                boolean own = site.animation == animation && site.timeline;
+                if (site.animation == animation && site.timeline) continue;
                 boolean dependent = intersects(merged.writes, site.facts.reads)
                         || intersects(merged.writes, site.facts.writes)
                         || intersects(merged.nodes, site.facts.physicsNodes);
-                if (site.facts.unknownEffect && !own) {
+                if (site.facts.unknownEffect) {
                     reasons.add(site.resource + ": unknown effects prevent proving ownership");
                 }
-                if (!dependent || own) {
+                if (!dependent) {
                     continue;
                 }
                 if (!site.control && site.animation != animation) {
@@ -644,7 +644,14 @@ public final class AnimationProgramAnalyzer {
     }
 
     private static boolean intersects(Set<String> a, Set<String> b) {
-        return a.stream().anyMatch(b::contains);
+        // This runs for every candidate/site pair, often with empty dependency sets.
+        if (a.isEmpty() || b.isEmpty()) return false;
+        Set<String> smaller = a.size() <= b.size() ? a : b;
+        Set<String> larger = smaller == a ? b : a;
+        for (String symbol : smaller) {
+            if (larger.contains(symbol)) return true;
+        }
+        return false;
     }
 
     private static boolean constantOne(HostMolangScript value) {
