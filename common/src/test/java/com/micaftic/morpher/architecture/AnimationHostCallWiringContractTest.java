@@ -39,7 +39,7 @@ class AnimationHostCallWiringContractTest {
         assertTrue(processor.contains("prefetchKnownCalls();"),
                 "initModel must prefetch host calls after rebuildRuntimeControllers()");
         assertTrue(processor.contains("addPrefetchedCalls(AnimationProgramAnalyzer.literalCalls("),
-                "prefetch must fill knownCallRequests through the shared AST scan, not a new regex pass");
+                "prefetch must fill knownCallRequests through the Core summary, not a new regex pass");
         assertTrue(processor.contains("KNOWN_CALL_LIMIT = 3000"),
                 "the cross-frame call table must stay well under MolangBindings' 4096 cap, which counts "
                         + "values + calls + dynamicCalls together; 4096 here crashed every world join on 26.2");
@@ -78,5 +78,15 @@ class AnimationHostCallWiringContractTest {
                 "a controller state entry with a blank clip name can only resolve to the empty pose");
         assertTrue(mapper.contains("blankEntries.add("),
                 "skipped blank entries must be counted once per model");
+    }
+
+    @Test
+    void hostDelegatesStaticSemanticsToCore() throws IOException {
+        String adapter = RepoSourceLookup.readSource(
+                "com/micaftic/morpher/client/animation/molang/AnimationProgramAnalyzer.java");
+        assertTrue(adapter.contains("dev.spm.core.scene.program.AnimationProgramAnalyzer.bind("));
+        assertTrue(adapter.contains("script.analysis().literalCalls(scope)"));
+        assertFalse(adapter.contains("ExprParser") || adapter.contains("parsePrimary")
+                || adapter.contains("CORE_NATIVE_CALLS") || adapter.contains("definiteOverwrites"));
     }
 }

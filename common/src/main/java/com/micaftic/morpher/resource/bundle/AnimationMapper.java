@@ -44,15 +44,17 @@ public final class AnimationMapper {
                     warnBezierIfDebug(rba.scale);
                 }
             }
+            int timelineStart = parsed.size();
             if (ra.timelineEvents != null) {
                 for (RawYsmModel.RawTimelineEvent rte : ra.timelineEvents) {
                     parsed.addAll(parse(rte.events, mergeMultilineExpr));
                 }
             }
+            int timelineEnd = parsed.size();
             if (ra.blendWeight instanceof String weightExpr && !weightExpr.isBlank()) {
                 parsed.add(parse(weightExpr));
             }
-            result.put(ra.name, new ClipSpec(ra.name, ra, parsed, null, false, false));
+            result.put(ra.name, new ClipSpec(ra.name, ra, parsed, null, false, false, timelineStart, timelineEnd));
         }
         return result;
     }
