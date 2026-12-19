@@ -271,7 +271,7 @@ public final class Blaze3DRenderPath {
         return new BoneBindings(slices, uploadedBytes);
     }
 
-    public static final class PreparedDraw implements AutoCloseable {
+    public static final class PreparedDraw implements Blaze3DGpuDraw {
         private final Blaze3DModelMesh mesh;
         private final BoneBindings bindings;
         private final boolean[] hiddenBones;

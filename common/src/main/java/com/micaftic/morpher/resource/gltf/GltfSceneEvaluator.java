@@ -517,7 +517,11 @@ public final class GltfSceneEvaluator {
         public int sceneIndex() { return sceneIndex; }
         public int animationIndex() { return animationIndex; }
         public float timeSeconds() { return timeSeconds; }
+        public boolean hasCoreMorphVertices() { return coreMorphVertices != null; }
         public Matrix4f worldMatrix(int nodeIndex) { return new Matrix4f(worldMatrices[nodeIndex]); }
+        public Matrix4f borrowWorldMatrix(int nodeIndex) {
+            return nodeIndex >= 0 && nodeIndex < worldMatrices.length ? worldMatrices[nodeIndex] : null;
+        }
     }
 
     public record Vertex(float x, float y, float z, float normalX, float normalY, float normalZ,
