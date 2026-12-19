@@ -311,14 +311,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.library = library != null
                 ? library
                 : HostAnimationAssets.compileLibrary("ysm:empty", List.of(), this.skeleton, this.bindPose);
-        boolean cardPreview = isCardPreview();
-        // 装配期一次：把作者写在包里的丝带/发丝物理参数读成 spec 并建求解器。没有这类通道时返回
-        // null，此后每帧只多一次判空（不分配、不遍历）。模型切换/重载会走到这里 → 状态必然换新。
-        // 卡片预览跳过世界态丝带物理，保留预并行动画与主封面姿势。
-        this.ribbonPhysicsRuntime = cardPreview ? null
+        // Both card and detail previews use a dummy player. Only a world owner integrates motion.
+        this.ribbonPhysicsRuntime = this.animatable instanceof com.micaftic.morpher.client.entity.IPreviewAnimatable
+                ? null
                 : previous != null && previous.library() == this.library ? previous.runtime().rebindPose()
                 : com.micaftic.morpher.client.animation.ribbon.RibbonPhysicsRuntime
-                        .install(this.animatable, this.library, this.skeleton);
+                        .install(this.animatable, this.library, this.skeleton,
+                                previous == null ? null : previous.runtime());
 
         // YSM keeps one MolangMemory per animatable (AnimationProcessor.java:44,
         // tickAnimation:58-83 用它造唯一 MolangContext 串行喂所有 controller)，所以 `v.*` 是实体级：

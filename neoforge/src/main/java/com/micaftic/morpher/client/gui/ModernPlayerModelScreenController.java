@@ -624,6 +624,10 @@ public final class ModernPlayerModelScreenController {
         return ClientModelManager.getModelContext(modelId);
     }
 
+    public ModelAssembly selectedAssemblyOrNull(String modelId) {
+        return ClientModelManager.selectedAssemblyOrNull(modelId);
+    }
+
     public ModelAssembly assemblyOrNull(String modelId) {
         return ClientModelManager.getModelContext(modelId).orElse(null);
     }

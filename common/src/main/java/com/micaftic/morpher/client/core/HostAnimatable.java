@@ -557,7 +557,7 @@ public abstract class HostAnimatable<TEntity extends Entity> {
     }
 
     public void initAnimationControllers(@NotNull BuiltModel model, Map<String, List<HostMolangScript>> eventScripts) {
-        initAnimationControllers(model, eventScripts, null);
+        initAnimationControllers(model, eventScripts, this.animationProcessor.ribbonForRefresh());
     }
 
     private void initAnimationControllers(BuiltModel model, Map<String, List<HostMolangScript>> eventScripts,
