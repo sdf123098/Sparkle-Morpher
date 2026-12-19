@@ -95,8 +95,8 @@ public final class Blaze3DRenderPath {
         }
     }
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
-    private static final List<PreparedDraw> SOLID_DRAWS = new ArrayList<>();
-    private static final List<PreparedDraw> TRANSLUCENT_DRAWS = new ArrayList<>();
+    private static final List<Blaze3DGpuDraw> SOLID_DRAWS = new ArrayList<>();
+    private static final List<Blaze3DGpuDraw> TRANSLUCENT_DRAWS = new ArrayList<>();
     private static final AtomicBoolean warnedUnavailable = new AtomicBoolean(false);
     private static final AtomicBoolean warnedRuntimeFailure = new AtomicBoolean(false);
     private static final AtomicBoolean warnedPrepareFailure = new AtomicBoolean(false);
@@ -267,15 +267,7 @@ public final class Blaze3DRenderPath {
                     scissor == null ? 0 : scissor.x(), scissor == null ? 0 : scissor.y(),
                     scissor == null ? 0 : scissor.width(), scissor == null ? 0 : scissor.height());
 
-            List<PreparedDraw> queue = translucentTexture ? TRANSLUCENT_DRAWS : SOLID_DRAWS;
-            // 兜底：某一帧的 flush 没跑到（异常/取消）时不要让队列无限增长并沿用过期骨缓冲。
-            if (queue.size() >= MAX_QUEUED_DRAWS) {
-                if (warnedStaleTransform.compareAndSet(false, true)) {
-                    GpuDebugLog.warn("Blaze3D draw queue exceeded {} entries; dropping stale draws", MAX_QUEUED_DRAWS);
-                }
-                queue.clear();
-            }
-            queue.add(draw);
+            enqueueDraw(translucentTexture, draw);
             return true;
         } catch (Throwable t) {
             // 与 flush 的告警分开：共用同一个 flag 会让后发生的那一类完全不打印，
@@ -291,6 +283,20 @@ public final class Blaze3DRenderPath {
         return translucent
                 ? Blaze3DBoneSkinPipeline.TRANSLUCENT_PIPELINE
                 : Blaze3DBoneSkinPipeline.PIPELINE;
+    }
+
+    static void enqueueDraw(boolean translucent, Blaze3DGpuDraw draw) {
+        if (draw == null) {
+            return;
+        }
+        List<Blaze3DGpuDraw> queue = translucent ? TRANSLUCENT_DRAWS : SOLID_DRAWS;
+        if (queue.size() >= MAX_QUEUED_DRAWS) {
+            if (warnedStaleTransform.compareAndSet(false, true)) {
+                GpuDebugLog.warn("Blaze3D draw queue exceeded {} entries; dropping stale draws", MAX_QUEUED_DRAWS);
+            }
+            queue.clear();
+        }
+        queue.add(draw);
     }
 
     /** solid 阶段末尾 flush（{@code FeatureRenderDispatcher.renderSolidFeatures} RETURN）。 */
@@ -310,7 +316,7 @@ public final class Blaze3DRenderPath {
         flush(TRANSLUCENT_DRAWS, "translucent");
     }
 
-    private static void flush(List<PreparedDraw> queue, String label) {
+    private static void flush(List<Blaze3DGpuDraw> queue, String label) {
         if (queue.isEmpty()) {
             return;
         }
@@ -335,7 +341,7 @@ public final class Blaze3DRenderPath {
             int drawn = 0;
             try (RenderPass pass = device.createCommandEncoder().createRenderPass(
                     () -> label, color, java.util.OptionalInt.empty(), depth, OptionalDouble.empty())) {
-                for (PreparedDraw draw : queue) {
+                for (Blaze3DGpuDraw draw : queue) {
                     if (draw.drawInto(pass)) {
                         drawn++;
                     }
@@ -470,7 +476,7 @@ public final class Blaze3DRenderPath {
     }
 
     /** 一帧内某个模型的一次 draw。 */
-    private static final class PreparedDraw {
+    private static final class PreparedDraw implements Blaze3DGpuDraw {
         private final Blaze3DModelMesh mesh;
         private final GpuBuffer[] bonePages;
         private final boolean[] hiddenBones;
@@ -514,7 +520,8 @@ public final class Blaze3DRenderPath {
         }
 
         /** @return true 表示这一 draw 至少发出了一次 drawIndexed */
-        boolean drawInto(RenderPass pass) {
+        @Override
+        public boolean drawInto(RenderPass pass) {
             pass.setPipeline(pipeline);
             if (scissorEnabled && scissorWidth > 0 && scissorHeight > 0) {
                 pass.enableScissor(scissorX, scissorY, scissorWidth, scissorHeight);

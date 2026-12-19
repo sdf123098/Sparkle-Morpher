@@ -48,7 +48,7 @@ public final class Blaze3DBoneSkinPipeline {
             VertexFormatElement.register(7, 0, VertexFormatElement.Type.UINT, false, 1);
     private static final VertexFormatElement CULLABLE =
             VertexFormatElement.register(8, 0, VertexFormatElement.Type.UINT, false, 1);
-    private static final VertexFormatElement NORMAL_SNORM8 =
+    static final VertexFormatElement NORMAL_SNORM8 =
             VertexFormatElement.register(9, 0, VertexFormatElement.Type.BYTE, true, 4);
 
     /**
