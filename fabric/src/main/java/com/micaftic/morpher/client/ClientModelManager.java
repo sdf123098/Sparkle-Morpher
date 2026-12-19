@@ -93,80 +93,36 @@ import java.util.zip.ZipFile;
 public class ClientModelManager {
 
 
-    private static final int MODEL_PARSE_THREAD_COUNT = 2;
-    private static final int MODEL_PARSE_QUEUE_CAPACITY = 8;
     private static final int MODEL_PARSE_MEMORY_BUDGET_MIB = 256;
     private static final Object MODEL_RUNTIME_STOP_LOCK = new Object();
-    private static final AtomicInteger MODEL_PARSE_THREAD_IDS = new AtomicInteger(1);
-    private static final Semaphore MODEL_PARSE_SLOTS = new Semaphore(MODEL_PARSE_THREAD_COUNT + MODEL_PARSE_QUEUE_CAPACITY, true);
     private static final Semaphore MODEL_PARSE_MEMORY = new Semaphore(MODEL_PARSE_MEMORY_BUDGET_MIB, true);
     private static final com.micaftic.morpher.core.model.lifecycle.ModelDecodeAdmission MODEL_DECODE_ADMISSION =
             new com.micaftic.morpher.core.model.lifecycle.ModelDecodeAdmission();
     static final AtomicInteger MODEL_TASK_GENERATION = new AtomicInteger(0);
-    private static final ThreadPoolExecutor modelTaskDispatcher = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-            new LinkedBlockingQueue<>(256), r -> {
-        Thread t = new Thread(r, "SM-Model-Dispatch");
-        t.setDaemon(true);
-        return t;
-    });
-    private static final ThreadPoolExecutor modelPhraseExecutor = new ThreadPoolExecutor(MODEL_PARSE_THREAD_COUNT, MODEL_PARSE_THREAD_COUNT, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(MODEL_PARSE_QUEUE_CAPACITY),
-            r -> {
-                Thread t = new Thread(r, "SM-Model-Parse-" + MODEL_PARSE_THREAD_IDS.getAndIncrement());
-                t.setDaemon(true);
-                return t;
-            }
-    );
+    private static final ModelTaskQueue MODEL_TASKS = new ModelTaskQueue();
 
     static void submitModelTask(Runnable task) {
         submitModelTask(task, () -> { });
     }
 
     static void submitModelTask(Runnable task, Runnable onDiscard) {
+        submitModelTask(null, null, task, onDiscard, onDiscard);
+    }
+
+    private static void submitModelTask(String key, java.util.function.BooleanSupplier visible,
+                                        Runnable task, Runnable stale, Runnable onDiscard) {
         int generation = MODEL_TASK_GENERATION.get();
-        java.util.concurrent.atomic.AtomicBoolean discardSettled = new java.util.concurrent.atomic.AtomicBoolean();
-        Runnable settleDiscard = () -> {
-            if (discardSettled.compareAndSet(false, true)) onDiscard.run();
-        };
-        try {
-            modelTaskDispatcher.execute(() -> {
-            boolean acquired = false;
-            try {
-                MODEL_PARSE_SLOTS.acquire();
-                acquired = true;
-                if (generation != MODEL_TASK_GENERATION.get()) {
-                    settleDiscard.run();
-                    return;
-                }
-                modelPhraseExecutor.execute(() -> {
-                    try {
-                        if (generation == MODEL_TASK_GENERATION.get()) {
-                            MODEL_DECODE_ADMISSION.run(() -> {
-                                if (generation == MODEL_TASK_GENERATION.get()) task.run();
-                                else settleDiscard.run();
-                            });
-                        } else {
-                            settleDiscard.run();
-                        }
-                    } finally {
-                        MODEL_PARSE_SLOTS.release();
-                    }
-                });
-                acquired = false;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                settleDiscard.run();
-            } catch (RejectedExecutionException e) {
-                YesSteveModel.LOGGER.warn("[SM] Model parser rejected a queued task", e);
-                settleDiscard.run();
-            } finally {
-                if (acquired) {
-                    MODEL_PARSE_SLOTS.release();
-                }
-            }
-            });
-        } catch (RejectedExecutionException e) {
-            YesSteveModel.LOGGER.warn("[SM] Model task dispatcher rejected a queued task", e);
-            settleDiscard.run();
+        if (!MODEL_TASKS.submit(key, visible, () -> MODEL_DECODE_ADMISSION.run(() -> {
+            if (generation == MODEL_TASK_GENERATION.get()) task.run();
+            else onDiscard.run();
+        }), stale)) onDiscard.run();
+    }
+
+    public static ModelAssembly selectedAssemblyOrNull(String id) {
+        synchronized (MODEL_TASKS) {
+            var assembly = getModelContext(id);
+            if (assembly.isEmpty()) MODEL_TASKS.select(LocalModelCatalog.canonicalKey(id));
+            return assembly.orElse(null);
         }
     }
 
@@ -478,7 +434,8 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
         if (source == null || !MODEL_RELOAD_BACKOFF.allows(modelKey, source, System.nanoTime() / 1_000_000L)) return;
         KeyedRequestLeaseRegistry.Lease<String> requestLease = RESIDENCY.cpuReloads().begin(modelKey);
         if (requestLease == null) return;
-        if (lazyModelSources.get(modelKey) != source) {
+        // A previous publication can finish between the initial lookup and lease acquisition.
+        if (lazyModelSources.get(modelKey) != source || residentAssemblyOrNull(modelKey) != null) {
             RESIDENCY.cpuReloads().complete(requestLease);
             return;
         }
@@ -496,13 +453,7 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
                     ignored -> finishCachedModelReload(requestLease, source));
             return;
         }
-        submitModelTask(() -> {
-            // A discarded speculative load is not a parse failure. Release the lease
-            // without penalizing a subsequent explicit apply through the failure backoff.
-            if (visible != null && !visible.getAsBoolean()) {
-                RESIDENCY.cpuReloads().complete(requestLease);
-                return;
-            }
+        submitModelTask(modelKey, visible, () -> {
             try {
                 if (!RESIDENCY.cpuReloads().isCurrent(requestLease) || lazyModelSources.get(modelKey) != source) return;
                 if (source.remote) {
@@ -520,7 +471,7 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
                 // Keep this request in flight until its publication is accepted or discarded.
                 finishCachedModelReload(requestLease, source);
             }
-        }, () -> finishCachedModelReload(requestLease, source));
+        }, () -> RESIDENCY.cpuReloads().complete(requestLease), () -> finishCachedModelReload(requestLease, source));
     }
 
     private static void finishCachedModelReload(KeyedRequestLeaseRegistry.Lease<String> requestLease,
@@ -2153,9 +2104,10 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
 
         @Nullable
         private ModelAssembly requestAndGetFallback() {
-            scheduleCachedModelReload(modelId);
             ModelAssembly loaded = loadedAssembly();
-            return loaded == null ? localModelContext : loaded;
+            if (loaded != null) return loaded;
+            scheduleCachedModelReload(modelId);
+            return localModelContext;
         }
 
         @Override
