@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "メイドの元のモデルに戻す",
   "commands.sparkle_morpher.auth_model.add.info": "プレイヤー '%2$s' にモデル '%1$s' を追加",
   "commands.sparkle_morpher.auth_model.all.info": "プレイヤー '%s' にすべてのモデルを追加",
   "commands.sparkle_morpher.auth_model.clear.info": "プレイヤー '%s' からすべてのモデルを削除",

@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "復侍女本形",
   "commands.sparkle_morpher.auth_model.add.info": "為戲者 '%2$s' 增 '%1$s' 模",
   "commands.sparkle_morpher.auth_model.all.info": "為戲者 '%s' 增諸模",
   "commands.sparkle_morpher.auth_model.clear.info": "除戲者 '%s' 之諸模",

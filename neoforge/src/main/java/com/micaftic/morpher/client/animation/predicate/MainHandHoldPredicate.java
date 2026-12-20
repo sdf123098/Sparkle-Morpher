@@ -14,7 +14,6 @@ import com.micaftic.morpher.client.model.PlayerModelBundle;
 import com.micaftic.morpher.core.api.item.ToolActionBridge;
 import com.micaftic.morpher.core.compat.gun.swarfare.SWarfareCompat;
 import com.micaftic.morpher.core.compat.gun.tacz.TacCompat;
-import com.micaftic.morpher.core.compat.touhoulittlemaid.TouhouLittleMaidCompat;
 import dev.spm.core.scene.CodedLoopMode;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
@@ -63,8 +62,7 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
         if (mainHandItem.is(Items.CROSSBOW) && CrossbowItem.isCharged(mainHandItem)) {
             return IAnimationPredicate.playContinuousAnimation(event, "hold_mainhand:charged_crossbow");
         }
-        boolean flag = TouhouLittleMaidCompat.isMaidSitting(entity);
-        if (isFishing || flag) {
+        if (isFishing) {
             return IAnimationPredicate.playContinuousAnimation(event, "hold_mainhand:fishing");
         }
         ConditionHold conditionHold = event.getAnimatable().getModelConfig().getHoldMainhand();
