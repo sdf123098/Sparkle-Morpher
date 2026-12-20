@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Pulihkan model asli maid",
   "commands.sparkle_morpher.auth_model.add.info": "Tambah '%1$s' model untuk pemain '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Tambahkan semua model untuk pemain '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Hapuskan semua model untuk pemain '%s'",

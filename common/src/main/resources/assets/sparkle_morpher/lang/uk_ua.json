@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Відновити початкову модель покоївки",
   "commands.sparkle_morpher.auth_model.add.info": "Додати модель '%1$s' для гравця '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Додати всі моделі для гравця '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Видалити всі моделі для гравця '%s'",

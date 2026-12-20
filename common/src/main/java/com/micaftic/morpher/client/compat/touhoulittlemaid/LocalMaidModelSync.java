@@ -36,6 +36,11 @@ public final class LocalMaidModelSync {
         if (entity == null || !TouhouLittleMaidCompat.isMaidOwnedBy(entity, client.player))
             throw new IllegalStateException("Only your own loaded maid can be changed");
         var cap = MaidCapability.get(entity).orElseThrow(() -> new IllegalStateException("Maid unavailable"));
+        if ("".equals(model)) {
+            forget(worldKey, id);
+            cap.clearCloudState();
+            return;
+        }
         var selection = new LocalMaidModelStore.Selection(model, texture);
         store().save(worldKey, id, selection);
         context(worldKey);

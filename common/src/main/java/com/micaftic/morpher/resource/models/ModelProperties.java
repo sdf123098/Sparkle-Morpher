@@ -29,8 +29,21 @@ public class ModelProperties {
 
     private final boolean disablePreviewRotation;
 
+    private final boolean guiNoLighting;
+
+    public boolean isGuiNoLighting() {
+        return guiNoLighting;
+    }
+
     public ModelProperties(float heightScale, float widthScale, String defaultTexture, String previewAnimation, OrderedStringMap<String, String> extraAnimation, ExtraAnimationButtons[] extraAnimationButtons, StringMapPair[] extraAnimationClassify,
                            boolean free, boolean renderLayersFirst, boolean disablePreviewRotation) {
+        this(heightScale, widthScale, defaultTexture, previewAnimation, extraAnimation, extraAnimationButtons,
+                extraAnimationClassify, free, renderLayersFirst, disablePreviewRotation, false);
+    }
+
+    public ModelProperties(float heightScale, float widthScale, String defaultTexture, String previewAnimation, OrderedStringMap<String, String> extraAnimation, ExtraAnimationButtons[] extraAnimationButtons, StringMapPair[] extraAnimationClassify,
+                           boolean free, boolean renderLayersFirst, boolean disablePreviewRotation, boolean guiNoLighting) {
+        this.guiNoLighting = guiNoLighting;
         this.heightScale = heightScale;
         this.widthScale = widthScale;
         this.defaultTexture = defaultTexture;
