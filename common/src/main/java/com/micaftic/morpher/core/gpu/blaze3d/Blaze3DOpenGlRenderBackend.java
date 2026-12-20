@@ -3,6 +3,7 @@ package com.micaftic.morpher.core.gpu.blaze3d;
 import com.micaftic.morpher.client.render.BuiltModel;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 import com.micaftic.morpher.core.render.RenderBackend;
+import com.micaftic.morpher.client.renderer.preview.LegacyCardPreviewCache;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -45,7 +46,9 @@ public final class Blaze3DOpenGlRenderBackend implements RenderBackend {
         if (mc == null || mc.gameRenderer == null || mc.getTextureManager() == null) {
             return false;
         }
-        Supplier<ShaderInstance> shaderSupplier = request.translucentTexture()
+        Supplier<ShaderInstance> shaderSupplier = LegacyCardPreviewCache.isUnlit()
+                ? GameRenderer::getRendertypeEntityTranslucentEmissiveShader
+                : request.translucentTexture()
                 ? GameRenderer::getRendertypeEntityTranslucentShader
                 : GameRenderer::getRendertypeEntityCutoutNoCullShader;
         ShaderInstance shader = shaderSupplier.get();
@@ -89,7 +92,7 @@ public final class Blaze3DOpenGlRenderBackend implements RenderBackend {
             RenderSystem.depthMask(true);
             if (request.translucentTexture()) {
                 RenderSystem.enableBlend();
-                RenderSystem.defaultBlendFunc();
+                LegacyCardPreviewCache.setupTranslucency();
             } else {
                 RenderSystem.disableBlend();
             }

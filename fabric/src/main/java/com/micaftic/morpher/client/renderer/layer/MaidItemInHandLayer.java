@@ -5,6 +5,7 @@ import com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability;
 import com.micaftic.morpher.client.renderer.SpmLayerRenderer;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.micaftic.morpher.client.renderer.SpmRenderMath;
+import com.micaftic.morpher.util.ItemTagsConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -62,8 +63,8 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
 
         if (hasDirectHandAnchor(model, arm)) {
             poseStack.pushPose();
-            boolean transformed = applyItemBoneTransform(arm, poseStack, model, item, profile);
-            if (!transformed || profile.usesVanillaUseOrientation()) {
+            boolean hiddenOrEquipment = applyItemBoneTransform(arm, poseStack, model, item, profile);
+            if (!hiddenOrEquipment || profile.usesVanillaUseOrientation()) {
                 applyFallbackHandTransform(poseStack);
             }
             itemRenderer.renderItem(entity, item, displayContext, leftHand,
@@ -80,7 +81,7 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
                     continue;
                 }
                 poseStack.pushPose();
-                if (applyItemBoneTransform(poseStack, chain, profile)) {
+                if (applyItemBoneTransform(poseStack, chain, profile, false)) {
                     applyFallbackHandTransform(poseStack);
                     itemRenderer.renderItem(entity, item, displayContext, leftHand,
                             poseStack, bufferSource, packedLight);
@@ -99,24 +100,26 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
             List<? extends com.micaftic.morpher.client.render.ModelBoneView> swordLocator =
                     arm == HumanoidArm.LEFT ? model.leftSwordBones() : model.rightSwordBones();
             if (swordLocator != null && !swordLocator.isEmpty()) {
-                locator = swordLocator;
+                return applyItemBoneTransform(poseStack, swordLocator, profile, true);
             }
         }
-        return applyItemBoneTransform(poseStack, locator, profile);
+        return applyItemBoneTransform(poseStack, locator, profile, false);
     }
 
     private boolean applyItemBoneTransform(PoseStack poseStack,
                                            List<? extends com.micaftic.morpher.client.render.ModelBoneView> locator,
-                                           HandLocatorProfile profile) {
+                                           HandLocatorProfile profile, boolean ignoreHiddenLastScale) {
         if (locator == null || locator.isEmpty()) {
             return false;
         }
         if (profile.usesEquipmentLocatorTransform()) {
             SpmRenderMath.prepMatrixForEquipmentLocator(poseStack, locator);
-        } else {
-            SpmRenderMath.prepMatrixForLocator(poseStack, locator);
+            return true;
         }
-        return true;
+        // Match the player layer: the locator result reports zero scale, not success.
+        return ignoreHiddenLastScale
+                ? SpmRenderMath.prepMatrixForLocatorIgnoringHiddenLastScale(poseStack, locator)
+                : SpmRenderMath.prepMatrixForLocator(poseStack, locator);
     }
 
     private boolean hasHandAnchor(ModelScenePose model, HumanoidArm arm) {
@@ -136,7 +139,7 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
     }
 
     private boolean isSwordItem(ItemStack item) {
-        return !item.isEmpty() && item.is(ItemTags.SWORDS);
+        return !item.isEmpty() && (item.is(ItemTags.SWORDS) || item.is(ItemTagsConstants.SWORDS));
     }
 
     private void applyFallbackHandTransform(PoseStack poseStack) {

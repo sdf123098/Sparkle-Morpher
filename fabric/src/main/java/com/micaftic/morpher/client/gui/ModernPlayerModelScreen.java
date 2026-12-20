@@ -1013,6 +1013,13 @@ public class ModernPlayerModelScreen extends Screen {
         int detailX = x + modelDetailListW() + 4, gridY = modelGridTop(), gridH = currentModelGridH();
         renderModelSourceTabs(g, mouseX, mouseY, x, y, this.layout.contentWidth - 4);
         responsiveTools.clear();collectingResponsiveToolbar=true;
+        if (modelSelectionTarget != null && stateKeyValue.startsWith("maid:")) {
+            toolbarButton(g, mouseX, mouseY, 0, 0, IconGlyph.CLOSE,
+                    Component.translatable("gui.sparkle_morpher.maid.restore"), false, () -> {
+                        pendingModelApplyId = null;
+                        modelSelectionTarget.accept("", "");
+                    });
+        }
         if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL)renderLocalToolbar(g,mouseX,mouseY,0,0);else renderCloudToolbar(g,mouseX,mouseY,0,0);
         if(modelRightW()==0)toolbarButton(g,mouseX,mouseY,0,0,IconGlyph.MODEL,Component.translatable("gui.sparkle_morpher.ui.preview"),compactPreviewOpen,()->{compactPreviewOpen=!compactPreviewOpen;toolbarOverflowOpen=false;textureMenuOpen=false;setFocused(null);});
         collectingResponsiveToolbar=false;

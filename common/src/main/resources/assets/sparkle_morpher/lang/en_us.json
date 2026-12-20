@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Restore original maid model",
   "gui.sparkle_morpher.settings.cloud.performance": "Performance",
   "gui.sparkle_morpher.settings.cloud.performance.preset": "Client performance preset",
   "gui.sparkle_morpher.settings.cloud.performance.preset.unlimited": "Unlimited",

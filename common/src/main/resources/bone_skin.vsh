@@ -29,6 +29,7 @@ layout(std430, binding = 0) readonly buffer BoneBlock {
 uniform mat4 u_proj;
 uniform vec4 u_color;
 uniform int  u_fogShape;
+uniform bool u_unlit;
 uniform vec3 u_light0;
 uniform vec3 u_light1;
 
@@ -80,7 +81,7 @@ void main() {
     // 柔边贴图在严格 cutout 下被整片丢弃，观感就是「OpenGL 不发光、Vulkan 发光」。
     v_boneGlow = (b.pad1 != 0) ? 1.0 : 0.0;
     bool emissive = (b.pad0 != 0) || (b.pad1 != 0);
-    v_color = emissive ? u_color : minecraft_mix_light(u_light0, u_light1, nrm, u_color);
+    v_color = (emissive || u_unlit) ? u_color : minecraft_mix_light(u_light0, u_light1, nrm, u_color);
     v_vertexDistance = fogDistance(eyePos.xyz, u_fogShape);
     v_packedLight = b.packedLight;
     v_cullable = a_cullable;

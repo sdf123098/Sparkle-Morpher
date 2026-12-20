@@ -386,6 +386,7 @@ public final class CoreModelImporter {
                 new StringMapPair[0],
                 false,
                 false,
+                false,
                 false);
         int bones = geometry == null ? 0 : geometry.bones.size();
         int cubes = 0;

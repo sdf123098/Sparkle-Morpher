@@ -21,7 +21,29 @@ import java.util.LinkedHashMap;
 import java.util.SequencedMap;
 
 /** Local, transparent snapshots: a reused card submits a quad, never the model's mesh/animation. */
-final class LegacyCardPreviewCache {
+public final class LegacyCardPreviewCache {
+    // Render-thread state scoped to the offscreen card pass, including batch flush.
+    private static boolean drawing;
+    private static boolean unlit;
+
+    public static boolean isDrawing() {
+        return drawing;
+    }
+
+    public static boolean isUnlit() {
+        return unlit;
+    }
+
+    public static void setupTranslucency() {
+        if (drawing) {
+            // Preserve coverage for the premultiplied composite, even under translucent filters.
+            RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
+                    GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        } else {
+            RenderSystem.defaultBlendFunc();
+        }
+    }
+
     private static final int MAX_PHYSICAL_SIZE = 256;
     private static final long MAX_RENDER_NANOS_PER_FRAME = 3_000_000L;
     private final PreviewTexturePool<Key, Image> images = new PreviewTexturePool<>(
@@ -149,12 +171,19 @@ final class LegacyCardPreviewCache {
             sharedBuilder = new ByteBufferBuilder(4096);
         }
         MultiBufferSource.BufferSource buffers = MultiBufferSource.immediateWithBuffers(localBuilders, sharedBuilder);
+        boolean previousDrawing = drawing;
+        boolean previousUnlit = unlit;
         try {
+            var properties = entity.getModelAssembly().getModelData().getModelProperties();
+            drawing = true;
+            unlit = properties != null && properties.isGuiNoLighting();
             ModelPreviewRenderer.renderLivingEntityPreview(key.originX, key.originY, key.scale, tick,
                     entity, renderer, key.fixed, key.hide, key.yaw, buffers);
             buffers.endBatch();
             graphics.flush();
         } finally {
+            drawing = previousDrawing;
+            unlit = previousUnlit;
             sharedBuilder.clear();
             for (ByteBufferBuilder builder : localBuilders.values()) {
                 builder.clear();

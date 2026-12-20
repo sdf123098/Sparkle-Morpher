@@ -16,6 +16,7 @@ public final class BoneSkinShader {
     private static int locFogEnd = -1;
     private static int locFogColor = -1;
     private static int locFogShape = -1;
+    static int locUnlit = -1;
     private static int locLight0 = -1;
     private static int locLight1 = -1;
     private static int locAlphaMode = -1;
@@ -49,6 +50,7 @@ public final class BoneSkinShader {
             locFogEnd = GL20.glGetUniformLocation(prog, "u_fogEnd");
             locFogColor = GL20.glGetUniformLocation(prog, "u_fogColor");
             locFogShape = GL20.glGetUniformLocation(prog, "u_fogShape");
+            locUnlit = GL20.glGetUniformLocation(prog, "u_unlit");
             locLight0 = GL20.glGetUniformLocation(prog, "u_light0");
             locLight1 = GL20.glGetUniformLocation(prog, "u_light1");
             locAlphaMode = GL20.glGetUniformLocation(prog, "u_alphaMode");

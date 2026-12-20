@@ -211,7 +211,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      */
     private long lastPreviewWallNanos = -1L;
     private boolean recoveringCard;
-    private boolean authoredDualRig;
+    private boolean largeAuthoredCard;
     private boolean hasAfterFrameHooks;
     private boolean hasPlayerInitScripts;
     private boolean hasSoundOverrideScripts;
@@ -612,12 +612,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.lastPose = null;
         }
         boolean cardPreview = isCardPreview();
-        authoredDualRig = cardPreview && this.skeleton.boneCount() > CardPreviewIsolationPolicy.MAX_LIVE_PREVIEW_BONES
-                && scenePose.hasDualRigCardLayout()
+        largeAuthoredCard = cardPreview && this.skeleton.boneCount() > CardPreviewIsolationPolicy.MAX_LIVE_PREVIEW_BONES
                 && this.animatable instanceof com.micaftic.morpher.client.entity.PlayerPreviewEntity player
-                && player.isLocalCard() && !player.getAnimationStateMachine().getQueuedAnimation().isBlank()
-                && CardPreviewIsolationPolicy.liveCardPreviewEnabled();
-        if (cardPreview && !authoredDualRig && !CardPreviewIsolationPolicy.liveCardPreviewAllowed(this.skeleton.boneCount())) {
+                && CardPreviewIsolationPolicy.largeAuthoredPreviewAllowed(this.skeleton.boneCount(), player.isLocalCard(),
+                        player.getAnimationStateMachine().getQueuedAnimation(), scenePose.hasDualRigCardLayout());
+        if (cardPreview && !largeAuthoredCard && !CardPreviewIsolationPolicy.liveCardPreviewAllowed(this.skeleton.boneCount())) {
             // Default card covers are static: no timeline/physics/effects, no PIP animation work.
             BonePose coverPose = this.lastPose != null ? this.lastPose : this.bindPose;
             if (coverPose != null) {
@@ -1080,7 +1079,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.lastFrameBudgetUsed = 0L;
         int maxAttempts = HostAnimationRecoveryPolicy.maxAttempts(preview);
         boolean cardPreview = isCardPreview();
-        int frameBudgetSteps = authoredDualRig ? CardPreviewIsolationPolicy.LOCAL_DUAL_RIG_STEPS
+        int frameBudgetSteps = largeAuthoredCard ? CardPreviewIsolationPolicy.LOCAL_AUTHORED_STEPS
                 : cardPreview && !recoveringCard ? CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS : FRAME_BUDGET_STEPS;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
             ScriptBudget budget = new ScriptBudget(frameBudgetSteps, FRAME_BUDGET_DEPTH, new CancellationToken());

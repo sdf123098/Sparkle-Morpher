@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Hizmetçinin özgün modelini geri yükle",
   "commands.sparkle_morpher.auth_model.add.info": "'%2$s' oyuncusu için '%1$s' modeli ekle",
   "commands.sparkle_morpher.auth_model.all.info": "'%s' oyuncusu için tüm modelleri ekle",
   "commands.sparkle_morpher.auth_model.clear.info": "'%s' oyuncusu için tüm modelleri kaldır",

@@ -6,6 +6,7 @@ import com.micaftic.morpher.mixin.client.RenderSystemAccessor;
 import com.micaftic.morpher.client.render.RenderContext;
 import com.micaftic.morpher.client.renderer.ExtraPlayerRenderProfiler;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.micaftic.morpher.client.renderer.preview.LegacyCardPreviewCache;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -247,6 +248,7 @@ public final class GpuRenderPath {
 
         if (BoneSkinShader.locFogShape() >= 0) GL20.glUniform1i(BoneSkinShader.locFogShape(), fogShape);
 
+        GL20.glUniform1i(BoneSkinShader.locUnlit, LegacyCardPreviewCache.isUnlit() ? 1 : 0);
         refreshLights();
 
         if (BoneSkinShader.locLight0() >= 0)
@@ -265,7 +267,7 @@ public final class GpuRenderPath {
             if (translucentTexture && mesh.hasTranslucentIndices(renderPartMask)) {
                 RenderSystem.depthMask(false);
                 RenderSystem.enableBlend();
-                RenderSystem.defaultBlendFunc();
+                LegacyCardPreviewCache.setupTranslucency();
                 if (BoneSkinShader.locAlphaMode() >= 0) GL20.glUniform1i(BoneSkinShader.locAlphaMode(), 2);
                 drawMeshParts(mesh, renderPartMask, true);
                 RenderSystem.disableBlend();

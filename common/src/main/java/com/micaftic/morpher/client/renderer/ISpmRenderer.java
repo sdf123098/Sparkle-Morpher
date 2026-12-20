@@ -2,6 +2,7 @@ package com.micaftic.morpher.client.renderer;
 import com.micaftic.morpher.client.render.ModelRendererBridge;
 
 import com.micaftic.morpher.client.renderer.CustomEntityTranslucentRenderType;
+import com.micaftic.morpher.client.renderer.preview.LegacyCardPreviewCache;
 import com.micaftic.morpher.client.core.HostAnimatable;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -57,6 +58,9 @@ public interface ISpmRenderer<T extends HostAnimatable<?>> {
         if (z) {
             if (z3) {
                 return CustomEntityTranslucentRenderType.get(resourceLocation);
+            }
+            if (LegacyCardPreviewCache.isUnlit()) {
+                return CustomEntityTranslucentRenderType.unlitCutout(resourceLocation);
             }
             return RenderType.entityCutoutNoCull(resourceLocation);
         }

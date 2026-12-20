@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Khôi phục mô hình gốc của hầu gái",
   "commands.sparkle_morpher.auth_model.add.info": "Thêm model '%1$s' cho người chơi '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Thêm tất cả model cho người chơi '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Xóa tất cả model cho người chơi '%s'",
