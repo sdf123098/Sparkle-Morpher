@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Restaurar el modelo original de la maid",
   "commands.sparkle_morpher.auth_model.add.info": "Añadir modelo '%1$s' para el jugador '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Añadir modelo para el jugador '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Remover todos los modelos del jugador '%s'",

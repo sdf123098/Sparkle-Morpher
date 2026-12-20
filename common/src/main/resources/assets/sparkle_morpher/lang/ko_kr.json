@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "메이드 기본 모델로 복원",
   "commands.sparkle_morpher.auth_model.add.info": "플레이어 '%2$s'에게 모델 '%1$s'를 추가합니다",
   "commands.sparkle_morpher.auth_model.all.info": "플레이어 '%s' 의 모든 모델을 추가합니다",
   "commands.sparkle_morpher.auth_model.clear.info": "플레이어 '%s' 의 모든 모델을 제거합니다",

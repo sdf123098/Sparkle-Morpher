@@ -120,12 +120,13 @@ public final class CloudEntityModelSync {
         if (kind == CloudEntityProvider.Kind.MAID && !CloudAssetIdentity.isRuntimeModelId(modelId)) {
             try {
                 com.micaftic.morpher.client.compat.touhoulittlemaid.LocalMaidModelSync.select(worldKey, entityId, modelId, textureId);
+                boolean clearRemote = "".equals(modelId) && (ENTRIES.containsKey(entityId) || PUBLICATIONS.containsKey(entityId));
                 mutation++; ENTRIES.remove(entityId); ATTEMPTS.remove(entityId); READY.remove(entityId);
                 APPLY_GUARD.remove(entityId); releaseLease(entityId);
                 CHOICES.put(entityId, ++nextChoice);
                 notify(entityId, "local_applied", name);
-            } catch (Exception failure) { notify(entityId, "local_failed", message(failure)); }
-            return;
+                if (!clearRemote) return;
+            } catch (Exception failure) { notify(entityId, "local_failed", message(failure)); return; }
         }
         if ((!com.micaftic.morpher.core.network.NetworkAccess.allowsCloud() || PrivacyMode.isActive())) { notify(entityId, "privacy"); return; }
         if (kind == CloudEntityProvider.Kind.PLAYER || runtime == null || worldKey == null) {

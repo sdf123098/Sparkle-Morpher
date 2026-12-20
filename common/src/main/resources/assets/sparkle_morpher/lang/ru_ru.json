@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Вернуть исходную модель горничной",
   "commands.sparkle_morpher.auth_model.add.info": "Добавлена модель '%1$s' для игрока '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Добавлены все модели для игрока '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Удалены все модели для игрока '%s'",

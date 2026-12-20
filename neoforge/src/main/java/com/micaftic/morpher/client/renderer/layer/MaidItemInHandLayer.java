@@ -8,6 +8,7 @@ import com.micaftic.morpher.client.render.ModelBoneView;
 import com.micaftic.morpher.client.render.ModelScenePose;
 import com.micaftic.morpher.client.renderer.SpmLayerRenderer;
 import com.micaftic.morpher.client.renderer.SpmRenderMath;
+import com.micaftic.morpher.util.ItemTagsConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -48,8 +49,8 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
         ItemDisplayContext displayContext = arm == HumanoidArm.LEFT ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
         if (hasDirectHandAnchor(model, arm)) {
             poseStack.pushPose();
-            boolean transformed = applyItemBoneTransform(arm, poseStack, model, item, profile);
-            if (!transformed || profile.usesVanillaUseOrientation()) applyFallbackHandTransform(poseStack);
+            boolean hiddenOrEquipment = applyItemBoneTransform(arm, poseStack, model, item, profile);
+            if (!hiddenOrEquipment || profile.usesVanillaUseOrientation()) applyFallbackHandTransform(poseStack);
             renderItem(entity, item, displayContext, poseStack, packedLight);
             poseStack.popPose();
             return;
@@ -58,7 +59,7 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
         for (List<ModelBoneView> chain : chains) {
             if (chain == null || chain.isEmpty()) continue;
             poseStack.pushPose();
-            if (applyItemBoneTransform(poseStack, chain, profile)) {
+            if (applyItemBoneTransform(poseStack, chain, profile, false)) {
                 applyFallbackHandTransform(poseStack);
                 renderItem(entity, item, displayContext, poseStack, packedLight);
             }
@@ -73,17 +74,27 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
 
     private boolean applyItemBoneTransform(HumanoidArm arm, PoseStack poseStack, ModelScenePose model, ItemStack item, HandLocatorProfile profile) {
         List<? extends ModelBoneView> locator = arm == HumanoidArm.LEFT ? model.leftHandBones() : model.rightHandBones();
-        if (profile.usesSpecialHandLocatorSwordAnchor() && !item.isEmpty() && item.is(ItemTags.SWORDS)) {
+        if (profile.usesSpecialHandLocatorSwordAnchor() && !item.isEmpty() && (item.is(ItemTags.SWORDS) || item.is(ItemTagsConstants.SWORDS))) {
             List<? extends ModelBoneView> swordLocator = arm == HumanoidArm.LEFT ? model.leftSwordBones() : model.rightSwordBones();
-            if (swordLocator != null && !swordLocator.isEmpty()) locator = swordLocator;
+            if (swordLocator != null && !swordLocator.isEmpty()) return applyItemBoneTransform(poseStack, swordLocator, profile, true);
         }
-        return applyItemBoneTransform(poseStack, locator, profile);
+        return applyItemBoneTransform(poseStack, locator, profile, false);
     }
 
-    private boolean applyItemBoneTransform(PoseStack poseStack, List<? extends ModelBoneView> locator, HandLocatorProfile profile) {
-        if (locator == null || locator.isEmpty()) return false;
-        if (profile.usesEquipmentLocatorTransform()) SpmRenderMath.prepMatrixForEquipmentLocator(poseStack, locator); else SpmRenderMath.prepMatrixForLocator(poseStack, locator);
-        return true;
+    private boolean applyItemBoneTransform(PoseStack poseStack,
+                                           List<? extends ModelBoneView> locator,
+                                           HandLocatorProfile profile, boolean ignoreHiddenLastScale) {
+        if (locator == null || locator.isEmpty()) {
+            return false;
+        }
+        if (profile.usesEquipmentLocatorTransform()) {
+            SpmRenderMath.prepMatrixForEquipmentLocator(poseStack, locator);
+            return true;
+        }
+        // Match the player layer: the locator result reports zero scale, not success.
+        return ignoreHiddenLastScale
+                ? SpmRenderMath.prepMatrixForLocatorIgnoringHiddenLastScale(poseStack, locator)
+                : SpmRenderMath.prepMatrixForLocator(poseStack, locator);
     }
 
     private boolean hasHandAnchor(ModelScenePose model, HumanoidArm arm) { return hasDirectHandAnchor(model, arm) || hasHandChainAnchor(model, arm); }
