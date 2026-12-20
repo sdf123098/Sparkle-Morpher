@@ -1,9 +1,9 @@
 {
-  "sourceRevision": "c5f86b7636b2e90d2e0d338b543fb58cac619e64",
-  "version": "1.4.7",
-  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/b60222a75e26a8f855e744f33b900deb4aab595d/",
-  "artifactCommit": "b60222a75e26a8f855e744f33b900deb4aab595d",
-  "manifestSha256": "bfb465bf2cf3d4572bb85b1a57141f0f3ec8eb1f630bd6046804e6a9fb5c7fc8",
+  "sourceRevision": "884641d1b5d305308eb0634a0f4abb31f3b19d8d",
+  "version": "1.4.8",
+  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/84302d7185592234098f3bf622167de1147c559e/",
+  "artifactCommit": "84302d7185592234098f3bf622167de1147c559e",
+  "manifestSha256": "63047a9115b1f0c70791c99a8b96e22c6be415c774e017f0ed9cffcce45dd964",
   "sha256": {
     "acceleration-api": "30463582cfcf933741b679ebc0f174ec5d7d278debfd882aac843b438ef856cd",
     "api": "62d25648e321ce6e873bd91d5a229913861d662aaaa41dad5b5873cdd7e1f736",
@@ -20,7 +20,7 @@
     "parser": "9d7a5e1be3e448af19311ca2c96b278bf895fa36792005aee48d3bb87d7a2515",
     "render-cpu": "15c3d0997dddad1ae97357acdd7e1f6bbc382e7de578202d71ecd43d5b958025",
     "runtime": "56916919a08db29c12fa99f89b18df0cd027e8f6fde807b1b72c2fbd727d4b29",
-    "scene": "57edb13278b6c1a3c9484a4b17c857944bd8c03f47e72c254504ce0fbc58461b",
+    "scene": "3ee6af57a0fd62758d49717d6c8f8674ded1297aa560aa5e3444fcafd6513230",
     "script-lua": "21bf9d7682451cd77bf6d5401fa0d2d6c5ada2a60908cd28657d64b2f70cf062"
   }
 }
