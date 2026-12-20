@@ -468,7 +468,7 @@ class YsmPackRuntimeHarnessTest {
         String cover = raw.properties.previewAnimation;
         boolean cardProbe = System.getenv("SM_PROBE_CARD") != null && cover != null && !cover.isBlank() && library.hasClip(cover);
         boolean dualRig = cardProbe && new com.micaftic.morpher.client.render.ModelScenePose(mainMesh).hasDualRigCardLayout();
-        int frameSteps = dualRig ? com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.LOCAL_DUAL_RIG_STEPS : budgetSteps;
+        int frameSteps = dualRig ? com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.LOCAL_AUTHORED_STEPS : budgetSteps;
         if (cardProbe) {
             probeDefs.add(CodedControllerDefinition.hostDriven("probe.cover", 0.0, false));
             previewCommands.put("probe.cover", new CodedControllerCommand(

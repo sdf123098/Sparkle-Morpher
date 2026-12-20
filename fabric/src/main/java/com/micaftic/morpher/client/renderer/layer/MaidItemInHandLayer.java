@@ -82,7 +82,7 @@ public final class MaidItemInHandLayer extends SpmLayerRenderer<MaidCapability> 
                 }
                 poseStack.pushPose();
                 if (applyItemBoneTransform(poseStack, chain, profile)) {
-                    applyFallbackHandTransform(poseStack);
+                    if (profile.usesVanillaUseOrientation()) applyFallbackHandTransform(poseStack);
                     renderItem(entity, item, displayContext, poseStack, packedLight);
                 }
                 poseStack.popPose();

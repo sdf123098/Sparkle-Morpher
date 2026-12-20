@@ -5,10 +5,17 @@ public final class CardPreviewIsolationPolicy {
     public static final String LIVE_PREVIEW_PROPERTY = "sparkle_morpher.cardPreviewLiveAnimation";
     /** Initial script allowance per card refresh. */
     public static final int CARD_PREVIEW_BUDGET_STEPS = 200_000;
-    // Core 1.4.0 reserves interpreter leases per expression. Dual rigs need a higher
+    // Core 1.4.0 reserves interpreter leases per expression. Large authored cards need a higher
     // ceiling to evaluate visibility channels before the mesh is drawn.
-    public static final int LOCAL_DUAL_RIG_STEPS = 16_000_000;
+    public static final int LOCAL_AUTHORED_STEPS = 16_000_000;
+    // Local previews with an explicit animation can depend on visibility keys to hide props.
+    private static final int MAX_AUTHORED_LOCAL_BONES = 4096;
     public static final int MAX_LIVE_PREVIEW_BONES = 2_048;
+
+    static boolean largeAuthoredPreviewAllowed(int bones, boolean local, String animation, boolean dualRig) {
+        return local && animation != null && !animation.isBlank() && liveCardPreviewEnabled()
+                && bones > MAX_LIVE_PREVIEW_BONES && (bones <= MAX_AUTHORED_LOCAL_BONES || dualRig);
+    }
 
     private CardPreviewIsolationPolicy() {
     }

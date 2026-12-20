@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "取消使用 SPM 模型，還原女僕原模型",
   "gui.sparkle_morpher.settings.cloud.performance": "效能與並行",
   "gui.sparkle_morpher.settings.cloud.performance.preset": "用戶端效能預設",
   "gui.sparkle_morpher.settings.cloud.performance.preset.unlimited": "不限（預設）",

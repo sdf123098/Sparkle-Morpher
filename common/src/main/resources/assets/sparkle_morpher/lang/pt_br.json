@@ -1,4 +1,5 @@
 {
+  "gui.sparkle_morpher.maid.restore": "Restaurar modelo original da empregada",
   "commands.sparkle_morpher.auth_model.add.info": "Adicionar Modelo '%1$s' para o Jogador '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Adicionar Todos os Modelos para o Jogador '%s'",
   "commands.sparkle_morpher.auth_model.clear.info": "Remover Todos os Modelos do Jogador '%s'",
