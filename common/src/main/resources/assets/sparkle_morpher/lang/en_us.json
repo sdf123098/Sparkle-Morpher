@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Choose a player model for the maid",
+  "gui.sparkle_morpher.maid.current": "Current model",
+  "gui.sparkle_morpher.maid.original": "Restore original",
+  "gui.sparkle_morpher.maid.confirm": "Apply",
+  "gui.sparkle_morpher.maid.applied": "Applied",
+  "gui.sparkle_morpher.maid.preview": "Preview",
+  "gui.sparkle_morpher.maid.cloud": "Cloud models",
+  "gui.sparkle_morpher.maid.local": "Local models",
   "gui.sparkle_morpher.maid.restore": "Restore original maid model",
   "gui.sparkle_morpher.settings.cloud.performance": "Performance",
   "gui.sparkle_morpher.settings.cloud.performance.preset": "Client performance preset",

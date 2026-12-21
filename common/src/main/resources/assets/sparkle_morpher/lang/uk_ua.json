@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Модель покоївки",
+  "gui.sparkle_morpher.maid.current": "Поточна",
+  "gui.sparkle_morpher.maid.original": "Відновити",
+  "gui.sparkle_morpher.maid.confirm": "Застосувати",
+  "gui.sparkle_morpher.maid.applied": "Активна",
+  "gui.sparkle_morpher.maid.preview": "Перегляд",
+  "gui.sparkle_morpher.maid.cloud": "Хмара",
+  "gui.sparkle_morpher.maid.local": "Локальні",
   "gui.sparkle_morpher.maid.restore": "Відновити початкову модель покоївки",
   "commands.sparkle_morpher.auth_model.add.info": "Додати модель '%1$s' для гравця '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Додати всі моделі для гравця '%s'",

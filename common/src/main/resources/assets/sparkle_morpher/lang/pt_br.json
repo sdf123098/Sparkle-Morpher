@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Modelo da criada",
+  "gui.sparkle_morpher.maid.current": "Atual",
+  "gui.sparkle_morpher.maid.original": "Restaurar",
+  "gui.sparkle_morpher.maid.confirm": "Aplicar",
+  "gui.sparkle_morpher.maid.applied": "Ativo",
+  "gui.sparkle_morpher.maid.preview": "Prévia",
+  "gui.sparkle_morpher.maid.cloud": "Nuvem",
+  "gui.sparkle_morpher.maid.local": "Local",
   "gui.sparkle_morpher.maid.restore": "Restaurar modelo original da empregada",
   "commands.sparkle_morpher.auth_model.add.info": "Adicionar Modelo '%1$s' para o Jogador '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Adicionar Todos os Modelos para o Jogador '%s'",
