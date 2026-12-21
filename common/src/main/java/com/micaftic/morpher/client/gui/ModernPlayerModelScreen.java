@@ -105,7 +105,12 @@ public class ModernPlayerModelScreen extends Screen {
     private final java.util.List<ResponsiveTool> responsiveTools=new java.util.ArrayList<>();
     private record ResponsiveTool(IconGlyph icon,Component label,boolean selected,Runnable action) {}
     private com.micaftic.morpher.core.gui.ResponsiveUiLayout.Toolbar responsiveToolbar() {
-        return com.micaftic.morpher.core.gui.ResponsiveUiLayout.toolbar(modelListX(),layout.top+32,layout.contentWidth,height,responsiveTools.size());
+        if (maidPicker()) {
+            int size = uiButtonHeight();
+            return new com.micaftic.morpher.core.gui.ResponsiveUiLayout.Toolbar(modelListX(),layout.top+32,modelListW(),
+                    toolbarSearchWidth(),size,size+4,responsiveTools.size(),responsiveTools.size(),false);
+        }
+        return com.micaftic.morpher.core.gui.ResponsiveUiLayout.toolbar(modelListX(),layout.top+32,maidPicker()?modelListW():layout.contentWidth,height,responsiveTools.size());
     }
     private static final Identifier MODEL_PANEL_ICONS = com.micaftic.morpher.core.api.resource.ResourceApi.nativeId(YesSteveModel.MOD_ID, "texture/ui/lucide.png");
     private static final int BG = 0xC0202020;
@@ -505,13 +510,22 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     protected void init() {
-        if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&STATE.selectedModelId.isBlank()&&Minecraft.getInstance().player!=null)PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap->{STATE.selectedModelId=cap.getModelId();STATE.selectedTextureId=cap.getCurrentTextureName();});
+        if (maidPicker() && layout == null) {
+            maidTarget = loadedMaid();
+            STATE.activeTab = ModelPanelState.Tab.MODEL;
+            STATE.secondaryPanel = ModelPanelState.SecondaryPanel.NONE;
+            STATE.multiSelectMode = false;
+            STATE.modelFilter = ModelPanelState.ModelFilter.ALL;
+            STATE.cloudView = ModelPanelState.CloudView.ALL;
+            STATE.selectedModelId = STATE.selectedTextureId = "";
+        }
+        if(!maidPicker()&&STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&STATE.selectedModelId.isBlank()&&Minecraft.getInstance().player!=null)PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap->{STATE.selectedModelId=cap.getModelId();STATE.selectedTextureId=cap.getCurrentTextureName();});
         normalizeCloudSettingsEntry();
         if(STATE.cloudView==ModelPanelState.CloudView.PUBLIC) STATE.cloudView=ModelPanelState.CloudView.ALL;
         clearWidgets();tooltipIdentity="";previewDragging=false;toolbarOverflowOpen=false;compactPreviewOpen=false;sourceTabMenu=false;modelMenuOpen=false;textureMenuOpen=false;
         if (STATE.activeTab == ModelPanelState.Tab.ACCOUNT && (cloudAccountPage == CloudAccountPage.INSTANCES || cloudAccountPage == CloudAccountPage.SCOPES)) cloudAccountPage = CloudAccountPage.ACCOUNT;
         else if (STATE.activeTab == ModelPanelState.Tab.INSTANCE && cloudAccountPage == CloudAccountPage.ACCOUNT) cloudAccountPage = CloudAccountPage.INSTANCES;
-        this.layout = ModelPanelLayout.create(this.width, this.height);
+        this.layout = maidPicker() ? ModelPanelLayout.maid(width,height) : ModelPanelLayout.create(this.width, this.height);
         this.modelSearchBox = null;
         this.cloudSearchBox = null;
         this.resourceSearchBox = null;
@@ -827,8 +841,9 @@ public class ModernPlayerModelScreen extends Screen {
             this.controller.lookupAssembly(pendingId).ifPresent(assembly -> {
                 this.pendingModelApplyId = null;
                 if (pendingId.equals(STATE.selectedModelId)) {
+                    if (maidPicker()) status = Component.empty();
                     STATE.selectedTextureId = selectedTextureOrDefault(assembly);
-                    applyModelAndTexture(pendingId, STATE.selectedTextureId, assembly);
+                    if (!maidPicker()) applyModelAndTexture(pendingId, STATE.selectedTextureId, assembly);
                 }
             });
         }
@@ -854,6 +869,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     @Override
     public void onFilesDrop(List<Path> paths) {
+        if (maidPicker()) return;
         if (paths == null || paths.isEmpty()) {
             return;
         }
@@ -877,8 +893,11 @@ public class ModernPlayerModelScreen extends Screen {
         boolean modal = STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE;
         int mainMouseX = modal ? -1 : mouseX;
         int mainMouseY = modal ? -1 : mouseY;
-        com.micaftic.morpher.core.gui.RoulettePanelStyle.glassPanel(g,this.layout.left,this.layout.top,this.layout.width,this.layout.height);
-        if(!modal)renderTabs(g, mainMouseX, mainMouseY);
+        if (maidPicker()) {
+            roundedSurface(g,layout.left,layout.top-layout.tabHeight,layout.width,layout.height,6,0xFF202020,0xFF888888);
+        } else com.micaftic.morpher.core.gui.RoulettePanelStyle.glassPanel(g,layout.left,layout.top,layout.width,layout.height);
+        if(!modal && maidPicker()) maidHeader(g,mainMouseX,mainMouseY);
+        else if(!modal)renderTabs(g, mainMouseX, mainMouseY);
 
         if (!modal) switch (STATE.activeTab) {
             case MODEL -> renderModelTab(g, mainMouseX, mainMouseY, partialTick);
@@ -958,11 +977,18 @@ public class ModernPlayerModelScreen extends Screen {
         return 0;
     }
 
-    private int modelRightW(){return com.micaftic.morpher.core.gui.ResponsiveUiLayout.inlinePreview(layout.contentWidth,currentModelGridH())?Math.max(24,layout.contentWidth-modelListW()-4):0;}
+    private int modelRightW(){
+        if (maidPicker()) return Math.max(0,layout.contentWidth-modelListW()-4);
+        return com.micaftic.morpher.core.gui.ResponsiveUiLayout.inlinePreview(layout.contentWidth,currentModelGridH())
+                ? Math.max(24,layout.contentWidth-modelListW()-4) : 0;
+    }
 
     private int modelListX(){return this.layout.contentLeft;}
 
-    private int modelListW(){return ModelPickerLayout.listWidth(this.layout.contentWidth,currentModelGridH());}
+    private int modelListW(){
+        if (!maidPicker()) return ModelPickerLayout.listWidth(layout.contentWidth,currentModelGridH());
+        return layout.maidListWidth(currentModelGridH());
+    }
 
     private int modelDetailListW(){return modelListW();}
 
@@ -1017,24 +1043,182 @@ public class ModernPlayerModelScreen extends Screen {
 
     private int secondaryPanelY(){return this.layout.top;}
 
+
+    private boolean maidPicker() {
+        return modelSelectionTarget != null && stateKeyValue.startsWith("maid:");
+    }
+
+    private boolean originalPreview, descending, blockedSelection;
+    private String appliedMaidId = "";
+    private net.minecraft.world.entity.Entity maidTarget;
+
+    private net.minecraft.world.entity.Entity loadedMaid() {
+        var level = Minecraft.getInstance().level;
+        if (level != null) for (var entity : level.entitiesForRendering())
+            if (stateKeyValue.equals("maid:" + entity.getUUID())) return entity;
+        return null;
+    }
+
+    private Component maidText(String key) {
+        return Component.translatable("gui.sparkle_morpher.maid." + key);
+    }
+
+    private void maidHeader(GuiGraphicsExtractor g, int mx, int my) {
+        int x = layout.contentLeft, w = layout.contentWidth - uiButtonHeight()-6;
+        toolbarButton(g,mx,my,x+w+6,layout.top-(layout.tabHeight+uiButtonHeight())/2,
+                IconGlyph.CLOSE,Component.translatable("gui.close"),false,this::onClose);
+        int y = layout.top - (layout.tabHeight + font.lineHeight) / 2;
+        int titleW = w/2-24;
+        drawIcon(g,IconGlyph.MODEL,x,y-3);
+        drawTitle(g,Component.literal(trim(maidText("title").getString(),titleW*4/5)),x+20,y-1);
+        fill(g,x,layout.top-1,layout.contentWidth,1,0x33FFFFFF);
+        fill(g,x,layout.footerTop,layout.contentWidth,1,0x33FFFFFF);
+        if (maidTarget != null) {
+            appliedMaidId = com.micaftic.morpher.core.compat.touhoulittlemaid.MaidCapability.get(maidTarget)
+                    .filter(cap -> cap.isModelActive()).map(cap -> cap.getModelId()).orElse("");
+        }
+        var assembly = controller.residentAssemblyOrNull(appliedMaidId);
+        String name = appliedMaidId.isBlank() ? maidText("original").getString()
+                : assembly == null ? appliedMaidId : displayName(appliedMaidId, assembly);
+        name = trim(name, w / 4);
+        int nx = x + w - font.width(name);
+        drawText(g, Component.literal(name), nx, y);
+        int avatar = Math.min(22,layout.tabHeight-4);
+        int ax = nx-avatar-4, ay = layout.top-(layout.tabHeight+avatar)/2;
+        if (assembly != null && assembly.getPresentationCapabilities().cardPreviewAvailable()
+                && com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.liveCardPreviewEnabled()) {
+            ensureCardPool(2);
+            cardRefreshBudget.beginFrame(System.nanoTime(),2,0);
+            if (!renderCardFigure(g,1,appliedMaidId,assembly,ax,ay,avatar,avatar,false,true))
+                drawIconScaled(g,IconGlyph.USER,ax,ay,avatar);
+        } else drawIconScaled(g,IconGlyph.USER,ax,ay,avatar);
+        String caption = trim(maidText("current").getString(), ax - x - w/2 - 4);
+        drawMuted(g, Component.literal(caption), ax - 4 - font.width(caption), y);
+    }
+
+    private void maidTab(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, boolean local) {
+        boolean active = local == (STATE.modelSource == ModelPanelState.ModelSource.LOCAL);
+        Component label = maidText(local ? "local" : "cloud");
+        if (inside(mx,my,x,y,w,23)) roundedFill(g,x,y,w,23,3,PANEL_HOVER);
+        drawIconScaled(g,local ? IconGlyph.FOLDER : IconGlyph.CLOUD,x+5,y+3,14);
+        drawIconScaled(g,local ? IconGlyph.MODEL : IconGlyph.DOWNLOAD,x+14,y+11,8);
+        drawText(g,Component.literal(trim(label.getString(),w-30)),x+25,y+(21-font.lineHeight)/2);
+        if (active) roundedFill(g,x+2,y+21,w-4,3,1,RED);
+        hit(x,y,w,24,label,()->switchModelSource(local ? ModelPanelState.ModelSource.LOCAL : ModelPanelState.ModelSource.SPM_CLOUD));
+    }
+
+    private void maidBadge(GuiGraphicsExtractor g, String id, int x, int y, int w) {
+        boolean applied = id.equals(appliedMaidId);
+        if (!applied && !id.equals(STATE.selectedModelId)) return;
+        String label = trim(maidText(applied ? "applied" : "preview").getString(), w - 12);
+        roundedFill(g, x + 3, y + 3, font.width(label) + 6, font.lineHeight + 5, 2, applied ? 0xFF34865C : RED);
+        drawText(g, Component.literal(label), x + 6, y + 6);
+    }
+
+    private void maidScroll(GuiGraphicsExtractor g, int x, int y, int h) {
+        int index, count;
+        if (STATE.modelSource == ModelPanelState.ModelSource.LOCAL) {
+            int n = collectModelEntries().size(), w = modelListW();
+            count = gridMode(w,h) == ModelPickerLayout.GridMode.CARDS
+                    ? ModelPickerLayout.cards(w,h,n,denseModelToolbar()).totalPages(n)
+                    : modelListMetrics(w,h,n).maxScroll()+1;
+            index = STATE.modelScroll;
+        } else {
+            var page = cloudGridPage(modelListW(),h);
+            index = STATE.cloudPages.index()+page.scroll();
+            count = index+1+(page.hasNext() || STATE.cloudHasMore ? 1 : 0);
+        }
+        if (count <= 1) return;
+        int thumb = Math.min(h,Math.max(12,h/count));
+        fill(g,x+1,y,2,h,0x33FFFFFF);
+        int offset = (h-thumb)*clamp(index,0,count-1)/(count-1);
+        fill(g,x+1,y+offset,2,thumb,0xBBFFFFFF);
+    }
+
+    private void maidActions(GuiGraphicsExtractor g, int mx, int my) {
+        int x = layout.contentLeft, w = layout.contentWidth;
+        int h = Math.min(layout.footerHeight - 4, Math.max(22, uiButtonHeight()));
+        int y = layout.footerTop + (layout.footerHeight - h) / 2;
+        int bw = Math.min(108, (w - 12) / 3);
+        renderTextButton(g,mx,my,x,y,bw,h,maidText("original"),()->{
+            cloudImportGeneration++;
+            pendingCloudImports.clear();
+            controller.cancelSelection();
+            pendingModelApplyId = null;
+            STATE.selectedModelId = STATE.selectedTextureId = "";
+            status = Component.empty();
+            originalPreview = true;
+        });
+        int right = x + w - bw;
+        renderTextButton(g,mx,my,right-bw-5,y,bw,h,Component.translatable("gui.cancel"),this::onClose);
+        var feedback = com.micaftic.morpher.cloud.client.CloudEntityModelSync.feedback(stateKeyValue);
+        boolean ready = maidTarget != null && !maidTarget.isRemoved() && (feedback == null || !feedback.pending())
+                && (originalPreview || (!blockedSelection && hasSelectedModel() && pendingCloudImports.isEmpty()
+                && controller.residentAssemblyOrNull(STATE.selectedModelId) != null));
+        roundedFill(g,right,y,bw,h,3,ready ? RED : 0x33FFFFFF);
+        drawCentered(g,Component.literal(trim(maidText("confirm").getString(),bw-8)),right+bw/2,
+                UiElementLayout.centeredY(y,h,font.lineHeight),ready ? 0xFFF0F0F0 : MUTED);
+        int space = right - 2*bw - x - 17;
+        if (space > 30) {
+            Component message = feedback != null && (feedback.failed() || feedback.pending()) ? feedback.message() : status;
+            drawMuted(g,Component.literal(trim(message.getString(),space)),x+bw+6,y+(h-font.lineHeight)/2);
+        }
+        if (ready) hit(right,y,bw,h,maidText("confirm"),()->{
+            if (loadedMaid() != maidTarget) return;
+            if (originalPreview) modelSelectionTarget.accept("", "");
+            else applySelectedModel();
+        });
+    }
+
+    private void maidTools(GuiGraphicsExtractor g, int mx, int my) {
+        boolean local = STATE.modelSource == ModelPanelState.ModelSource.LOCAL;
+        toolbarButton(g,mx,my,0,0,descending ? IconGlyph.CHEVRON_DOWN : IconGlyph.UP,
+                Component.translatable("gui.sparkle_morpher.resource_station.sort.name"),descending,()->{
+                    descending = !descending;
+                    STATE.modelScroll = STATE.cloudScroll = 0;
+                });
+        boolean filtered = local ? STATE.modelFilter != ModelPanelState.ModelFilter.ALL : STATE.cloudView == ModelPanelState.CloudView.MINE;
+        toolbarButton(g,mx,my,0,0,IconGlyph.CATEGORY,Component.translatable(local
+                ? "gui.sparkle_morpher.model_panel.filter.local_only" : "gui.sparkle_morpher.model_source.mine"),filtered,()->{
+            if (local) setModelFilter(filtered ? ModelPanelState.ModelFilter.ALL : ModelPanelState.ModelFilter.LOCAL_ONLY);
+            else switchCloudView(filtered ? ModelPanelState.CloudView.ALL : ModelPanelState.CloudView.MINE);
+        });
+    }
+
+    private void iconMark(GuiGraphicsExtractor g, IconGlyph icon, int x, int y, int size) {
+        IconGlyph mark = switch (icon) {
+            case IMPORT -> IconGlyph.DOWNLOAD;
+            case CREATE -> IconGlyph.PLUS;
+            case APPLY -> IconGlyph.SAVE;
+            case RELOAD -> IconGlyph.MODEL;
+            case BACK -> IconGlyph.PREVIOUS;
+            case SITES -> IconGlyph.RESOURCE;
+            case CANCEL -> IconGlyph.MINUS;
+            default -> null;
+        };
+        if (mark == null) return;
+        int side = Math.max(4, size / 2);
+        int dx = x + size - side, dy = y + size - side;
+        roundedFill(g, dx-1, dy-1, side+1, side+1, 1, 0xFF202020);
+        drawIconScaled(g,mark,dx,dy,side);
+    }
+
     private void renderModelTab(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         int x = modelListX(), y = this.layout.top + 4, w = modelListW();
         int detailX = x + modelDetailListW() + 4, gridY = modelGridTop(), gridH = currentModelGridH();
-        renderModelSourceTabs(g, mouseX, mouseY, x, y, this.layout.contentWidth - 4);
+        if (maidPicker()) {
+            int tab = Math.min(106, (w-4)/2);
+            maidTab(g,mouseX,mouseY,x,y,tab,true);
+            maidTab(g,mouseX,mouseY,x+tab+4,y,tab,false);
+        } else renderModelSourceTabs(g, mouseX, mouseY, x, y, this.layout.contentWidth - 4);
         responsiveTools.clear();collectingResponsiveToolbar=true;
-        if (modelSelectionTarget != null && stateKeyValue.startsWith("maid:")) {
-            toolbarButton(g, mouseX, mouseY, 0, 0, IconGlyph.CLOSE,
-                    Component.translatable("gui.sparkle_morpher.maid.restore"), false, () -> {
-                        pendingModelApplyId = null;
-                        modelSelectionTarget.accept("", "");
-                    });
-        }
-        if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL)renderLocalToolbar(g,mouseX,mouseY,0,0);else renderCloudToolbar(g,mouseX,mouseY,0,0);
+        if (maidPicker()) maidTools(g,mouseX,mouseY);
+        else if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL)renderLocalToolbar(g,mouseX,mouseY,0,0);else renderCloudToolbar(g,mouseX,mouseY,0,0);
         if(modelRightW()==0)toolbarButton(g,mouseX,mouseY,0,0,IconGlyph.MODEL,Component.translatable("gui.sparkle_morpher.ui.preview"),compactPreviewOpen,()->{compactPreviewOpen=!compactPreviewOpen;toolbarOverflowOpen=false;textureMenuOpen=false;setFocused(null);});
         collectingResponsiveToolbar=false;
         roundedSurface(g,x,this.layout.top+32,toolbarSearchWidth(),uiButtonHeight(),3,0x0CFFFFFF,0x22FFFFFF);
-        if (modelSearchBox != null) {modelSearchBox.visible=true;modelSearchBox.active=true;modelSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
-        if (cloudSearchBox != null) {cloudSearchBox.visible=true;cloudSearchBox.active=true;cloudSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
+        if (!compactPreviewOpen && modelSearchBox != null) {modelSearchBox.visible=true;modelSearchBox.active=true;modelSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
+        if (!compactPreviewOpen && cloudSearchBox != null) {cloudSearchBox.visible=true;cloudSearchBox.active=true;cloudSearchBox.extractWidgetRenderState(g, mouseX, mouseY, partialTick);}
         int tx = x + toolbarSearchWidth() + 6, ty = this.layout.top + 32;
         if (STATE.modelSource == ModelPanelState.ModelSource.LOCAL) {
 
@@ -1046,13 +1230,19 @@ public class ModernPlayerModelScreen extends Screen {
                 drawMuted(g, Component.literal(trim("/" + STATE.currentPath, Math.max(1, w - 78 - uiButtonHeight()))), x + 74 + uiButtonHeight(), navigationY + (uiButtonHeight() - this.font.lineHeight) / 2);
             }
             renderModelGrid(g, mouseX, mouseY, x, gridY, w, gridH);
-            if(modelRightW()>0)renderModelDetails(g, mouseX, mouseY, detailX, gridY, modelRightW(), modelDetailHeight(), partialTick);
+            if(maidPicker() && modelRightW()>0) maidDetail(g,mouseX,mouseY,detailX,partialTick);
+            else if(modelRightW()>0)renderModelDetails(g, mouseX, mouseY, detailX, gridY, modelRightW(), modelDetailHeight(), partialTick);
         } else {
             renderResponsiveToolbar(g,mouseX,mouseY);
             renderCloudGrid(g, mouseX, mouseY, x, gridY, w, gridH);
-            if(modelRightW()>0)renderCloudDetails(g, mouseX, mouseY, detailX, gridY, modelRightW(), modelDetailHeight(), partialTick);
+            if(maidPicker() && modelRightW()>0) maidDetail(g,mouseX,mouseY,detailX,partialTick);
+            else if(modelRightW()>0)renderCloudDetails(g, mouseX, mouseY, detailX, gridY, modelRightW(), modelDetailHeight(), partialTick);
         }
-        renderModelBottomActions(g, mouseX, mouseY, x, this.height-this.layout.top-(this.width<560?18:this.width<800?20:22)-8, w, gridH);
+        if (maidPicker()) {
+            maidActions(g,mouseX,mouseY);
+            maidScroll(g,x+w,gridY,gridH);
+        }
+        else renderModelBottomActions(g, mouseX, mouseY, x, this.height-this.layout.top-(this.width<560?18:this.width<800?20:22)-8, w, gridH);
         renderSourceTabMenu(g,mouseX,mouseY);
         renderModelMoreMenu(g,mouseX,mouseY);
         renderResponsiveOverflow(g,mouseX,mouseY);
@@ -1062,8 +1252,10 @@ public class ModernPlayerModelScreen extends Screen {
             roundedSurface(g,box.x(),box.y(),box.width(),box.height(),5,0xFF242424,0x55FFFFFF);
             hits.clear();hit(0,0,width,height,Component.empty(),()->{compactPreviewOpen=false;textureMenuOpen=false;});
             hit(box.x(),box.y(),box.width(),box.height(),Component.empty(),()->{});
-            if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL)renderModelDetails(g,mouseX,mouseY,box.x(),box.y(),box.width(),box.height(),partialTick);
+            if (originalPreview) originalMaid(g,box.x(),box.y()+24,box.width(),box.height()-24);
+            else if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL)renderModelDetails(g,mouseX,mouseY,box.x(),box.y(),box.width(),box.height(),partialTick);
             else renderCloudDetails(g,mouseX,mouseY,box.x(),box.y(),box.width(),box.height(),partialTick);
+            if (maidPicker() && !originalPreview) maidZoom(g,mouseX,mouseY,box.x(),box.y(),box.width(),uiButtonHeight()+5);
             toolbarButton(g,mouseX,mouseY,box.right()-uiButtonHeight()-4,box.y()+3,IconGlyph.CLOSE,Component.translatable("gui.back"),false,()->{compactPreviewOpen=false;textureMenuOpen=false;});
         }
     }
@@ -1127,6 +1319,12 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void switchModelSource(ModelPanelState.ModelSource source) {
+        if (maidPicker()) {
+            if (STATE.modelSource == source) return;
+            focusedCloudAssetId = "";
+            originalPreview = false;
+            STATE.selectedModelId = STATE.selectedTextureId = "";
+        }
         if (STATE.modelSource == source && source == ModelPanelState.ModelSource.LOCAL) return;
         if (STATE.modelSource != ModelPanelState.ModelSource.LOCAL) STATE.saveCloudTab();
         STATE.modelSource = source;
@@ -1326,7 +1524,7 @@ public class ModernPlayerModelScreen extends Screen {
         if (drawDownloads(g,mouseX,mouseY,x,y,w,h)) return;
         List<CloudAssetSummary> visible = cloudVisibleEntries();
         if (!this.controller.cloudAvailable()) {
-            renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.cloud.disconnected"),Component.literal(auditString("hardcoded_011")),cloudText("login"),this::openCloudAccount);
+            renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.cloud.disconnected"),Component.literal(auditString("hardcoded_011")),cloudText("login"),maidPicker() ? () -> openCloudManagement(this) : this::openCloudAccount);
             return;
         }
         if (STATE.cloudLoading && visible.isEmpty()) {
@@ -1472,7 +1670,8 @@ public class ModernPlayerModelScreen extends Screen {
 
         cardBorder(g,cx,cy,cw,ch,selected?RED:hover?CARD_NAME_TEXT:0x55FFFFFF);
         var transfer = cloudTransfer(entry);
-        if (!cloudMultiSelectMode && (transfer == null || transfer.metrics().isEmpty())) {
+        if (maidPicker()) maidBadge(g,modelId,cx,cy,cw);
+        else if (!cloudMultiSelectMode && (transfer == null || transfer.metrics().isEmpty())) {
             var label = cloudProgress(entry);
             drawMuted(g,Component.literal(trim(label,cw-10)),cx+4,cy+4);
         }
@@ -1537,6 +1736,7 @@ public class ModernPlayerModelScreen extends Screen {
         if (!this.controller.cloudAvailable()) {
             setStatus(Component.translatable("gui.sparkle_morpher.cloud.disconnected"), ChatFormatting.YELLOW); return;
         }
+        if (maidPicker()) { originalPreview = false; blockedSelection = false; STATE.selectedModelId = STATE.selectedTextureId = ""; }
         focusedCloudAssetId = summary.ref().assetId();
         if (cloudMultiSelectMode) {
             if (!selectedCloudAssetIds.add(summary.ref().assetId())) selectedCloudAssetIds.remove(summary.ref().assetId());
@@ -1595,7 +1795,7 @@ public class ModernPlayerModelScreen extends Screen {
     private void renderModelGrid(GuiGraphicsExtractor g, int mouseX, int mouseY, int x, int y, int w, int h) {
         List<ModelEntry> entries = collectModelEntries();
         if (entries.isEmpty()) {
-            renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.model_panel.no_models"),Component.translatable("gui.sparkle_morpher.model_panel.drop_files_hint"),Component.literal(auditString("hardcoded_015")),()->{STATE.modelSearchText="";STATE.modelFilter=ModelPanelState.ModelFilter.ALL;if(collectModelEntries().isEmpty())openImportPanel();else init();});
+            renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.model_panel.no_models"),Component.translatable("gui.sparkle_morpher.model_panel.drop_files_hint"),Component.literal(auditString("hardcoded_015")),()->{STATE.modelSearchText="";STATE.modelFilter=ModelPanelState.ModelFilter.ALL;if(!maidPicker() && collectModelEntries().isEmpty())openImportPanel();else init();});
             return;
         }
         ModelPickerLayout.GridMode mode = gridMode(w, h);
@@ -1652,7 +1852,7 @@ public class ModernPlayerModelScreen extends Screen {
             int ch = metrics.cellH() - 6;
             boolean selected = STATE.multiSelectMode ? this.selectedModelIds.contains(entry.modelId()) : entry.modelId().equals(STATE.selectedModelId);
             boolean hover = inside(mouseX, mouseY, cx, cy, cw, ch);
-            boolean starred = !entry.folder() && starredModels.contains(entry.modelId());
+            boolean starred = !maidPicker() && !entry.folder() && starredModels.contains(entry.modelId());
             com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedSurface(g, cx, cy, cw, ch, 5, selected ? PANEL_ACTIVE : hover ? PANEL_HOVER : 0x3E30363B, selected ? RED : 0x33FFFFFF);
             int iconY = metrics.dense() ? cy + Math.max(0, (ch - 16) / 2) : cy + 3;
             drawIcon(g, entry.folder() ? IconGlyph.FOLDER : entry.locked() ? IconGlyph.LOCK : IconGlyph.MODEL, cx + 4, iconY);
@@ -1758,7 +1958,8 @@ public class ModernPlayerModelScreen extends Screen {
         boolean starred = !folder && starredModels.contains(entry.modelId());
         boolean locked = !folder && entry.locked();
         renderStandardModelCardFace(g, entry, slot, cx, cy, cw, ch, hover, selected, null);
-        if (!folder && !locked) {
+        if (maidPicker() && !folder) maidBadge(g,entry.modelId(),cx,cy,cw);
+        else if (!folder && !locked) {
             if (selected || multiSelected) drawIconScaled(g,IconGlyph.CIRCLE_CHECK,cx+cw-12,cy+4,8);
             else if (starred) drawIcon(g, IconGlyph.STAR, cx + cw - 18, cy + 3);
         }
@@ -1812,6 +2013,10 @@ public class ModernPlayerModelScreen extends Screen {
         String title=trim(entry.title(),Math.max(6,cw-inset*2));
         int color=authoredFrame?artwork.nameTextColor():CARD_NAME_TEXT;
         int y=by+Math.max(2,(nameH-font.lineHeight)/2);
+        if (maidPicker()) {
+            drawCentered(g,Component.literal(title),bx+cw/2,y,color);
+            return;
+        }
         g.text(this.font,appearanceText(Component.literal(title)),bx+inset,y,color,true);
     }
 
@@ -1884,7 +2089,7 @@ public class ModernPlayerModelScreen extends Screen {
             boolean local=controller.localCardSource(modelId);
             Object key=new CardPreviewKey(local?0:previewViewId,local?0:slot,modelId,textureId,System.identityHashCode(asm),cw,coverH,animation);
             GeneralConfig.CardAnimationMode animMode=ConfigPolicies.cardAnimationMode();
-            boolean shouldAnimate=!animation.isEmpty()&&switch(animMode){
+            boolean shouldAnimate=!maidPicker()&&!animation.isEmpty()&&switch(animMode){
                 case HOVER_ONLY->hover;
                 case SELECTED_AND_HOVER->hover||selected;
                 case ALL->true;
@@ -1988,6 +2193,7 @@ public class ModernPlayerModelScreen extends Screen {
             return;
         }
         g.blit(MODEL_PANEL_ICONS, x, y, x + size, y + size, icon.u / 128.0f, (icon.u + 16) / 128.0f, icon.v / 128.0f, (icon.v + 16) / 128.0f);
+        iconMark(g,icon,x,y,size);
     }
 
     private ModelListMetrics modelListMetrics(int w, int h, int entryCount) {
@@ -2021,7 +2227,7 @@ public class ModernPlayerModelScreen extends Screen {
         int end = Math.min(entries.size(), start + metrics.rows() * metrics.cols());
         return start >= end ? List.of() : entries.subList(start, end);
     }
-    private int currentModelGridH(){return Math.max(1,this.layout.footerTop-10-modelGridTop());}
+    private int currentModelGridH(){return Math.max(1,this.layout.footerTop-(maidPicker()?ModelPanelLayout.MAID_BOTTOM_GAP:10)-modelGridTop());}
 
     private void renderModelBottomActions(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h){
         if(STATE.modelSource!=ModelPanelState.ModelSource.LOCAL){renderCloudPageControls(g,mx,my,x,y,w,h);return;}
@@ -2031,14 +2237,57 @@ public class ModernPlayerModelScreen extends Screen {
 
 
 
+    private void originalMaid(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        if (!(maidTarget instanceof net.minecraft.world.entity.LivingEntity living)) return;
+        int scale = Math.max(1, (int)Math.min(w * .65f, (h-12) / Math.max(1f,living.getBbHeight())));
+        try {
+            com.micaftic.morpher.client.renderer.MaidEntityRenderer.originalPreview = living;
+            net.minecraft.client.gui.screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse(g,x,y,x+w,y+h,scale,0.0625f,x+w/2f,y+h/2f,living);
+        } finally {
+            com.micaftic.morpher.client.renderer.MaidEntityRenderer.originalPreview = null;
+        }
+    }
+
+    private void maidDetail(GuiGraphicsExtractor g, int mx, int my, int x, float pt) {
+        int y = layout.top+4, w = modelRightW(), h = layout.footerTop-y-4;
+        if (originalPreview) {
+            glassPanel(g,x,y,w,h);
+            drawCentered(g,maidText("original"),x+w/2,y+8,MUTED);
+            originalMaid(g,x+4,y+26,w-8,h-30);
+        } else if (STATE.modelSource == ModelPanelState.ModelSource.LOCAL) renderModelDetails(g,mx,my,x,y,w,h,pt);
+        else renderCloudDetails(g,mx,my,x,y,w,h,pt);
+        if (!originalPreview) maidZoom(g,mx,my,x,y,w,0);
+    }
+
+    private void maidZoom(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int reserve) {
+        int size = uiButtonHeight(), step = size+3, right = x+w-reserve-step;
+        int center = previewHitX + previewHitW/2, middle = previewHitY + previewHitH/2;
+        if (previewHitW > 0 && w-reserve >= 3*step+52) {
+            toolbarButton(g,mx,my,right-2*step,y,IconGlyph.MINUS,Component.literal("−"),false,()->zoomDetailPreview(center,middle,-1));
+            toolbarButton(g,mx,my,right-step,y,IconGlyph.PLUS,Component.literal("+"),false,()->zoomDetailPreview(center,middle,1));
+        }
+        toolbarButton(g,mx,my,right,y,IconGlyph.REFRESH,Component.translatable("gui.reset"),false,()->{
+            detailZoom=1; detailPitch=detailPanX=detailPanY=0; detailYaw=176;
+        });
+    }
+
     private void renderModelDetails(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,float partialTick){
         glassPanel(g,x,y,w,h);drawMuted(g,Component.translatable("gui.sparkle_morpher.ui.preview"),x+6,y+7);
         ModelAssembly assembly=this.controller.residentAssemblyOrNull(STATE.selectedModelId);
+        if (maidPicker() && assembly == null && hasSelectedModel()) {
+            drawMuted(g,Component.literal(trim(status.getString(),w-12)),x+6,y+28);
+            return;
+        }
         if(assembly==null){drawMuted(g,Component.literal(trim(Component.translatable("gui.sparkle_morpher.model_panel.select_model").getString(),w-12)),x+6,y+24);return;}
         var d=ModelDetailLayout.measure(y,h,w,false);
         renderSelectedModelPreview(g,assembly,STATE.selectedModelId,x+5,d.previewY(),w-10,d.previewHeight(),mx,my,partialTick);
         drawText(g,Component.literal(trim(displayName(STATE.selectedModelId,assembly),w-14)),x+7,d.nameY());
-        drawMuted(g,Component.literal(trim("local | "+assembly.getTextureNames().size()+" tex",w-14)),x+7,d.metadataY());
+        if (maidPicker()) {
+            String author = assembly.getPresentationCapabilities().metadataAvailable()
+                    ? authors(assembly.getModelData().getExtraInfo()) : "";
+            String source = maidText("local").getString();
+            drawMuted(g,Component.literal(trim(author.isBlank() ? source : author+" · "+source,w-14)),x+7,d.metadataY());
+        } else drawMuted(g,Component.literal(trim("local | "+assembly.getTextureNames().size()+" tex",w-14)),x+7,d.metadataY());
         renderInlineTexture(g,mx,my,assembly,STATE.selectedModelId,x+7,d.textureY(),w-14,false);
     }
 
@@ -2076,14 +2325,14 @@ public class ModernPlayerModelScreen extends Screen {
                     ? null : assembly.getModelData().getModelProperties().getPreviewAnimation(), mainKeys);
             this.previewEntity.getAnimationStateMachine().setQueuedAnimation(previewAnim);
             try {
-                float scale = Math.max(8.0f, h * 0.43f) * detailZoom;
+                float scale = Math.max(8.0f, h * (maidPicker() ? 0.39f : 0.43f)) * detailZoom;
                 float originX = x + w / 2.0f + detailPanX;
                 float originY = y + h - 6.0f + detailPanY;
                 // 不拖动时让模型跟着光标转（与纸娃娃/原版背包预览同一套语义），
                 // 拖动后叠加作者的 yaw/pitch 基准，因此「放大后仍能跟随鼠标」。
                 float previewYaw = detailYaw;
                 float previewPitch = detailPitch;
-                if (!previewDragging) {
+                if (!maidPicker() && !previewDragging) {
                     var mouseRotation = com.micaftic.morpher.client.renderer.preview.PreviewMath.mouseRotation(x, y, x + w, y + h, mouseX, mouseY, false);
                     previewYaw += mouseRotation.yaw();
                     previewPitch = Math.max(-60.0f, Math.min(60.0f, previewPitch + mouseRotation.pitch()));
@@ -3381,6 +3630,8 @@ public class ModernPlayerModelScreen extends Screen {
                 .<ModelEntry, Boolean>comparing(e -> !stars.contains(e.modelId()))
                 .thenComparing(Comparator.<ModelEntry, Boolean>comparing(entry -> entry.folder()).reversed())
                 .thenComparing(e -> e.title().toLowerCase(Locale.ROOT)));
+        if (maidPicker()) out.sort(Comparator.comparing((ModelEntry e) -> e.folder()).reversed()
+                .thenComparing(ModelEntry::title, descending ? String.CASE_INSENSITIVE_ORDER.reversed() : String.CASE_INSENSITIVE_ORDER));
         if(extractingPage)frameModelEntries=out;return out;
     }
 
@@ -3441,6 +3692,9 @@ public class ModernPlayerModelScreen extends Screen {
         }
         if (!entry.modelId().equals(STATE.selectedModelId)) STATE.selectedTextureId = "";
         STATE.selectedModelId = entry.modelId();
+        originalPreview = false;
+        if (maidPicker()) status = Component.empty();
+        blockedSelection = entry.locked();
         if (entry.locked()) {
             setStatus(Component.translatable("gui.sparkle_morpher.model_panel.model_locked"), ChatFormatting.YELLOW);
             return;
@@ -3454,7 +3708,7 @@ public class ModernPlayerModelScreen extends Screen {
         this.pendingModelApplyId = null;
         if (assembly != null) {
             STATE.selectedTextureId = selectedTextureOrDefault(assembly);
-            applyModelAndTexture(entry.modelId(), STATE.selectedTextureId, assembly);
+            if (!maidPicker()) applyModelAndTexture(entry.modelId(), STATE.selectedTextureId, assembly);
         }
     }
 
@@ -4329,6 +4583,7 @@ public class ModernPlayerModelScreen extends Screen {
 
     private void drawIcon(GuiGraphicsExtractor g, IconGlyph icon, int x, int y) {
         g.blit(MODEL_PANEL_ICONS, x, y, x + 16, y + 16, icon.u / 128.0f, (icon.u + 16) / 128.0f, icon.v / 128.0f, (icon.v + 16) / 128.0f);
+        iconMark(g,icon,x,y,16);
     }
 
 
@@ -4733,7 +4988,14 @@ public class ModernPlayerModelScreen extends Screen {
                 int rows=scrollDrag.steps(dragX,dragY,DRAG_PX_PER_PAGE);
                 if(rows!=0)resourceQueueScroll=Math.max(0,resourceQueueScroll-rows);
             }
-            case MODEL_GRID -> dragModelList(-scrollDrag.steps(dragX,dragY,DRAG_PX_PER_PAGE));
+            case MODEL_GRID -> {
+                double distance = DRAG_PX_PER_PAGE;
+                if (maidPicker()) {
+                    distance = gridMode(modelListW(),currentModelGridH()) == ModelPickerLayout.GridMode.CARDS
+                            ? Math.max(34,Math.min(72,currentModelGridH()/3)) : 24;
+                }
+                dragModelList(-scrollDrag.steps(dragX,dragY,distance));
+            }
             default -> { }
         }
     }
@@ -4802,7 +5064,10 @@ public class ModernPlayerModelScreen extends Screen {
 
     private List<CloudAssetSummary> cloudVisibleEntries() {
         String query = STATE.cloudView == ModelPanelState.CloudView.RECENT || STATE.cloudView == ModelPanelState.CloudView.FAVORITES ? STATE.cloudSearchText : "";
-        return CloudModelBrowserFilter.filter(STATE.cloudEntries, query, (STATE.cloudView == ModelPanelState.CloudView.PUBLIC || STATE.cloudView == ModelPanelState.CloudView.ALL) ? "PUBLIC" : cloudVisibilityFilter);
+        var visible = CloudModelBrowserFilter.filter(STATE.cloudEntries, query, (STATE.cloudView == ModelPanelState.CloudView.PUBLIC || STATE.cloudView == ModelPanelState.CloudView.ALL) ? "PUBLIC" : cloudVisibilityFilter);
+        if (!maidPicker()) return visible;
+        return visible.stream().sorted(Comparator.comparing(CloudAssetSummary::name,
+                descending ? String.CASE_INSENSITIVE_ORDER.reversed() : String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
     private List<CloudAssetSummary> cloudActionTargets() {
@@ -4922,7 +5187,7 @@ public class ModernPlayerModelScreen extends Screen {
         glassPanel(g,x,y,w,h);drawMuted(g,Component.translatable("gui.sparkle_morpher.ui.preview"),x+6,y+7);
         CloudAssetSummary entry=focusedCloudAsset();
         if(entry==null){drawMuted(g,Component.literal(trim(Component.translatable("gui.sparkle_morpher.model_panel.select_model").getString(),w-12)),x+6,y+24);return;}
-        String id=this.controller.cloudModelId(entry);ModelAssembly assembly=this.controller.residentAssemblyOrNull(id);boolean editable=canChangeCloudVisibility(entry);
+        String id=this.controller.cloudModelId(entry);ModelAssembly assembly=this.controller.residentAssemblyOrNull(id);boolean editable=!maidPicker() && canChangeCloudVisibility(entry);
         var d=ModelDetailLayout.measure(y,h,w,editable);
         if(assembly!=null)renderSelectedModelPreview(g,assembly,id,x+5,d.previewY(),w-10,d.previewHeight(),mx,my,partialTick);
         else {
@@ -4935,12 +5200,13 @@ public class ModernPlayerModelScreen extends Screen {
                     controller.cancelSelection();
                 });
             } else {
-                renderTextButton(g,mx,my,x+8,top,w-16,uiButtonHeight(),Component.translatable("gui.sparkle_morpher.model_panel.apply_model"),()->clickCloudAsset(entry));
+                renderTextButton(g,mx,my,x+8,top,w-16,uiButtonHeight(),Component.translatable(maidPicker() ? "gui.sparkle_morpher.model_panel.download" : "gui.sparkle_morpher.model_panel.apply_model"),()->clickCloudAsset(entry));
             }
         }
         drawText(g,Component.literal(trim(cloudEntryName(entry),w-14)),x+7,d.nameY());
         drawMuted(g,Component.literal(trim(cloudEntryDetail(entry),w-14)),x+7,d.metadataY());
         if(assembly!=null)renderInlineTexture(g,mx,my,assembly,id,x+7,d.textureY(),w-14,true);
+        if (maidPicker()) return;
         var instance = CloudClientRuntime.state(controller.cloudInstanceId());
         if (instance != null && instance.diskCache() != null && instance.diskCache().known(entry.ref().rawSha256())) {
             var disk = instance.diskCache();
@@ -4963,7 +5229,9 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
         private int uiButtonHeight(){return com.micaftic.morpher.core.gui.ResponsiveUiLayout.controlHeight(layout==null?width:layout.contentWidth,height);}
-    private int toolbarSearchWidth(){return com.micaftic.morpher.core.gui.ResponsiveUiLayout.searchWidth(layout.contentWidth);}
+    private int toolbarSearchWidth(){
+        if (maidPicker()) return Math.max(40,modelListW()-6-(uiButtonHeight()+4)*(modelRightW()==0?3:2));
+        return com.micaftic.morpher.core.gui.ResponsiveUiLayout.searchWidth(maidPicker()?modelListW():layout.contentWidth);}
     private int toolbarStride(){return this.width<560?21:this.width<800?24:26;}
     private int modelGridTop(){return this.layout.top+32+uiButtonHeight()+6+(STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&!STATE.currentPath.isBlank()?uiButtonHeight()+6:0);}
     private int modelGridBottom(){return modelGridTop()+currentModelGridH();}
@@ -4972,7 +5240,16 @@ public class ModernPlayerModelScreen extends Screen {
         int h=uiButtonHeight(),size=this.width<560?11:this.width<800?12:14;
         boolean hover=inside(mx,my,x,y,h,h);
         roundedSurface(g,x,y,h,h,3,selected?0x21FFFFFF:hover?0x18FFFFFF:0x0CFFFFFF,selected?RED:0x22FFFFFF);
-        drawIconScaled(g,icon,x+(h-size)/2,y+(h-size)/2,size);
+        int cx=x+h/2, cy=y+h/2;
+        if (maidPicker() && icon==IconGlyph.MINUS) {
+            fill(g,cx-4,cy,9,1,TEXT);
+        } else if (maidPicker() && icon==IconGlyph.CATEGORY) {
+            for (int i=0;i<3;i++) fill(g,cx-5+2*i,cy-3+i*3,11-4*i,1,TEXT);
+        } else if (maidPicker() && (icon==IconGlyph.UP || icon==IconGlyph.CHEVRON_DOWN)) {
+            int direction=descending ? -1 : 1;
+            fill(g,cx,cy-5,1,11,TEXT);
+            for (int i=1;i<=4;i++) fill(g,cx-i,cy+(i-5)*direction,2*i+1,1,TEXT);
+        } else drawIconScaled(g,icon,x+(h-size)/2,y+(h-size)/2,size);
         hit(x,y,h,h,label,action);
     }
     private void renderResponsiveToolbar(GuiGraphicsExtractor g,int mx,int my){
@@ -5009,7 +5286,7 @@ public class ModernPlayerModelScreen extends Screen {
         if(STATE.multiSelectMode){renderBatchToolbar(g,mx,my,x,y,false);return;}
         int d=toolbarStride();
         toolbarButton(g,mx,my,x,y,IconGlyph.RELOAD,Component.translatable("gui.sparkle_morpher.model_panel.reload_models"),false,()->this.controller.reloadLocalModels(this::setStatus));
-        toolbarButton(g,mx,my,x+d,y,IconGlyph.FOLDER,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
+        toolbarButton(g,mx,my,x+d,y,IconGlyph.CREATE,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
         toolbarDivider(g,x+d*2+1,y);
         ModelPanelState.ModelFilter[] filters={ModelPanelState.ModelFilter.ALL,ModelPanelState.ModelFilter.STAR,ModelPanelState.ModelFilter.NOT_STAR};
         IconGlyph[] icons={IconGlyph.RESOURCE,IconGlyph.STAR,IconGlyph.STAR_OFF};String[] keys={"all","star","not_star"};
@@ -5027,7 +5304,7 @@ public class ModernPlayerModelScreen extends Screen {
         if(cloudMultiSelectMode){renderBatchToolbar(g,mx,my,x,y,true);return;}
         int d=toolbarStride();
         toolbarButton(g,mx,my,x,y,IconGlyph.REFRESH,Component.translatable("gui.sparkle_morpher.model_panel.reload_models"),false,this::resetCloudPage);
-        toolbarButton(g,mx,my,x+d,y,IconGlyph.FOLDER,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
+        toolbarButton(g,mx,my,x+d,y,IconGlyph.CREATE,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
         toolbarDivider(g,x+d*2+1,y);
         var views=STATE.cloudViews().stream().filter(v->v!=ModelPanelState.CloudView.PUBLIC).toList();
         IconGlyph[] icons={IconGlyph.RESOURCE,IconGlyph.CLOCK,IconGlyph.STAR,IconGlyph.USER};
@@ -5045,7 +5322,7 @@ public class ModernPlayerModelScreen extends Screen {
         if(textureMenuOpen&&modelId.equals(textureMenuModel)){
             int visible=Math.max(1,Math.min(Math.min(6,textures.size()),(height-54)/18)),pages=(textures.size()+visible-1)/visible;inlineTexturePage=clamp(inlineTexturePage,0,pages-1);int extra=pages>1?20:0;var popup=com.micaftic.morpher.core.gui.ResponsiveUiLayout.fit(x,y-visible*18-extra-3,w,visible*18+extra+2,width,height,6);int top=popup.y();
             roundedSurface(g,x,top,w,visible*18+extra+2,3,0xFC2C2C2C,0x33FFFFFF);
-            for(int i=0;i<visible&&inlineTexturePage*visible+i<textures.size();i++){String t=textures.get(inlineTexturePage*visible+i);renderRowButton(g,mx,my,x+1,top+1+i*18,w-2,18,Component.literal(trim(t,w-12)),t.equals(texture),()->{STATE.selectedTextureId=t;textureMenuOpen=false;if(!(STATE.multiSelectMode||cloudMultiSelectMode))applySelectedTexture();});}
+            for(int i=0;i<visible&&inlineTexturePage*visible+i<textures.size();i++){String t=textures.get(inlineTexturePage*visible+i);renderRowButton(g,mx,my,x+1,top+1+i*18,w-2,18,Component.literal(trim(t,w-12)),t.equals(texture),()->{STATE.selectedTextureId=t;textureMenuOpen=false;if(!maidPicker() && !STATE.multiSelectMode && !cloudMultiSelectMode) applySelectedTexture();});}
             if(pages>1){int yy=top+visible*18;renderTextButton(g,mx,my,x+2,yy,22,18,Component.literal("‹"),()->inlineTexturePage=Math.max(0,inlineTexturePage-1));drawCentered(g,Component.literal((inlineTexturePage+1)+" / "+pages),x+w/2,yy+5,MUTED);renderTextButton(g,mx,my,x+w-24,yy,22,18,Component.literal("›"),()->inlineTexturePage=Math.min(pages-1,inlineTexturePage+1));}
         }
     }
@@ -5394,6 +5671,20 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void renderEmptyState(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,int h,Component title,Component detail,Component actionLabel,Runnable action){
+        if (maidPicker() && h < 160) {
+            int buttonH = Math.min(22,Math.max(1,h/2));
+            if (h >= buttonH+14) drawCentered(g,Component.literal(trim(title.getString(),w-8)),x+w/2,y+2,TEXT);
+            int lines = Math.min(4,(h-buttonH-20)/14);
+            if (lines > 0) {
+                int lineY = y+16;
+                for (var line : wrap(detail.getString(),w-12,lines)) {
+                    drawMuted(g,Component.literal(line),x+6,lineY);
+                    lineY += 14;
+                }
+            }
+            renderTextButton(g,mx,my,x+6,y+h-buttonH,w-12,buttonH,actionLabel,action);
+            return;
+        }
         int pw=Math.min(w-24,360),ph=Math.min(h-20,200),px=x+(w-pw)/2,py=y+(h-ph)/2;roundedSurface(g,px,py,pw,ph,4,0x0AFFFFFF,0x22FFFFFF);drawTitle(g,Component.literal(trim(title.getString(),pw-24)),px+12,py+18);int yy=py+52;for(var line:wrap(detail.getString(),pw-24,4)){drawMuted(g,Component.literal(line),px+12,yy);yy+=15;}renderPrimaryButton(g,mx,my,px+12,py+ph-34,pw-24,22,actionLabel,action);
     }
 

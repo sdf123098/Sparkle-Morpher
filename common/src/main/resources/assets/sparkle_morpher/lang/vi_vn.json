@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Mô hình hầu gái",
+  "gui.sparkle_morpher.maid.current": "Hiện tại",
+  "gui.sparkle_morpher.maid.original": "Khôi phục",
+  "gui.sparkle_morpher.maid.confirm": "Áp dụng",
+  "gui.sparkle_morpher.maid.applied": "Đang dùng",
+  "gui.sparkle_morpher.maid.preview": "Xem trước",
+  "gui.sparkle_morpher.maid.cloud": "Đám mây",
+  "gui.sparkle_morpher.maid.local": "Cục bộ",
   "gui.sparkle_morpher.maid.restore": "Khôi phục mô hình gốc của hầu gái",
   "commands.sparkle_morpher.auth_model.add.info": "Thêm model '%1$s' cho người chơi '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Thêm tất cả model cho người chơi '%s'",

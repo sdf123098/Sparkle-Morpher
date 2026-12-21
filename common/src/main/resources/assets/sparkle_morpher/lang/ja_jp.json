@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "メイドのプレイヤーモデル選択",
+  "gui.sparkle_morpher.maid.current": "使用中",
+  "gui.sparkle_morpher.maid.original": "元に戻す",
+  "gui.sparkle_morpher.maid.confirm": "適用",
+  "gui.sparkle_morpher.maid.applied": "適用済み",
+  "gui.sparkle_morpher.maid.preview": "プレビュー",
+  "gui.sparkle_morpher.maid.cloud": "クラウド",
+  "gui.sparkle_morpher.maid.local": "ローカル",
   "gui.sparkle_morpher.maid.restore": "メイドの元のモデルに戻す",
   "commands.sparkle_morpher.auth_model.add.info": "プレイヤー '%2$s' にモデル '%1$s' を追加",
   "commands.sparkle_morpher.auth_model.all.info": "プレイヤー '%s' にすべてのモデルを追加",

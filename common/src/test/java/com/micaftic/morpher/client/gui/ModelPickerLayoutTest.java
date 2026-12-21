@@ -17,8 +17,47 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * </ol>
  */
 class ModelPickerLayoutTest {
+
     // ---- 形态判定 ----
 
+    @Test
+    void maidWindowUsesCompleteRowsAndKeepsPreviewVisible() {
+        int[] columns={8,5,4}, rows={3,2,1};
+        for (int scale=2;scale<=4;scale++) {
+            int height=1080/scale;
+            var layout=ModelPanelLayout.maid(1920/scale,height);
+            int button=com.micaftic.morpher.core.gui.ResponsiveUiLayout.controlHeight(layout.contentWidth,height);
+            int h=layout.contentHeight-38-button-ModelPanelLayout.MAID_BOTTOM_GAP;
+            int w=layout.maidListWidth(h);
+            var grid=ModelPickerLayout.cards(w,h);
+            assertEquals(columns[scale-2],grid.cols());
+            assertEquals(rows[scale-2],grid.rows());
+            assertTrue(grid.blockW()<=w && grid.blockH()<=h);
+            assertTrue(layout.contentWidth-w-4>=154);
+        }
+    }
+
+    @Test
+    void maidPickerScalesInsideViewport() {
+        for (int width : new int[]{320, 360, 480, 560, 640, 800, 960, 1280}) {
+            for (int height : new int[]{180, 240, 270, 360, 540, 720}) {
+                var panel = ModelPanelLayout.maid(width, height);
+                assertTrue(panel.top >= panel.tabHeight);
+                assertTrue(panel.contentLeft >= panel.left);
+                assertTrue(panel.contentLeft + panel.contentWidth <= width - panel.left);
+                assertTrue(panel.footerTop + panel.footerHeight <= height);
+                assertTrue(panel.footerTop > panel.top + 86);
+                assertTrue(Math.abs(panel.top - panel.tabHeight - (height - panel.footerTop - panel.footerHeight)) <= 1);
+            }
+        }
+        int[] cols = {8,5,4}, widths = {132,213,264}, heights = {228,369,456};
+        for (int scale = 2; scale <= 4; scale++) {
+            var cards = ModelPickerLayout.cards(1116 / scale, 580 / scale);
+            assertEquals(cols[scale-2], cards.cols());
+            assertEquals(widths[scale-2], cards.cellW()*scale);
+            assertEquals(heights[scale-2], cards.cellH()*scale);
+        }
+    }
     @Test
     void listStyleAlwaysUsesTextRowsEvenWhenHuge() {
         assertEquals(ModelPickerLayout.GridMode.TEXT_ROWS,

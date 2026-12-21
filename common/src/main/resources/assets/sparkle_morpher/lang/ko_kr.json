@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "메이드 플레이어 모델 선택",
+  "gui.sparkle_morpher.maid.current": "현재 모델",
+  "gui.sparkle_morpher.maid.original": "원래 모델",
+  "gui.sparkle_morpher.maid.confirm": "적용",
+  "gui.sparkle_morpher.maid.applied": "적용됨",
+  "gui.sparkle_morpher.maid.preview": "미리보기",
+  "gui.sparkle_morpher.maid.cloud": "클라우드",
+  "gui.sparkle_morpher.maid.local": "로컬",
   "gui.sparkle_morpher.maid.restore": "메이드 기본 모델로 복원",
   "commands.sparkle_morpher.auth_model.add.info": "플레이어 '%2$s'에게 모델 '%1$s'를 추가합니다",
   "commands.sparkle_morpher.auth_model.all.info": "플레이어 '%s' 의 모든 모델을 추가합니다",
