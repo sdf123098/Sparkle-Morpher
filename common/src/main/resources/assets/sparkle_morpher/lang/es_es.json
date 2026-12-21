@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Modelo de la sirvienta",
+  "gui.sparkle_morpher.maid.current": "Actual",
+  "gui.sparkle_morpher.maid.original": "Restaurar",
+  "gui.sparkle_morpher.maid.confirm": "Aplicar",
+  "gui.sparkle_morpher.maid.applied": "Activo",
+  "gui.sparkle_morpher.maid.preview": "Vista previa",
+  "gui.sparkle_morpher.maid.cloud": "Nube",
+  "gui.sparkle_morpher.maid.local": "Local",
   "gui.sparkle_morpher.maid.restore": "Restaurar el modelo original de la maid",
   "commands.sparkle_morpher.auth_model.add.info": "Añadir modelo '%1$s' para el jugador '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Añadir modelo para el jugador '%s'",

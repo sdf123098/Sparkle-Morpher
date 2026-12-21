@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "為女僕選擇玩家模型",
+  "gui.sparkle_morpher.maid.current": "目前使用模型",
+  "gui.sparkle_morpher.maid.original": "恢復原模型",
+  "gui.sparkle_morpher.maid.confirm": "確認套用",
+  "gui.sparkle_morpher.maid.applied": "已套用",
+  "gui.sparkle_morpher.maid.preview": "預覽中",
+  "gui.sparkle_morpher.maid.cloud": "雲端模型",
+  "gui.sparkle_morpher.maid.local": "本機模型",
   "gui.sparkle_morpher.maid.restore": "取消使用 SPM 模型，還原女僕原模型",
   "gui.sparkle_morpher.settings.cloud.performance": "效能與並行",
   "gui.sparkle_morpher.settings.cloud.performance.preset": "用戶端效能預設",
