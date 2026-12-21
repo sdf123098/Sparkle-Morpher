@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Model pelayan",
+  "gui.sparkle_morpher.maid.current": "Saat ini",
+  "gui.sparkle_morpher.maid.original": "Pulihkan",
+  "gui.sparkle_morpher.maid.confirm": "Terapkan",
+  "gui.sparkle_morpher.maid.applied": "Aktif",
+  "gui.sparkle_morpher.maid.preview": "Pratinjau",
+  "gui.sparkle_morpher.maid.cloud": "Awan",
+  "gui.sparkle_morpher.maid.local": "Lokal",
   "gui.sparkle_morpher.maid.restore": "Pulihkan model asli maid",
   "commands.sparkle_morpher.auth_model.add.info": "Tambah '%1$s' model untuk pemain '%2$s'",
   "commands.sparkle_morpher.auth_model.all.info": "Tambahkan semua model untuk pemain '%s'",
