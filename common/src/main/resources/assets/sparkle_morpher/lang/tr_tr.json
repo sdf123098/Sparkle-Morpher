@@ -1,4 +1,12 @@
 {
+  "gui.sparkle_morpher.maid.title": "Hizmetçi modeli",
+  "gui.sparkle_morpher.maid.current": "Geçerli",
+  "gui.sparkle_morpher.maid.original": "Geri yükle",
+  "gui.sparkle_morpher.maid.confirm": "Uygula",
+  "gui.sparkle_morpher.maid.applied": "Etkin",
+  "gui.sparkle_morpher.maid.preview": "Önizleme",
+  "gui.sparkle_morpher.maid.cloud": "Bulut",
+  "gui.sparkle_morpher.maid.local": "Yerel",
   "gui.sparkle_morpher.maid.restore": "Hizmetçinin özgün modelini geri yükle",
   "commands.sparkle_morpher.auth_model.add.info": "'%2$s' oyuncusu için '%1$s' modeli ekle",
   "commands.sparkle_morpher.auth_model.all.info": "'%s' oyuncusu için tüm modelleri ekle",

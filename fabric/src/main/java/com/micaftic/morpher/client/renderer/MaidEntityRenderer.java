@@ -26,9 +26,12 @@ public final class MaidEntityRenderer extends SpmReplacedEntityRenderer<LivingEn
         return new LivingEntityRenderState();
     }
 
+    // Scoped to inventory portrait extraction on the render thread.
+    public static Entity originalPreview;
+
     public static boolean tryRender(Entity entity, float entityYaw, float partialTick, PoseStack poseStack,
                                     MultiBufferSource bufferSource, SubmitNodeCollector collector, int packedLight) {
-        if (!(entity instanceof LivingEntity) || !TouhouMaidCompat.isMaidEntity(entity)) {
+        if (entity == originalPreview || !(entity instanceof LivingEntity) || !TouhouMaidCompat.isMaidEntity(entity)) {
             return true;
         }
         SubmitNodeCollector previousCollector = SubmitRenderContext.get();
