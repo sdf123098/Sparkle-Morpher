@@ -240,21 +240,63 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             def registeredEmbedded = auditAllowlist.registeredEmbeddedLibraries[repoTag]
             if (registeredEmbedded == null) throw new GradleException("No embedded-library allowlist registered for ${repoTag}")
             def buildScripts = distributionBuildScripts.findAll { it.isFile() }.collect { it.getText('UTF-8') }
-            // The JSON inventory covers the 16 legacy modules. Core 1.4.x+ also ships MXC.
-            if (embeddedCoreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/) {
-                def legacyCore = registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }
-                if (legacyCore.size() != 16) throw new GradleException("Invalid legacy Core inventory for ${repoTag}")
+            // The JSON baseline covers the 16 legacy modules plus the two 1.4.9 format modules.
+            // Core 1.4.x+ also ships MXC; 1.4.9+ and local preview candidates additionally carry
+            // format-cpm and script-js. Older pins (including the default 1.4.8) keep 16+MXC only.
+            def previewCore = embeddedCoreVersion ==~ /0\.1\.0-preview\.[0-9a-f]{12}/
+            def releaseCore = embeddedCoreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/
+            def fullCoreFormats = embeddedCoreVersion ==~ /(?:1\.4\.(?:9|\d{2,})|1\.(?:[5-9]|\d{2,})\.|[2-9]\.|\d{2,}\.).*/
+            def localOverride = rootProject.findProperty('spmCoreLocalRepo') != null
+            def fullInventory = fullCoreFormats || previewCore || localOverride
+            def formatCoreModules = ['dev.spm.core:format-cpm', 'dev.spm.core:script-js']
+            def corePatternCandidates = { String coordinate ->
+                String module = coordinate.substring('dev.spm.core:'.length())
+                ['1.3.24', '1.4.8', '1.4.9', '1.4.10', '1.5.0', '2.0.0', '0.1.0-preview.0123456789ab', embeddedCoreVersion]
+                        .collect { version -> "${module}-${version}.jar" }
+            }
+            def corePatternsFor = { String coordinate ->
+                def candidates = corePatternCandidates(coordinate)
+                registeredEmbedded.patterns.findAll { pattern -> candidates.any { candidate -> candidate ==~ pattern } }
+            }
+            if (!fullInventory) {
+                // The pinned 1.4.8 inventory predates these two modules. Ignore their shared
+                // registrations for that inventory so its 17-module expectations are unchanged.
+                registeredEmbedded.coordinates.removeAll { it in formatCoreModules }
+                formatCoreModules.each { coordinate ->
+                    registeredEmbedded.patterns.removeAll(corePatternsFor(coordinate))
+                }
+            }
+            if (releaseCore || previewCore || localOverride) {
+                def addedCore = ['dev.spm.core:format-mxc']
+                if (fullInventory) addedCore.addAll(formatCoreModules)
+                addedCore.each { coordinate ->
+                    if (!registeredEmbedded.coordinates.contains(coordinate)) registeredEmbedded.coordinates.add(coordinate)
+                    registeredEmbedded.patterns.removeAll(corePatternsFor(coordinate))
+                }
+                def coreCoordinates = registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }
+                def expectedCoreCount = 16 + addedCore.size()
+                if (coreCoordinates.size() != expectedCoreCount || addedCore.any { !(it in coreCoordinates) }) {
+                    throw new GradleException("Invalid Core inventory for ${repoTag}: expected ${expectedCoreCount}, got ${coreCoordinates}")
+                }
+                def legacyCore = coreCoordinates.findAll { !(it in addedCore) }
                 legacyCore.each { coordinate ->
                     String module = coordinate.substring('dev.spm.core:'.length())
-                    def previous = registeredEmbedded.patterns.findAll { pattern -> (module + '-1.3.24.jar') ==~ pattern }
+                    // Accept the legacy baseline pattern or a previously generated exact pattern,
+                    // so auditing an already-expanded allowlist again replaces (not duplicates) it.
+                    def previous = registeredEmbedded.patterns.findAll { pattern ->
+                        [module + '-1.3.24.jar', module + '-' + embeddedCoreVersion + '.jar'].any { candidate -> candidate ==~ pattern }
+                    }
                     if (previous.size() != 1) throw new GradleException("Missing or ambiguous Core pattern for ${coordinate}")
                     registeredEmbedded.patterns.removeAll(previous)
                 }
-                registeredEmbedded.coordinates.add('dev.spm.core:format-mxc')
-                registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }.each { coordinate ->
+                coreCoordinates.each { coordinate ->
                     String module = coordinate.substring('dev.spm.core:'.length())
                     registeredEmbedded.patterns.add('^' + java.util.regex.Pattern.quote(module + '-' + embeddedCoreVersion + '.jar') + '$')
                 }
+            }
+            if (registeredEmbedded.coordinates.size() != new LinkedHashSet(registeredEmbedded.coordinates).size()
+                    || registeredEmbedded.patterns.size() != new LinkedHashSet(registeredEmbedded.patterns).size()) {
+                throw new GradleException("Duplicate embedded-library registration for ${repoTag}")
             }
             registeredEmbedded.coordinates.each { coordinate ->
                 if (!buildScripts.any { it.contains(coordinate.toString()) }) {
