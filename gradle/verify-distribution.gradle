@@ -240,8 +240,10 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
             def registeredEmbedded = auditAllowlist.registeredEmbeddedLibraries[repoTag]
             if (registeredEmbedded == null) throw new GradleException("No embedded-library allowlist registered for ${repoTag}")
             def buildScripts = distributionBuildScripts.findAll { it.isFile() }.collect { it.getText('UTF-8') }
-            // The JSON inventory covers the 16 legacy modules. Core 1.4.x+ also ships MXC.
-            if (embeddedCoreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/) {
+            // The JSON inventory covers the 16 legacy modules. Core 1.4.x+ also ships MXC; local
+            // preview candidates built from 1.4.9 sources additionally carry format-cpm and script-js.
+            def previewCore = embeddedCoreVersion ==~ /0\.1\.0-preview\.[0-9a-f]{12}/
+            if (embeddedCoreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/ || previewCore) {
                 def legacyCore = registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }
                 if (legacyCore.size() != 16) throw new GradleException("Invalid legacy Core inventory for ${repoTag}")
                 legacyCore.each { coordinate ->
@@ -250,7 +252,9 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
                     if (previous.size() != 1) throw new GradleException("Missing or ambiguous Core pattern for ${coordinate}")
                     registeredEmbedded.patterns.removeAll(previous)
                 }
-                registeredEmbedded.coordinates.add('dev.spm.core:format-mxc')
+                def addedCore = ['dev.spm.core:format-mxc']
+                if (previewCore) addedCore.addAll(['dev.spm.core:format-cpm', 'dev.spm.core:script-js'])
+                addedCore.each { coordinate -> if (!registeredEmbedded.coordinates.contains(coordinate)) registeredEmbedded.coordinates.add(coordinate) }
                 registeredEmbedded.coordinates.findAll { it.startsWith('dev.spm.core:') }.each { coordinate ->
                     String module = coordinate.substring('dev.spm.core:'.length())
                     registeredEmbedded.patterns.add('^' + java.util.regex.Pattern.quote(module + '-' + embeddedCoreVersion + '.jar') + '$')

@@ -38,6 +38,12 @@ def coreModules = ['dev.spm.core:acceleration-api', 'dev.spm.core:api', 'dev.spm
 if (coreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/ || corePin.sha256?.containsKey('format-mxc')) {
     coreModules.add('dev.spm.core:format-mxc')
 }
+// Local preview trees carry the same Core format modules the pinned 1.4.9 release will ship.
+// This branch stays opt-in so a build without -PspmCoreLocalRepo keeps the pinned 1.4.8 inventory.
+if (localCoreRepo != null) {
+    coreModules.add('dev.spm.core:format-cpm')
+    coreModules.add('dev.spm.core:script-js')
+}
 ext.spmCoreEmbeddedVersion = coreVersion
 def verificationArtifacts = configurations.create('spmCoreVerification') {
     canBeConsumed = false
