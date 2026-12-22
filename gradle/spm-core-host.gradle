@@ -38,6 +38,14 @@ def coreModules = ['dev.spm.core:acceleration-api', 'dev.spm.core:api', 'dev.spm
 if (coreVersion ==~ /(?:1\.(?:[4-9]|\d{2,})|[2-9]|\d{2,})\..*/ || corePin.sha256?.containsKey('format-mxc')) {
     coreModules.add('dev.spm.core:format-mxc')
 }
+// Core 1.4.9+ (and local override/preview trees, which may use a non-release version string) also
+// ship format-cpm and script-js. Pinned 1.4.8 and earlier keep their historical 16+MXC inventory.
+def fullCoreFormats = coreVersion ==~ /(?:1\.4\.(?:9|\d{2,})|1\.(?:[5-9]|\d{2,})\.|[2-9]\.|\d{2,}\.).*/
+def previewCore = coreVersion ==~ /0\.1\.0-preview\.[0-9a-f]{12}/
+if (localCoreRepo != null || fullCoreFormats || previewCore) {
+    coreModules.add('dev.spm.core:format-cpm')
+    coreModules.add('dev.spm.core:script-js')
+}
 ext.spmCoreEmbeddedVersion = coreVersion
 def verificationArtifacts = configurations.create('spmCoreVerification') {
     canBeConsumed = false
