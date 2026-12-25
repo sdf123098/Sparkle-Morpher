@@ -26,6 +26,6 @@ public class ProjectileAnimationPredicate implements IAnimationPredicate<SpmProj
         if ((projectile instanceof ProjectileStateAccessor) && ((ProjectileStateAccessor) projectile).ysm$isInGround()) {
             return IAnimationPredicate.predicate(event, "ground");
         }
-        return IAnimationPredicate.predicate(event, "air");
+        return IAnimationPredicate.predicate(event, "fly");
     }
 }
