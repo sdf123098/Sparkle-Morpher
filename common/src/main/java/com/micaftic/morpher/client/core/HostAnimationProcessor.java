@@ -204,6 +204,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private boolean mirrorClockStarted;
     private long mirrorClockLastNanos;
     private long mirrorClockPhase;
+    private long droppedClockOffsetNanos;
     /**
      * Wall-clock anchor of the previous GUI-preview evaluation, or {@code <= 0} before the first one.
      * Separate from the animation mirror on purpose: the mirror follows the core's bookkeeping, while
@@ -533,6 +534,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.mirrorClockStarted = false;
         this.mirrorClockLastNanos = 0L;
         this.mirrorClockPhase = 0L;
+        this.droppedClockOffsetNanos = 0L;
         this.cachedDrivenRotationBones.clear();
         // A rebuilt controller set is a new cost profile (the log shows 20 <-> 18 slots for 火花v1.0):
         // never carry a ceiling measured on the previous shape into the new one.
@@ -642,6 +644,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             this.activeSlotPrograms.clear();
             this.mirrorClockStarted = false;
             this.mirrorClockPhase = 0L;
+            this.droppedClockOffsetNanos = 0L;
             this.lastPose = null;
             this.previousPose = null;
             this.hostPhysics.clear();
@@ -658,7 +661,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
 
         double seekSeconds = Math.max(0.0, seekTime / 20.0);
         this.lastSeekSeconds = seekSeconds;
-        long nowNanos = (long) (seekSeconds * 1_000_000_000.0);
+        long rawNowNanos = (long) (seekSeconds * 1_000_000_000.0);
+        if (rawNowNanos < this.droppedClockOffsetNanos) {
+            // Entity tickCount / seekTime reset (respawn or dimension change): discard stale offset.
+            this.droppedClockOffsetNanos = 0L;
+        }
+        long nowNanos = rawNowNanos - this.droppedClockOffsetNanos;
+        long pendingDiscardedNanos = 0L;
         long frameId = ++this.frameCounter;
         this.phaseTickStartNanos = System.nanoTime();
         // Per-render-frame 60Hz step ceiling (ANIMATION_STEP_BUDGET, default off). Without a budget the
@@ -710,6 +719,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     this.lastFrameExecutedSteps, this.lastFrameBudgetUsed, FRAME_BUDGET_STEPS, 0);
             maxStepsPerFrame = maxStepsPerFrame <= 0 ? affordable : Math.min(maxStepsPerFrame, affordable);
         }
+        if (!isPreviewAnimatable && this.mirrorClockStarted
+                && nowNanos - this.mirrorClockLastNanos > 1_000_000_000L) {
+            // Window focus loss / pause / long stall: never replay >1s of accumulated tick time.
+            maxStepsPerFrame = 1;
+        }
         if (!this.mirrorClockStarted) {
             // First frame after model switch / rebuild: lastNanos=now, zero catch-up. The new core
             // collection anchors its FixedStepClock at this same value on its first evaluate().
@@ -718,6 +732,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
                     nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId,
                     !isPreviewAnimatable);
+            if (clamp.overBudget() && clamp.droppedSteps() > 0L && nowNanos > clamp.nanos()) {
+                pendingDiscardedNanos = nowNanos - clamp.nanos();
+            }
             nowNanos = clamp.nanos();
             if (clamp.report()) {
                 reportDroppedAnimationSteps(clamp.droppedSteps());
@@ -849,6 +866,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             if (frame != null) {
                 this.recoveryPolicy.onFrameSuccess();
                 advanceMirrorClock(nowNanos);
+                if (pendingDiscardedNanos > 0L) {
+                    // Permanently discard dropped catch-up time so seekTime never stays ahead of
+                    // mirrorClockLastNanos (which otherwise causes sustained fast-forward after alt-tab).
+                    this.droppedClockOffsetNanos += pendingDiscardedNanos;
+                }
                 long previousStep = this.lastEvaluatedCodedStep;
                 advancedStep = frame.step() != previousStep;
                 boolean renderPhysicsApplied = this.codedCollection.lastEvaluationAppliedRenderPhysics();
@@ -1291,6 +1313,10 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             recordVariableMutations(beforeVars, afterVars, false, false);
         }
 
+        // Matches HostMolangBindings ctrl.state_* constants (continue=2, stop=3, pause=4, bypass=5)
+        // so an implicit boolean 0.0/1.0 return from an assignment statement (e.g. 21_saint's
+        // ArrowShoot@player_ctrl_use.molang ending with `v.BowLastUse = ctrl.use('mainhand',':bow');`)
+        // can never be mistaken for ctrl.state_stop.
         int code = (int) Math.round(result.number());
         if (requestedAnimation != null && !requestedAnimation.isEmpty()) {
             String resolvedAnim = resolveSlotAnimationName(requestedAnimation);
@@ -1309,7 +1335,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                                 false),
                         false);
             }
-            if (code == 3) {
+            if (code == 4) {
                 return new ControllerScriptOutcome(
                         new CodedControllerCommand(
                                 CodedPlayDecision.PAUSE,
@@ -1322,19 +1348,19 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         false);
             }
         }
-        if (code == 1) {
+        if (code == 3) {
             return new ControllerScriptOutcome(
                     new CodedControllerCommand(
                             CodedPlayDecision.STOP, "", CodedLoopMode.PLAY_ONCE, 0.0, 1.0, false, false),
                     false);
         }
-        if (code == 4 && isAuxiliaryScriptSlot(slot.getName())) {
+        if (code == 5 && isAuxiliaryScriptSlot(slot.getName())) {
             return new ControllerScriptOutcome(
                     new CodedControllerCommand(
                             CodedPlayDecision.STOP, "", CodedLoopMode.PLAY_ONCE, 0.0, 1.0, false, false),
                     false);
         }
-        return new ControllerScriptOutcome(null, code == 2 || code == 3 || code == 4);
+        return new ControllerScriptOutcome(null, code == 2 || code == 4 || code == 5);
     }
 
     private static boolean isAuxiliaryScriptSlot(String slotName) {
@@ -1835,6 +1861,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.mirrorClockStarted = false;
         this.mirrorClockLastNanos = 0L;
         this.mirrorClockPhase = 0L;
+        this.droppedClockOffsetNanos = 0L;
         this.hasAfterFrameHooks = false;
         this.hasPlayerInitScripts = false;
         this.hasSoundOverrideScripts = false;

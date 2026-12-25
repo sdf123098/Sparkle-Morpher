@@ -49,10 +49,14 @@ public final class MinecraftHostSnapshotSampler {
         var compatibility = COMPATIBILITY.sample(new CompatibilityContext(client, entity, preview));
         values.putAll(compatibility.values());
         Vec3 velocity = entity.getDeltaMovement();
-        Vec3 position = entity.getPosition(client.getTimer().getGameTimeDeltaPartialTick(false));
+        float partial = client.getTimer().getGameTimeDeltaPartialTick(false);
+        Vec3 position = entity.getPosition(partial);
         var movement = motion.sample(nowNanos, paused, position.x, position.y, position.z);
-        var head = new CoreHeadSnapshot(entity.getYHeadRot() - entity.yBodyRot, entity.getXRot());
-        query.put("ground_speed", CoreQuerySampling.groundSpeed(velocity.x, velocity.z));
+        float netHeadYaw = -Math.clamp(Mth.wrapDegrees(entity.getYHeadRot() - entity.yBodyRot), -85.0f, 85.0f);
+        float headPitch = -Mth.lerp(partial, entity.xRotO, entity.getXRot());
+        var head = new CoreHeadSnapshot(netHeadYaw, headPitch);
+        double groundSpeed = CoreQuerySampling.groundSpeed(velocity.x, velocity.z);
+        query.put("ground_speed", groundSpeed);
         query.put("vertical_speed", movement.verticalSpeed());
         query.put("health", (double) entity.getHealth());
         query.put("max_health", (double) entity.getMaxHealth());
@@ -71,14 +75,14 @@ public final class MinecraftHostSnapshotSampler {
         query.put("moon_phase", (double) entity.level().getMoonPhase());
         query.put("life_time", entity.tickCount / 20.0);
         // Direct world/camera query getters; controller completion and local tracker yaw are separate contexts.
-        float partial = client.getTimer().getGameTimeDeltaPartialTick(false);
         query.put("actor_count", (double) client.level.getEntityCount());
         query.put("time_stamp", (double) entity.level().getDayTime());
-        if (entity != client.player) query.put("yaw_speed", (double) (20 * (entity.getYRot() - entity.yRotO)));
+        boolean oldHud = com.micaftic.morpher.client.render.RenderContext.isOldHud();
+        if (entity != client.player) query.put("yaw_speed", oldHud ? 0.0 : (double) (20 * (entity.getYRot() - entity.yRotO)));
         query.put("cardinal_facing_2d", (double) entity.getDirection().get3DDataValue());
         query.put("distance_from_camera", client.gameRenderer.getMainCamera().getPosition().distanceTo(entity.position()));
-        query.put("eye_target_x_rotation", (double) entity.getViewXRot(partial));
-        query.put("eye_target_y_rotation", (double) entity.getViewYRot(partial));
+        query.put("eye_target_x_rotation", oldHud ? 0.0 : (double) entity.getViewXRot(partial));
+        query.put("eye_target_y_rotation", oldHud ? 0.0 : (double) entity.getViewYRot(partial));
         query.put("modified_distance_moved", (double) entity.walkDist);
         query.put("walk_distance", (double) entity.moveDist);
         query.put("has_rider", entity.isVehicle() ? 1.0 : 0.0);
@@ -87,8 +91,8 @@ public final class MinecraftHostSnapshotSampler {
         query.put("is_on_fire", entity.isOnFire() ? 1.0 : 0.0);
         query.put("is_spectator", entity.isSpectator() ? 1.0 : 0.0);
         query.put("is_gliding", entity.isFallFlying() ? 1.0 : 0.0);
-        query.put("body_x_rotation", (double) Mth.lerp(partial, entity.xRotO, entity.getXRot()));
-        query.put("body_y_rotation", CoreQuerySampling.bodyYaw(entity.yBodyRotO, entity.yBodyRot, partial));
+        query.put("body_x_rotation", oldHud ? 0.0 : (double) Mth.lerp(partial, entity.xRotO, entity.getXRot()));
+        query.put("body_y_rotation", oldHud ? 0.0 : CoreQuerySampling.bodyYaw(entity.yBodyRotO, entity.yBodyRot, partial));
         query.put("hurt_time", (double) entity.hurtTime);
         query.put("is_eating", entity.getUseItem().getUseAnimation() == UseAnim.EAT ? 1.0 : 0.0);
         query.put("is_playing_dead", entity.isDeadOrDying() ? 1.0 : 0.0);
@@ -124,7 +128,8 @@ public final class MinecraftHostSnapshotSampler {
         }
         // YSM semantics: +pitch looks up; the Java host binding negates the same way.
         values.put("ysm.head_pitch", MolangValue.number(-Mth.lerp(partial, entity.xRotO, entity.getXRot())));
-        values.put("ysm.head_yaw", MolangValue.number(entity.getYHeadRot() - entity.yBodyRot));
+        values.put("ysm.head_yaw", MolangValue.number(-Math.clamp(Mth.wrapDegrees(entity.getYHeadRot() - entity.yBodyRot), -85.0f, 85.0f)));
+        values.put("ysm.ground_speed2", MolangValue.number(groundSpeed));
         values.put("ysm.dimension_name", MolangValue.text(entity.level().dimension().location().toString()));
         values.put("ysm.fps", MolangValue.number(client.getFps()));
         values.put("ysm.time_delta", MolangValue.number(1.0 / 60));

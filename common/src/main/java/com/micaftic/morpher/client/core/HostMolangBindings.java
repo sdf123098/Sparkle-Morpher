@@ -438,7 +438,7 @@ public final class HostMolangBindings {
         queries.put("time_of_day", (double) ((((float) (dayTime + 6000L)) / 24000.0f) % 1.0f));
         queries.put("time_stamp", (double) dayTime);
         queries.put("delta_time", (double) tracker.getTimeDeltaSeconds());
-        queries.put("yaw_speed", (double) getYawSpeed(entity));
+        queries.put("yaw_speed", RenderContext.isOldHud() ? 0.0 : (double) getYawSpeed(entity));
         queries.put("cardinal_facing_2d", (double) entity.getDirection().get3DDataValue());
         queries.put("distance_from_camera", client.gameRenderer != null
                 ? client.gameRenderer.getMainCamera().getPosition().distanceTo(entity.position()) : 0.0);
@@ -557,8 +557,13 @@ public final class HostMolangBindings {
         values.put("ysm.fps", MolangValue.number(client.getFps()));
         values.put("ysm.time_delta", MolangValue.number(tracker.getTimeDeltaSeconds()));
         values.put("ysm.ground_speed2", MolangValue.number(groundSpeed));
-        values.put("ysm.input_vertical", MolangValue.number(getYawInterpolation(entity, resolvedDelta, event.getFrameTime())));
-        values.put("ysm.input_horizontal", MolangValue.number(getPitchInterpolation(entity, resolvedDelta, event.getFrameTime())));
+        if (entity == client.player && client.player != null && client.player.input != null) {
+            values.put("ysm.input_vertical", MolangValue.number(client.player.input.forwardImpulse));
+            values.put("ysm.input_horizontal", MolangValue.number(client.player.input.leftImpulse));
+        } else {
+            values.put("ysm.input_vertical", MolangValue.number(getYawInterpolation(entity, resolvedDelta, event.getFrameTime())));
+            values.put("ysm.input_horizontal", MolangValue.number(getPitchInterpolation(entity, resolvedDelta, event.getFrameTime())));
+        }
         values.put("ysm.person_view", MolangValue.number(cameraType));
         values.put("ysm.rendering_in_paperdoll", RenderContext.isGuiPreview() ? VAL_TRUE : VAL_FALSE);
         values.put("ysm.rendering_in_inventory", preview ? VAL_TRUE : VAL_FALSE);

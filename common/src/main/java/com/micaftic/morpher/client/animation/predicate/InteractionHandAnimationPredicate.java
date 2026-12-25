@@ -16,6 +16,8 @@ import com.micaftic.morpher.client.entity.IPreviewAnimatable;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.UseAnim;
 import org.apache.commons.lang3.StringUtils;
 
 public class InteractionHandAnimationPredicate implements IAnimationPredicate<LivingAnimatable<?>> {
@@ -36,27 +38,47 @@ public class InteractionHandAnimationPredicate implements IAnimationPredicate<Li
                 event.getController().stopTransition();
             }
             ConditionManager conditionManager = event.getAnimatable().getModelConfig();
+            ItemStack itemStack = livingEntity.getItemInHand(usedHand);
             HumanoidArm usedArm = usedHand == InteractionHand.MAIN_HAND ? livingEntity.getMainArm() : livingEntity.getMainArm().getOpposite();
             if (usedArm == HumanoidArm.RIGHT) {
                 ConditionUse conditionUse = conditionManager.getUseMainhand();
                 if (conditionUse != null) {
                     String str = conditionUse.doTest(livingEntity, usedHand);
                     if (StringUtils.isNoneBlank(str)) {
-                        return playContinuousUseAnimation(event, str);
+                        return playContinuousUseAnimation(event, itemStack, str);
                     }
                 }
-                return playContinuousUseAnimation(event, "use_mainhand");
+                return playContinuousUseAnimation(event, itemStack, "use_mainhand");
             }
             ConditionUse conditionUse2 = conditionManager.getUseOffhand();
             if (conditionUse2 != null) {
                 String str2 = conditionUse2.doTest(livingEntity, usedHand);
                 if (StringUtils.isNoneBlank(str2)) {
-                    return playContinuousUseAnimation(event, str2);
+                    return playContinuousUseAnimation(event, itemStack, str2);
                 }
             }
-            return playContinuousUseAnimation(event, "use_offhand");
+            return playContinuousUseAnimation(event, itemStack, "use_offhand");
         }
         return HostPlayState.Decision.STOP;
+    }
+
+    private HostPlayState.Decision playContinuousUseAnimation(HostActionEvent<LivingAnimatable<?>> event, ItemStack itemStack, String animation) {
+        if (isRangedChargeUse(itemStack) && isGenericUseFallback(animation)) {
+            return HostPlayState.Decision.STOP;
+        }
+        return playContinuousUseAnimation(event, animation);
+    }
+
+    private static boolean isRangedChargeUse(ItemStack itemStack) {
+        if (itemStack == null || itemStack.isEmpty()) {
+            return false;
+        }
+        UseAnim anim = itemStack.getUseAnimation();
+        return anim == UseAnim.BOW || anim == UseAnim.CROSSBOW;
+    }
+
+    private static boolean isGenericUseFallback(String animation) {
+        return "use_mainhand".equals(animation) || "use_offhand".equals(animation);
     }
 
     static HostPlayState.Decision playContinuousUseAnimation(HostActionEvent<? extends LivingAnimatable<?>> event, String animation) {
