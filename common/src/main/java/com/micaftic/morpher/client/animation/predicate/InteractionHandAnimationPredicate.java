@@ -93,6 +93,11 @@ public class InteractionHandAnimationPredicate implements IAnimationPredicate<Li
                 return HostPlayState.Decision.STOP;
             }
         }
+        if (isRangedChargeUse(itemStack) && isGenericUseFallback(animation)) {
+            // Keep bow/crossbow isolated from generic 0.375s looping use_mainhand/use_offhand
+            // (which in template packs whips Head2/AllBody2/tails when no :bow/:crossbow clip exists).
+            return HostPlayState.Decision.STOP;
+        }
         return playContinuousUseAnimation(event, animation);
     }
 
@@ -117,6 +122,15 @@ public class InteractionHandAnimationPredicate implements IAnimationPredicate<Li
             }
         }
         return null;
+    }
+
+    private boolean isRangedChargeUse(ItemStack itemStack) {
+        ItemUseAnimation useAnim = itemStack.getUseAnimation();
+        return useAnim == ItemUseAnimation.BOW || useAnim == ItemUseAnimation.CROSSBOW;
+    }
+
+    private boolean isGenericUseFallback(String animation) {
+        return "use_mainhand".equals(animation) || "use_offhand".equals(animation);
     }
 
     private boolean isLanceUse(ItemStack itemStack) {
