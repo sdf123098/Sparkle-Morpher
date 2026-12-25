@@ -13,6 +13,7 @@ import dev.spm.core.api.ModelSource;
 import dev.spm.core.api.ModelSourceKind;
 import dev.spm.core.api.ModelSummary;
 import dev.spm.core.api.ResourceBudget;
+import dev.spm.core.api.ResourceCatalog;
 import dev.spm.core.api.ResourceKey;
 import dev.spm.core.api.ResourceResolver;
 import dev.spm.core.format.bbmodel.BbmodelAnimationLibrary;
@@ -26,8 +27,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +89,8 @@ public final class CoreModelSource implements AutoCloseable {
     private static final int MAX_ARCHIVE_ENTRIES = 16_384;
     private static final long MAX_ARCHIVE_ENTRY_BYTES = 64L << 20;
     private static final long MAX_ARCHIVE_BYTES = 512L << 20;
+    /** 文件夹模式（CPM Legacy / Remake）的最大遍历深度。 */
+    private static final int MAX_FOLDER_DEPTH = 12;
 
     /** 宿主对一种 {@link ModelSourceKind} 的处理分支。 */
     public enum HostRoute {
@@ -260,6 +270,109 @@ public final class CoreModelSource implements AutoCloseable {
             }
             return new CoreModelSource(imported, selected.asset().document(), selected.key(),
                     entryName, data, documents, kind);
+        } catch (IOException | RuntimeException | Error failure) {
+            imported.close();
+            throw failure;
+        }
+    }
+
+    /**
+     * 用内核导入一个本地文件夹模型（Gamepiaynmo CPM Legacy / Remake：{@code model.json} +
+     * 可选的贴图 / {@code *.geo.json} / {@code info.json} / {@code animation.js}）。
+     *
+     * <p>构建受限、防符号链接逃逸的 {@link ResourceCatalog}，保留原始大小写相对键名
+     * （{@code CpmRemakeAdapter} 直接按 {@code model.json} 声明的几何文件名查找，
+     * {@code CpmPackage.image} 则在内部做大小写不敏感别名映射）。</p>
+     *
+     * @param dir 模型文件夹根目录（必须包含非符号链接的 {@code model.json}）
+     * @return 持有 {@code ImportResult} 的句柄
+     * @throws IOException 目录不可读、存在越界条目或内核拒绝导入
+     */
+    public static CoreModelSource openFolder(Path dir) throws IOException {
+        Objects.requireNonNull(dir, "dir");
+        if (!Files.isDirectory(dir) || Files.isSymbolicLink(dir)) {
+            throw new IOException("Model folder is missing or is a symbolic link: " + dir);
+        }
+        Path root = dir.toRealPath();
+        Path modelJsonPath = root.resolve("model.json");
+        if (!Files.isRegularFile(modelJsonPath) || Files.isSymbolicLink(dir.resolve("model.json"))) {
+            throw new IOException("Model folder is missing model.json: " + dir);
+        }
+        Path realModelJson = modelJsonPath.toRealPath();
+        if (!realModelJson.startsWith(root)) {
+            throw new IOException("model.json escapes model folder: " + dir);
+        }
+        DecodePolicy policy = DecodePolicy.localModel();
+        long modelSize = Files.size(realModelJson);
+        if (modelSize <= 0L || modelSize > policy.maxInputBytes()) {
+            throw new IOException("model.json size out of bounds (" + modelSize + " bytes): " + dir);
+        }
+        int maxEntries = Math.max(1, policy.maxEntries());
+        Map<ResourceKey, Path> files = new LinkedHashMap<>();
+        Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), MAX_FOLDER_DEPTH, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path current, BasicFileAttributes attrs) {
+                if (!current.equals(root) && attrs.isSymbolicLink()) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (attrs.isSymbolicLink() || !attrs.isRegularFile()) {
+                    return FileVisitResult.CONTINUE;
+                }
+                if (files.size() >= maxEntries) {
+                    throw new IOException("Model folder exceeds maximum entry count (" + maxEntries + "): " + dir);
+                }
+                Path realFile = file.toRealPath();
+                if (!realFile.startsWith(root)) {
+                    throw new IOException("Model folder entry escapes root: " + file);
+                }
+                String relative = root.relativize(file).toString().replace('\\', '/');
+                try {
+                    files.put(new ResourceKey(relative), realFile);
+                } catch (IllegalArgumentException unaddressable) {
+                    YesSteveModel.LOGGER.debug("[SM] Skipping unaddressable folder entry: {}", relative);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        ResourceKey entry = new ResourceKey("model.json");
+        if (!files.containsKey(entry)) {
+            throw new IOException("Model folder entry model.json is not addressable: " + dir);
+        }
+        byte[] modelBytes = Files.readAllBytes(realModelJson);
+        ResourceCatalog catalog = ResourceCatalog.of(files.keySet(), key -> {
+            Path target = files.get(key);
+            if (target == null) {
+                return null;
+            }
+            Path realTarget = target.toRealPath();
+            if (!realTarget.startsWith(root)) {
+                throw new IOException("Resource escapes model folder: " + key.path());
+            }
+            return Files.newInputStream(realTarget);
+        });
+        String sourceName = dir.getFileName() == null ? "model.json" : dir.getFileName().toString();
+        ImportResult imported = parse(modelBytes, entry, catalog, FormatHint.AUTO, sourceName);
+        try {
+            List<ModelDocument> documents = new ArrayList<>();
+            ImportResult.Model selected = null;
+            for (ImportResult.Model model : imported.models()) {
+                ModelDocument candidate = model.asset().document();
+                documents.add(candidate);
+                if (selected == null
+                        || compareModels(candidate, selected.asset().document(), model.key(), selected.key()) < 0) {
+                    selected = model;
+                }
+            }
+            if (selected == null) {
+                throw new IOException("Core folder import produced no model: " + dir);
+            }
+            return new CoreModelSource(imported, selected.asset().document(), selected.key(),
+                    sourceName, modelBytes, documents, ModelSourceKind.UNKNOWN);
         } catch (IOException | RuntimeException | Error failure) {
             imported.close();
             throw failure;

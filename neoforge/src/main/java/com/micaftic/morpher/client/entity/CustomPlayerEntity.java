@@ -32,6 +32,8 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
 
     public boolean isDisabled;
 
+    private boolean capActionObservedRunning;
+
     private List<HostMolangScript> syncIValues;
 
     public CustomPlayerEntity(Player player, boolean isLocalPlayer, boolean isActive) {
@@ -39,6 +41,7 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
         this.isModelSwitching = false;
         this.selectedModelId = "idle";
         this.isDisabled = false;
+        this.capActionObservedRunning = false;
         this.syncIValues = null;
         this.isLocalPlayer = isLocalPlayer;
         if (player instanceof LocalPlayer) {
@@ -63,6 +66,7 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
         this.isModelSwitching = false;
         this.selectedModelId = "idle";
         this.isDisabled = false;
+        this.capActionObservedRunning = false;
     }
 
     @Override
@@ -102,6 +106,7 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
             this.selectedModelId = animationName;
             this.isModelSwitching = true;
             this.isDisabled = true;
+            this.capActionObservedRunning = false;
             return;
         }
         // 诊断：轮盘发来的动画 key 在当前模型的 mainAnimations 中不存在时，
@@ -123,6 +128,7 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
             }
         }
         this.isModelSwitching = false;
+        this.capActionObservedRunning = false;
     }
 
     private @Nullable String resolvePlayableAnimation(String animationName) {
@@ -177,6 +183,30 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
 
     public void clearModelSwitch() {
         this.isModelSwitching = false;
+        this.capActionObservedRunning = false;
+    }
+
+    @Override
+    public void setAnimationState(String name, HostPlayState.State state) {
+        super.setAnimationState(name, state);
+        if (this.isModelSwitching && !this.isDisabled
+                && state != HostPlayState.State.IDLE
+                && getCapControllerKey().equals(name)) {
+            this.capActionObservedRunning = true;
+        }
+    }
+
+    public static boolean shouldStopCompletedModelSwitch(
+            boolean isLocalPlayer,
+            boolean isModelSwitching,
+            boolean isDisabled,
+            boolean capActionObservedRunning,
+            HostPlayState.State capState) {
+        return isLocalPlayer
+                && isModelSwitching
+                && !isDisabled
+                && capActionObservedRunning
+                && capState == HostPlayState.State.IDLE;
     }
 
     @Override
@@ -188,7 +218,12 @@ public abstract class CustomPlayerEntity extends LivingAnimatable<Player> implem
     @Override
     public void afterSetupAnim(float seekTime, boolean isFirstPerson) {
         super.afterSetupAnim(seekTime, isFirstPerson);
-        if (this.isLocalPlayer && isModelSwitching() && !isDisabledState() && getAnimationState(getCapControllerKey()) == HostPlayState.State.IDLE) {
+        if (shouldStopCompletedModelSwitch(
+                this.isLocalPlayer,
+                isModelSwitching(),
+                isDisabledState(),
+                this.capActionObservedRunning,
+                getAnimationState(getCapControllerKey()))) {
             CloudPlayerMotionSync.stop(this);
         }
     }

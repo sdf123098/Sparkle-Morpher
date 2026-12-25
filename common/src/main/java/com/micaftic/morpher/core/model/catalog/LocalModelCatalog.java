@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +20,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -52,6 +54,10 @@ public final class LocalModelCatalog {
 
     /** 本地模型文件大小上限（与原 ClientModelManager 常量一致）。 */
     public static final long DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L;
+    /** 外部自定义模型文件夹的最大递归深度（避免误指大型目录卡死扫描）。 */
+    public static final int DEFAULT_MAX_EXTERNAL_DEPTH = 12;
+    /** 外部自定义模型文件夹的最大遍历条目数。 */
+    public static final int DEFAULT_MAX_EXTERNAL_ENTRIES = 20_000;
 
     private static final String[] IMPORT_EXTENSIONS = {".ysm", ".mxc", ".zip", ".bbmodel", ".gltf", ".glb", ".figura"};
 
@@ -89,6 +95,9 @@ public final class LocalModelCatalog {
         /** Original file name used for format dispatch when a memory source is reparsed. */
         @Nullable
         public final String memoryFormat;
+        /** Non-null when scanned from a user-registered external local model folder. */
+        @Nullable
+        public final String sourceFolderId;
         public volatile ModelMetadata modelInfo;
         @Nullable
         public volatile String displayName;
@@ -97,19 +106,27 @@ public final class LocalModelCatalog {
                      long fingerprint, @Nullable ModelMetadata modelInfo,
                      @Nullable String displayName) {
             this(path, cacheKey, remote, auth, fingerprint, modelInfo, displayName,
-                    remote ? com.micaftic.morpher.core.model.ModelSourceType.LEGACY_SERVER : com.micaftic.morpher.core.model.ModelSourceType.LOCAL);
+                    remote ? com.micaftic.morpher.core.model.ModelSourceType.LEGACY_SERVER : com.micaftic.morpher.core.model.ModelSourceType.LOCAL,
+                    null);
         }
         public Entry(Path path, @Nullable byte[] cacheKey, boolean remote, boolean auth,
                      long fingerprint, @Nullable ModelMetadata modelInfo, @Nullable String displayName,
                      com.micaftic.morpher.core.model.ModelSourceType sourceType) {
+            this(path, cacheKey, remote, auth, fingerprint, modelInfo, displayName, sourceType, null);
+        }
+        public Entry(Path path, @Nullable byte[] cacheKey, boolean remote, boolean auth,
+                     long fingerprint, @Nullable ModelMetadata modelInfo, @Nullable String displayName,
+                     com.micaftic.morpher.core.model.ModelSourceType sourceType,
+                     @Nullable String sourceFolderId) {
             this(Objects.requireNonNull(path, "path"), null, null, null, cacheKey, remote, auth,
-                    fingerprint, modelInfo, displayName, sourceType);
+                    fingerprint, modelInfo, displayName, sourceType, sourceFolderId);
         }
 
         private Entry(@Nullable Path path, @Nullable byte[] memoryBytes, @Nullable String contentSha256,
                       @Nullable String memoryFormat, @Nullable byte[] cacheKey, boolean remote, boolean auth,
                       long fingerprint, @Nullable ModelMetadata modelInfo, @Nullable String displayName,
-                      com.micaftic.morpher.core.model.ModelSourceType sourceType) {
+                      com.micaftic.morpher.core.model.ModelSourceType sourceType,
+                      @Nullable String sourceFolderId) {
             this.path = path == null ? null : path.toAbsolutePath().normalize();
             this.cacheKey = cacheKey == null ? null : cacheKey.clone();
             this.remote = remote;
@@ -119,6 +136,7 @@ public final class LocalModelCatalog {
             this.memoryBytes = memoryBytes;
             this.contentSha256 = contentSha256;
             this.memoryFormat = memoryFormat;
+            this.sourceFolderId = sourceFolderId;
             this.modelInfo = modelInfo;
             this.displayName = displayName;
         }
@@ -134,7 +152,7 @@ public final class LocalModelCatalog {
             Objects.requireNonNull(bytes, "bytes");
             String digest = normalizeSha256(contentSha256);
             return new Entry(null, bytes, digest, Objects.requireNonNull(fileName, "fileName"),
-                    null, false, auth, fingerprint, modelInfo, displayName, sourceType);
+                    null, false, auth, fingerprint, modelInfo, displayName, sourceType, null);
         }
 
         public boolean isMemory() {
@@ -146,11 +164,12 @@ public final class LocalModelCatalog {
             if (sourceType == com.micaftic.morpher.core.model.ModelSourceType.CLOUD) memoryBytes = null;
         }
 
-        /** 本地来源是否与另一条目指向同一文件版本（auth + fingerprint + path/摘要全等）。 */
+        /** 本地来源是否与另一条目指向同一文件版本（auth + fingerprint + path/摘要 + 来源目录全等）。 */
         public boolean sameLocalSource(@Nullable Entry other) {
             if (other == null || sourceType != com.micaftic.morpher.core.model.ModelSourceType.LOCAL
                     || other.sourceType != sourceType || remote || other.remote || auth != other.auth
-                    || fingerprint != other.fingerprint) {
+                    || fingerprint != other.fingerprint
+                    || !Objects.equals(sourceFolderId, other.sourceFolderId)) {
                 return false;
             }
             if (isMemory() || other.isMemory()) {
@@ -192,20 +211,51 @@ public final class LocalModelCatalog {
      */
     public ScanResult scan(Path baseDir, boolean isAuth, Predicate<Path> modelFolderDetector,
                            Map<String, Entry> previousState, Map<String, Entry> catalog) throws IOException {
+        return scan(baseDir, isAuth, modelFolderDetector, null, null, previousState, catalog);
+    }
+
+    /**
+     * 扫描单个本地或外部自定义模型目录，条目写入共享 catalog（putIfAbsent，先到先得）。
+     *
+     * @param sourceFolderId 非空表示外部自定义模型目录；此时启用深度/条目数上限并跳过符号链接与不可读条目。
+     * @param idPrefix       可选的运行时 modelId 前缀（例如 {@code "ext/my-folder/"}）。
+     */
+    public ScanResult scan(Path baseDir, boolean isAuth, Predicate<Path> modelFolderDetector,
+                           @Nullable String sourceFolderId, @Nullable String idPrefix,
+                           Map<String, Entry> previousState, Map<String, Entry> catalog) throws IOException {
         if (baseDir == null || !Files.isDirectory(baseDir)) {
             return new ScanResult(false, catalog, Map.of());
         }
+        boolean external = sourceFolderId != null && !sourceFolderId.isBlank();
+        String normalizedPrefix = (idPrefix == null || idPrefix.isBlank()) ? "" : idPrefix;
+        int maxDepth = external ? DEFAULT_MAX_EXTERNAL_DEPTH : Integer.MAX_VALUE;
+        int[] visited = new int[]{0};
         Map<String, Path> sources = new LinkedHashMap<>();
         boolean[] foundAny = new boolean[]{false};
-        Files.walkFileTree(baseDir, new SimpleFileVisitor<>() {
+        Files.walkFileTree(baseDir, EnumSet.noneOf(FileVisitOption.class), maxDepth, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
                 if (dir.equals(baseDir)) {
+                    if (external && modelFolderDetector.test(dir)) {
+                        String leaf = dir.getFileName() == null ? "model" : dir.getFileName().toString();
+                        String modelId = normalizeLocalId(normalizedPrefix + leaf);
+                        registerEntry(catalog, sources, modelId, dir, isAuth, sourceFolderId, previousState);
+                        foundAny[0] = true;
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
                     return FileVisitResult.CONTINUE;
                 }
+                if (external) {
+                    if (attrs.isSymbolicLink()) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    if (++visited[0] > DEFAULT_MAX_EXTERNAL_ENTRIES) {
+                        return FileVisitResult.TERMINATE;
+                    }
+                }
                 if (modelFolderDetector.test(dir)) {
-                    String modelId = normalizeLocalId(baseDir.relativize(dir).toString());
-                    registerEntry(catalog, sources, modelId, dir, isAuth, previousState);
+                    String modelId = normalizeLocalId(normalizedPrefix + baseDir.relativize(dir).toString());
+                    registerEntry(catalog, sources, modelId, dir, isAuth, sourceFolderId, previousState);
                     foundAny[0] = true;
                     return FileVisitResult.SKIP_SUBTREE;
                 }
@@ -214,6 +264,14 @@ public final class LocalModelCatalog {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (external) {
+                    if (attrs.isSymbolicLink()) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    if (++visited[0] > DEFAULT_MAX_EXTERNAL_ENTRIES) {
+                        return FileVisitResult.TERMINATE;
+                    }
+                }
                 String fileName = file.getFileName() == null ? "" : file.getFileName().toString();
                 String lower = fileName.toLowerCase(Locale.ROOT);
                 if (!lower.endsWith(".ysm") && !lower.endsWith(".mxc") && !lower.endsWith(".zip") && !lower.endsWith(".bbmodel")
@@ -223,10 +281,18 @@ public final class LocalModelCatalog {
                 if (attrs.size() > maxFileBytes) {
                     return FileVisitResult.CONTINUE;
                 }
-                String modelId = normalizeLocalId(baseDir.relativize(file).toString());
-                registerEntry(catalog, sources, modelId, file, isAuth, previousState);
+                String modelId = normalizeLocalId(normalizedPrefix + baseDir.relativize(file).toString());
+                registerEntry(catalog, sources, modelId, file, isAuth, sourceFolderId, previousState);
                 foundAny[0] = true;
                 return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException exc) throws IOException {
+                if (external) {
+                    return FileVisitResult.CONTINUE;
+                }
+                throw exc;
             }
         });
         return new ScanResult(foundAny[0], catalog, sources);
@@ -235,11 +301,12 @@ public final class LocalModelCatalog {
     /** 便捷重载：单 baseDir 扫描，返回新 catalog。 */
     public ScanResult scan(Path baseDir, boolean isAuth, Predicate<Path> modelFolderDetector,
                            Map<String, Entry> previousState) throws IOException {
-        return scan(baseDir, isAuth, modelFolderDetector, previousState, new LinkedHashMap<>());
+        return scan(baseDir, isAuth, modelFolderDetector, null, null, previousState, new LinkedHashMap<>());
     }
 
     private void registerEntry(Map<String, Entry> catalog, Map<String, Path> sources,
                                String modelId, Path sourcePath, boolean isAuth,
+                               @Nullable String sourceFolderId,
                                Map<String, Entry> previousState) throws IOException {
         String modelKey = canonicalKey(modelId);
         if (modelKey == null || modelKey.isBlank() || "default".equals(modelKey)) {
@@ -255,7 +322,8 @@ public final class LocalModelCatalog {
         if (displayName == null) {
             displayName = sniffName(sourcePath);
         }
-        Entry entry = new Entry(sourcePath, null, false, isAuth, fingerprint, modelInfo, displayName);
+        Entry entry = new Entry(sourcePath, null, false, isAuth, fingerprint, modelInfo, displayName,
+                com.micaftic.morpher.core.model.ModelSourceType.LOCAL, sourceFolderId);
         Entry duplicate = catalog.putIfAbsent(modelKey, entry);
         if (duplicate == null) {
             sources.put(modelKey, sourcePath.toAbsolutePath().normalize());
@@ -425,6 +493,9 @@ public final class LocalModelCatalog {
                 Path ysmJson = sourcePath.resolve("ysm.json");
                 if (Files.isRegularFile(ysmJson)) {
                     return parseMetadataNameFromYsmJson(Files.readString(ysmJson, StandardCharsets.UTF_8));
+                }
+                if (CpmFolderDetector.isCpmModelFolder(sourcePath)) {
+                    return CpmFolderDetector.sniffName(sourcePath);
                 }
                 return null;
             }

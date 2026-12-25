@@ -94,6 +94,10 @@ public final class GeometryBaker {
 
                 for (RawYsmModel.RawFace rf : rc.faces) {
                     stats.quadsBefore++;
+                    if (isDegenerateFace(rf)) {
+                        stats.degenerateFaces++;
+                        continue;
+                    }
                     boolean negativeSizedFace = isNegativeSizedFace(rf);
                     if (negativeSizedFace) {
                         stats.negativeSizedFaces++;
@@ -670,6 +674,28 @@ public final class GeometryBaker {
         }
 
         return arrays;
+    }
+
+    /**
+     * Geometric area of the quad's two-triangle fan (abs cross product of the diagonals / 2).
+     * A degenerate quad (coincident vertices, zero area) cannot rasterize any pixel; keeping it
+     * only inflates vertices/indices and GPU buffers. Do not confuse with zero UV extent or
+     * per-cube zero_size flags: flagged cubes can still carry legitimate faces (cap planes, thin
+     * single-face sheets), so only the zero-area quad itself is dropped.
+     */
+    private static boolean isDegenerateFace(RawYsmModel.RawFace f) {
+        float[] p0 = f.positions[0];
+        float[] p1 = f.positions[1];
+        float[] p2 = f.positions[2];
+        float[] p3 = f.positions[3];
+        if (p0 == null || p1 == null || p2 == null || p3 == null) return true;
+        double d1x = (double) p2[0] - p0[0], d1y = (double) p2[1] - p0[1], d1z = (double) p2[2] - p0[2];
+        double d2x = (double) p3[0] - p1[0], d2y = (double) p3[1] - p1[1], d2z = (double) p3[2] - p1[2];
+        double cx = d1y * d2z - d1z * d2y;
+        double cy = d1z * d2x - d1x * d2z;
+        double cz = d1x * d2y - d1y * d2x;
+        double doubledArea = Math.sqrt(cx * cx + cy * cy + cz * cz);
+        return !(doubledArea > 2.0e-9); // doubles: rejects NaN/infinity/zero-area
     }
 
     private static boolean isNegativeSizedFace(RawYsmModel.RawFace f) {

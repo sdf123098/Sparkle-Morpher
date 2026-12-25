@@ -9,6 +9,8 @@ import com.micaftic.morpher.client.gui.GuiWidgetRegistry;
 import com.micaftic.morpher.client.gui.metadata.ModelDisplayAssets;
 import com.micaftic.morpher.client.model.ModelAssembly;
 import com.micaftic.morpher.client.model.ModelAssemblyFactory;
+import com.micaftic.morpher.client.model.core.CoreModelImporter;
+import com.micaftic.morpher.client.model.core.CoreModelSource;
 
 import com.micaftic.morpher.core.model.ModelRef;
 import com.micaftic.morpher.core.model.ModelSourceType;
@@ -31,7 +33,9 @@ import com.micaftic.morpher.client.upload.IResourceLocatable;
 import com.micaftic.morpher.client.upload.UploadManager;
 import com.micaftic.morpher.client.upload.CloudUploadRuntime;
 import com.micaftic.morpher.core.config.ConfigPolicies;
+import com.micaftic.morpher.core.model.catalog.CpmFolderDetector;
 import com.micaftic.morpher.core.model.catalog.LocalModelCatalog;
+import com.micaftic.morpher.core.storage.LocalModelFoldersStore;
 import com.micaftic.morpher.core.storage.ModelStoragePaths;
 import com.micaftic.morpher.resource.YSMBinaryDeserializer;
 import com.micaftic.morpher.resource.bundle.ClientModelBundleAssembler;
@@ -551,6 +555,38 @@ static final java.security.SecureRandom SECURE_RANDOM = new java.security.Secure
         if (modelKey == null) return false;
         LocalModelCatalog.Entry source = lazyModelSources.get(modelKey);
         return source != null && source.auth;
+    }
+
+    @Nullable
+    public static String getLocalModelSourceFolderId(String modelId) {
+        String modelKey = LocalModelCatalog.canonicalKey(modelId);
+        if (modelKey == null) return null;
+        LocalModelCatalog.Entry source = lazyModelSources.get(modelKey);
+        return source == null ? null : source.sourceFolderId;
+    }
+
+    @Nullable
+    public static Path getCustomLocalFolderRoot(String folderId) {
+        if (folderId == null || folderId.isBlank()) return null;
+        return LocalModelFoldersStore.get().find(folderId)
+                .map(entry -> Path.of(entry.path()))
+                .orElse(null);
+    }
+
+    public static List<LocalModelFoldersStore.FolderEntry> listCustomLocalFolders() {
+        return LocalModelFoldersStore.get().list();
+    }
+
+    public static LocalModelFoldersStore.FolderEntry addCustomLocalFolder(@Nullable String name, String rawPath) throws IOException {
+        return LocalModelFoldersStore.get().add(name, rawPath);
+    }
+
+    public static boolean removeCustomLocalFolder(String folderId) throws IOException {
+        return LocalModelFoldersStore.get().remove(folderId);
+    }
+
+    public static void setCustomLocalFolderTabOpen(String folderId, boolean open) throws IOException {
+        LocalModelFoldersStore.get().setTabOpen(folderId, open);
     }
 
     public static boolean isLocalOnlyModel(String modelId) {
@@ -1163,6 +1199,7 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
                 scanLocalModelSources(ModelStoragePaths.built(), false, catalog, customSources);
                 scanLocalModelSources(ModelStoragePaths.custom(), false, catalog, customSources);
                 scanLocalModelSources(ModelStoragePaths.auth(), true, catalog, customSources);
+                scanExternalLocalFolders(catalog);
                 if (!LOCAL_MODEL_SCAN_REVISION.isCurrent(scanRevision)) {
                     finishSupersededModelScan(callback);
                     return;
@@ -1466,15 +1503,39 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
         return ModelAssembly.forGltf(model, imageTextures);
     }
 
+    private static boolean isSupportedModelFolder(Path dir) {
+        return YSMFolderDeserializer.isModelFolder(dir) || CpmFolderDetector.isCpmModelFolder(dir);
+    }
+
     private static void scanLocalModelSources(Path baseDir, boolean isAuth,
                                               Map<String, LocalModelCatalog.Entry> catalog,
                                               Map<String, Path> customSources) throws IOException {
         LocalModelCatalog.ScanResult result = LOCAL_MODEL_CATALOG.scan(baseDir, isAuth,
-                YSMFolderDeserializer::isModelFolder, lazyModelSources, catalog);
+                ClientModelManager::isSupportedModelFolder, lazyModelSources, catalog);
         if (!samePath(baseDir, ModelStoragePaths.custom())) {
             return;
         }
         customSources.putAll(result.sources());
+    }
+
+    private static void scanExternalLocalFolders(Map<String, LocalModelCatalog.Entry> catalog) {
+        for (LocalModelFoldersStore.FolderEntry folder : LocalModelFoldersStore.get().list()) {
+            if (!folder.enabled()) {
+                continue;
+            }
+            try {
+                Path root = Path.of(folder.path());
+                if (!Files.isDirectory(root)) {
+                    continue;
+                }
+                LOCAL_MODEL_CATALOG.scan(root, false, ClientModelManager::isSupportedModelFolder,
+                        folder.id(), LocalModelFoldersStore.idPrefixFor(folder.id()),
+                        lazyModelSources, catalog);
+            } catch (Exception e) {
+                YesSteveModel.LOGGER.warn("[SM] Failed to scan custom local model folder '{}' ({})",
+                        folder.name(), folder.path(), e);
+            }
+        }
     }
 
     private static boolean isScanSourceCurrent(long scanRevision, LocalModelCatalog.Entry source) {
@@ -1559,6 +1620,17 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
         }
         RawYsmModel rawModel;
         if (Files.isDirectory(source.path)) {
+            if (CpmFolderDetector.isCpmModelFolder(source.path)) {
+                CoreModelImporter.Assembly assembly;
+                try (CoreModelSource coreSource = CoreModelSource.openFolder(source.path)) {
+                    assembly = CoreModelImporter.assemble(coreSource, modelId);
+                }
+                assembly.logDiagnostics(modelId);
+                if (scanRevision >= 0L && !isScanSourceCurrent(scanRevision, source)) return;
+                if (requestLease != null && !RESIDENCY.cpuReloads().isCurrent(requestLease)) return;
+                loadLocalModelBundle(modelId, assembly.bundle(), source.auth, scanRevision, source, requestLease);
+                return;
+            }
             try (YSMFolderDeserializer deserializer = new YSMFolderDeserializer(source.path)) {
                 rawModel = deserializer.deserialize();
             }
@@ -1646,6 +1718,18 @@ public static Optional<Path> getLocalModelSourcePath(String modelId) {
             return;
         }
         ClientModelInfo parsedBundle = ClientModelBundleAssembler.buildParsedBundle(rawModel, modelId);
+        loadLocalModelBundle(modelId, parsedBundle, isAuth, scanRevision, source, requestLease);
+    }
+
+    private static void loadLocalModelBundle(String modelId, ClientModelInfo parsedBundle, boolean isAuth,
+                                             long scanRevision, @Nullable LocalModelCatalog.Entry source,
+                                             @Nullable KeyedRequestLeaseRegistry.Lease<String> requestLease) throws Exception {
+        modelId = LocalModelCatalog.canonicalKey(modelId);
+        if (modelId == null || modelId.isBlank()
+                || (scanRevision >= 0L && (source == null || !isScanSourceCurrent(scanRevision, source)))
+                || (requestLease != null && !RESIDENCY.cpuReloads().isCurrent(requestLease))) {
+            return;
+        }
         if (scanRevision < 0L) {
             localOnlyModelIds.add(modelId);
             touchModel(modelId);
