@@ -168,8 +168,14 @@ public final class GeometryBaker {
                     isZeroThickness = false;
                 }
 
-                if (ConfigPolicies.disableModelFaceCulling() || hasNegativeSizedFace) {
+                if (ConfigPolicies.disableModelFaceCulling()) {
                     bc.cullable = false;
+                } else if (hasNegativeSizedFace) {
+                    // Closed 3D negative-size cubes (e.g. Trissy's inverted-hull halo/gemstone shells)
+                    // rely on backface culling so only the intended inner hull renders; flat/thin
+                    // negative-size planes (e.g. emissive eyes, <5 faces or zero-thickness) remain
+                    // double-sided so winding inversion cannot make them vanish.
+                    bc.cullable = validFaceCount >= 5 && !isZeroThickness && !hasTranslucentFace;
                 } else if (hasTranslucentFace) {
                     bc.cullable = false;
                 } else if (forceCull) {

@@ -16,7 +16,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
 import com.mojang.math.Axis;
@@ -58,9 +57,9 @@ public abstract class AbstractProjectileRenderer<TEntity extends Projectile, T e
                 poseStack.pushPose();
                 poseStack.mulPose(Axis.YP.rotationDegrees(net.minecraft.util.Mth.rotLerp(partialTick, projectile.yRotO, projectile.getYRot()) - 90.0f));
                 float xRot = net.minecraft.util.Mth.lerp(partialTick, projectile.xRotO, projectile.getXRot());
-                if (projectile instanceof ThrownTrident) {
-                    xRot += 90.0f;
-                }
+                // YSM/Blockbench projectile models (including builtin default/trident.json and 19_nine_tailed)
+                // already orient their tip along +X via bone rotation [0, 0, -90], unlike vanilla Java TridentModel
+                // whose spikes point along -Y. Adding vanilla's +90 deg pitch stood thrown tridents upright.
                 poseStack.mulPose(Axis.ZP.rotationDegrees(xRot));
                 if (projectile instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
                     float shake = arrow.shakeTime - partialTick;
