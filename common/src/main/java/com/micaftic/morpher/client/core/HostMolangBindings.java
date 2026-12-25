@@ -442,7 +442,7 @@ public final class HostMolangBindings {
         queries.put("time_of_day", finite((((float) (dayTime + 6000L)) / 24000.0f) % 1.0f));
         queries.put("time_stamp", (double) dayTime);
         queries.put("delta_time", finite(tracker.getTimeDeltaSeconds()));
-        queries.put("yaw_speed", finite(getYawSpeed(entity)));
+        queries.put("yaw_speed", RenderContext.isOldHud() ? 0.0 : finite(getYawSpeed(entity)));
         queries.put("cardinal_facing_2d", (double) entity.getDirection().get3DDataValue());
         queries.put("distance_from_camera", finite(client.gameRenderer != null
                 ? client.gameRenderer.mainCamera().position().distanceTo(entity.position()) : 0.0));
@@ -561,8 +561,14 @@ public final class HostMolangBindings {
         values.put("ysm.fps", safeNumber(client.getFps()));
         values.put("ysm.time_delta", safeNumber(tracker.getTimeDeltaSeconds()));
         values.put("ysm.ground_speed2", safeNumber(groundSpeed));
-        values.put("ysm.input_vertical", safeNumber(getYawInterpolation(entity, resolvedDelta, event.getFrameTime())));
-        values.put("ysm.input_horizontal", safeNumber(getPitchInterpolation(entity, resolvedDelta, event.getFrameTime())));
+        if (entity == client.player && client.player != null && client.player.input != null) {
+            var move = client.player.input.getMoveVector();
+            values.put("ysm.input_vertical", safeNumber(move.y));
+            values.put("ysm.input_horizontal", safeNumber(move.x));
+        } else {
+            values.put("ysm.input_vertical", safeNumber(getYawInterpolation(entity, resolvedDelta, event.getFrameTime())));
+            values.put("ysm.input_horizontal", safeNumber(getPitchInterpolation(entity, resolvedDelta, event.getFrameTime())));
+        }
         values.put("ysm.person_view", MolangValue.number(cameraType));
         values.put("ysm.rendering_in_paperdoll", RenderContext.isGuiPreview() ? VAL_TRUE : VAL_FALSE);
         values.put("ysm.rendering_in_inventory", preview ? VAL_TRUE : VAL_FALSE);
@@ -781,11 +787,12 @@ public final class HostMolangBindings {
         for (String[] entry : CTRL_STATE_ENTRIES) {
             values.put(entry[1], entry[0].equals(currentCtrlState) ? VAL_TRUE : VAL_FALSE);
         }
-        // YSM v2 PlayState constants for player_ctrl_* Molang controller scripts
-        values.put("ctrl.state_stop", VAL_ONE);
-        values.put("ctrl.state_continue", VAL_TWO);
-        values.put("ctrl.state_pause", VAL_THREE);
-        values.put("ctrl.state_bypass", VAL_FOUR);
+        // YSM v2 PlayState constants for player_ctrl_* Molang controller scripts (keep in sync with
+        // registerConstantVar above; start at 2 so boolean 0.0/1.0 implicit returns never collide with STOP).
+        values.put("ctrl.state_continue", MolangValue.number(2.0));
+        values.put("ctrl.state_stop", MolangValue.number(3.0));
+        values.put("ctrl.state_pause", MolangValue.number(4.0));
+        values.put("ctrl.state_bypass", MolangValue.number(5.0));
 
         // External compat vars: bulk-copy static constants from unloaded mods, only sample dynamic vars
         if (!STATIC_EXTRA_VALUES.isEmpty()) {
