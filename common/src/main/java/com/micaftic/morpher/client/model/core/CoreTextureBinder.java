@@ -31,7 +31,7 @@ import java.util.Map;
  *   <li>{@link #images()} —— 同一顺序的解码光栅（{@code TextureAlphaAnalyzer} 用）；</li>
  *   <li>{@link #textures()} —— 同一顺序的 {@link OuterFileTexture}（宿主渲染用）。</li>
  * </ul>
- * 材质索引 0 是内核约定的 {@code bbmodel:untextured}，不产出贴图。</p>
+ * 跳过内核约定的 {@code bbmodel:untextured} 占位材质，其余材质（包括 CPM 等格式索引 0 的真实材质）均产出贴图。</p>
  */
 public final class CoreTextureBinder {
 
@@ -50,10 +50,19 @@ public final class CoreTextureBinder {
         Map<String, RawYsmModel.RawTexture> rawTextures = new LinkedHashMap<>();
         Map<String, OuterFileTexture> textures = new LinkedHashMap<>();
         List<BufferedImage> images = new ArrayList<>();
+        List<Integer> decodedMaterialIndices = new ArrayList<>();
         int missing = 0;
-        for (int index = 1; index < materials.size(); index++) {
+        int descriptorIndex = 0;
+        for (int index = 0; index < materials.size(); index++) {
             ModelDocument.Material material = materials.get(index);
-            TextureDescriptor descriptor = index - 1 < descriptors.size() ? descriptors.get(index - 1) : null;
+            if (isUntexturedSentinel(material)) {
+                continue;
+            }
+            TextureDescriptor descriptor = descriptorIndex < descriptors.size()
+                    ? descriptors.get(descriptorIndex) : null;
+            if (!descriptors.isEmpty()) {
+                descriptorIndex++;
+            }
             byte[] bytes = firstResourceBytes(source, material);
             if (bytes == null && descriptor != null) {
                 bytes = descriptor.embeddedBytes();
@@ -100,16 +109,244 @@ public final class CoreTextureBinder {
             raw.data = png;
             rawTextures.put(name, raw);
             images.add(image);
+            decodedMaterialIndices.add(index);
             textures.put(name, new OuterFileTexture(png, modelId));
         }
         if (missing > 0) {
             YesSteveModel.LOGGER.warn("[SM] Core model '{}' has {} material(s) without usable texture bytes",
                     modelId, missing);
         }
+        // CPM models may split geometry across multiple textures (e.g. body + wings/sword), and
+        // ~60% of CPM Legacy models omit "textureSize" — expecting actual image pixel dimensions
+        // instead of spm-core's 64x64 fallback. Compute per-material implicit UV scale first, then
+        // compose with vertical atlas packing when >=2 valid CPM images exist.
+        Map<Integer, float[]> materialUvRects = Map.of();
+        if (isCpmFormat(source.document())) {
+            Map<Integer, float[]> baseUvScales = computeCpmImplicitUvScales(
+                    source.document(), materials, decodedMaterialIndices, images);
+            if (images.size() >= 2) {
+                AtlasResult atlas = buildCpmAtlas(decodedMaterialIndices, images, baseUvScales, modelId);
+                if (atlas != null) {
+                    rawTextures = atlas.rawTextures();
+                    images = atlas.images();
+                    textures = atlas.textures();
+                    materialUvRects = atlas.uvRects();
+                } else if (!baseUvScales.isEmpty()) {
+                    materialUvRects = baseUvScales;
+                }
+            } else if (!baseUvScales.isEmpty()) {
+                materialUvRects = baseUvScales;
+            }
+        }
         double[] resolution = documentResolution(source.document(), 64.0, 64.0);
+        if (!materialUvRects.isEmpty() && !images.isEmpty() && images.get(0) != null) {
+            resolution = new double[]{images.get(0).getWidth(), images.get(0).getHeight()};
+        }
         GeometryDescription description = new GeometryDescription(
                 source.document().identity(), resolution[0], resolution[1], 0.0, 0.0, new double[]{0.0, 1.5, 0.0});
-        return new BoundTextures(rawTextures, images, textures, description, missing > 0);
+        return new BoundTextures(rawTextures, images, textures, description, missing > 0, materialUvRects);
+    }
+
+    private static final int MAX_ATLAS_DIMENSION = 4096;
+
+    private static boolean isCpmFormat(ModelDocument document) {
+        String format = document.sourceFormat();
+        return "cpm-legacy".equalsIgnoreCase(format) || "cpm-remake".equalsIgnoreCase(format);
+    }
+
+    private record AtlasResult(
+            Map<String, RawYsmModel.RawTexture> rawTextures,
+            List<BufferedImage> images,
+            Map<String, OuterFileTexture> textures,
+            Map<Integer, float[]> uvRects) {
+    }
+
+    /**
+     * Computes {@code [0, 0, matW/imgW, matH/imgH]} for CPM Legacy materials that have no explicit
+     * {@code textureSize} declared on the root or on any bone using that texture.
+     */
+    private static Map<Integer, float[]> computeCpmImplicitUvScales(
+            ModelDocument document,
+            List<ModelDocument.Material> materials,
+            List<Integer> decodedMaterialIndices,
+            List<BufferedImage> images) {
+        if (!"cpm-legacy".equalsIgnoreCase(document.sourceFormat())) {
+            return Map.of();
+        }
+        ModelDocument.JsonObject root = document.metadata();
+        boolean rootHasTs = root != null && root.get("textureSize") != null;
+        java.util.Set<String> explicitTextureStems = new java.util.HashSet<>();
+        java.util.Set<String> implicitTextureStems = new java.util.HashSet<>();
+        if (root != null && root.get("bones") instanceof ModelDocument.JsonArray bones) {
+            Map<String, Boolean> boneHasExplicitTs = new java.util.HashMap<>();
+            Map<String, String> boneTextureStem = new java.util.HashMap<>();
+            for (ModelDocument.JsonValue value : bones.values()) {
+                if (!(value instanceof ModelDocument.JsonObject bone)) {
+                    continue;
+                }
+                String id = bone.get("id") instanceof ModelDocument.JsonString s ? s.value() : null;
+                String parent = bone.get("parent") instanceof ModelDocument.JsonString s ? s.value() : null;
+                boolean explicitTs = bone.get("textureSize") != null
+                        || (parent != null && Boolean.TRUE.equals(boneHasExplicitTs.get(parent)))
+                        || rootHasTs;
+                String texExpr = bone.get("texture") instanceof ModelDocument.JsonString s ? s.value() : null;
+                String stem = texExpr != null ? extractCpmTextureStem(texExpr)
+                        : (parent != null ? boneTextureStem.get(parent) : null);
+                if (id != null && !id.isBlank()) {
+                    boneHasExplicitTs.put(id, explicitTs);
+                    if (stem != null) {
+                        boneTextureStem.put(id, stem);
+                    }
+                }
+                if (stem != null) {
+                    if (explicitTs) {
+                        explicitTextureStems.add(stem);
+                    } else {
+                        implicitTextureStems.add(stem);
+                    }
+                }
+            }
+        }
+        Map<Integer, float[]> out = new LinkedHashMap<>();
+        for (int idx = 0; idx < images.size() && idx < decodedMaterialIndices.size(); idx++) {
+            int matIndex = decodedMaterialIndices.get(idx);
+            ModelDocument.Material mat = materials.get(matIndex);
+            BufferedImage img = images.get(idx);
+            if (mat == null || img == null || img.getWidth() <= 0 || img.getHeight() <= 0) {
+                continue;
+            }
+            if (mat.textureWidth() <= 0 || mat.textureHeight() <= 0) {
+                continue;
+            }
+            if (img.getWidth() == mat.textureWidth() && img.getHeight() == mat.textureHeight()) {
+                continue;
+            }
+            if (rootHasTs) {
+                continue;
+            }
+            String stem = materialTextureStem(mat);
+            if (stem != null && explicitTextureStems.contains(stem) && !implicitTextureStems.contains(stem)) {
+                continue;
+            }
+            if (stem != null && explicitTextureStems.contains(stem)) {
+                continue;
+            }
+            out.put(matIndex, new float[]{
+                    0f,
+                    0f,
+                    (float) mat.textureWidth() / (float) img.getWidth(),
+                    (float) mat.textureHeight() / (float) img.getHeight()
+            });
+        }
+        return out.isEmpty() ? Map.of() : Map.copyOf(out);
+    }
+
+    private static String materialTextureStem(ModelDocument.Material mat) {
+        if (mat.resources().isEmpty()) {
+            return null;
+        }
+        String path = mat.resources().get(0).path();
+        int slash = path.lastIndexOf('/');
+        String leaf = slash >= 0 ? path.substring(slash + 1) : path;
+        int dot = leaf.lastIndexOf('.');
+        String stem = dot > 0 ? leaf.substring(0, dot) : leaf;
+        return stem.toLowerCase(Locale.ROOT);
+    }
+
+    private static String extractCpmTextureStem(String texExpr) {
+        String s = texExpr.trim();
+        if (s.startsWith("tex.")) {
+            s = s.substring(4);
+        } else if (s.startsWith("if(") || s.startsWith("var.")) {
+            return null;
+        }
+        int slash = s.lastIndexOf('/');
+        if (slash >= 0) {
+            s = s.substring(slash + 1);
+        }
+        int dot = s.lastIndexOf('.');
+        if (dot > 0) {
+            s = s.substring(0, dot);
+        }
+        return s.isBlank() ? null : s.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Re-binds decoded CPM material images into a vertical ARGB atlas. Each material slot that
+     * decoded successfully gets an exact {@code [uOffset, vOffset, uScale, vScale]} UV remap
+     * composed with any implicit {@code baseUvScales}.
+     */
+    private static AtlasResult buildCpmAtlas(
+            List<Integer> decodedMaterialIndices,
+            List<BufferedImage> images,
+            Map<Integer, float[]> baseUvScales,
+            String modelId) {
+        List<Integer> materialIndices = new ArrayList<>();
+        List<BufferedImage> validImages = new ArrayList<>();
+        for (int idx = 0; idx < images.size() && idx < decodedMaterialIndices.size(); idx++) {
+            BufferedImage img = images.get(idx);
+            if (img != null && img.getWidth() > 0 && img.getHeight() > 0) {
+                materialIndices.add(decodedMaterialIndices.get(idx));
+                validImages.add(img);
+            }
+        }
+        if (validImages.size() < 2) {
+            return null;
+        }
+        int atlasW = 0;
+        int atlasH = 0;
+        for (BufferedImage img : validImages) {
+            atlasW = Math.max(atlasW, img.getWidth());
+            atlasH += img.getHeight();
+        }
+        if (atlasW <= 0 || atlasH <= 0 || atlasW > MAX_ATLAS_DIMENSION || atlasH > MAX_ATLAS_DIMENSION) {
+            return null;
+        }
+        BufferedImage atlas = new BufferedImage(atlasW, atlasH, BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = atlas.createGraphics();
+        Map<Integer, float[]> uvRects = new LinkedHashMap<>();
+        try {
+            g.setComposite(java.awt.AlphaComposite.Src);
+            int y = 0;
+            for (int k = 0; k < validImages.size(); k++) {
+                BufferedImage img = validImages.get(k);
+                int w = img.getWidth();
+                int h = img.getHeight();
+                int matIndex = materialIndices.get(k);
+                g.drawImage(img, 0, y, null);
+                float[] base = baseUvScales.get(matIndex);
+                float baseU = base != null ? base[2] : 1f;
+                float baseV = base != null ? base[3] : 1f;
+                uvRects.put(matIndex, new float[]{
+                        0f,
+                        (float) y / (float) atlasH,
+                        baseU * ((float) w / (float) atlasW),
+                        baseV * ((float) h / (float) atlasH)
+                });
+                y += h;
+            }
+        } finally {
+            g.dispose();
+        }
+        byte[] png = TextureDecoder.encodeToPng(atlas, null);
+        if (png == null || png.length == 0) {
+            atlas.flush();
+            return null;
+        }
+        String name = "cpm_atlas";
+        RawYsmModel.RawTexture raw = new RawYsmModel.RawTexture();
+        raw.name = name;
+        raw.hash = name;
+        raw.imageFormat = 1;
+        raw.unknownFlag = 1;
+        raw.width = atlasW;
+        raw.height = atlasH;
+        raw.data = png;
+        Map<String, RawYsmModel.RawTexture> outRaw = new LinkedHashMap<>();
+        outRaw.put(name, raw);
+        Map<String, OuterFileTexture> outTex = new LinkedHashMap<>();
+        outTex.put(name, new OuterFileTexture(png, modelId));
+        return new AtlasResult(outRaw, List.of(atlas), outTex, Map.copyOf(uvRects));
     }
 
     /**
@@ -183,13 +420,19 @@ public final class CoreTextureBinder {
         if (fromMetadata != null) {
             return fromMetadata;
         }
-        for (int index = 1; index < document.materials().size(); index++) {
-            ModelDocument.Material material = document.materials().get(index);
+        for (ModelDocument.Material material : document.materials()) {
+            if (isUntexturedSentinel(material)) {
+                continue;
+            }
             if (material.textureWidth() > 0 && material.textureHeight() > 0) {
                 return new double[]{material.textureWidth(), material.textureHeight()};
             }
         }
         return new double[]{fallbackWidth, fallbackHeight};
+    }
+
+    private static boolean isUntexturedSentinel(ModelDocument.Material material) {
+        return material == null || "bbmodel:untextured".equalsIgnoreCase(material.name());
     }
 
     private static double[] readPair(ModelDocument document, String field) {
@@ -240,7 +483,17 @@ public final class CoreTextureBinder {
             List<BufferedImage> images,
             Map<String, OuterFileTexture> textures,
             GeometryDescription description,
-            boolean textureBytesMissing) {
+            boolean textureBytesMissing,
+            Map<Integer, float[]> materialUvRects) {
+
+        public BoundTextures(
+                Map<String, RawYsmModel.RawTexture> rawTextures,
+                List<BufferedImage> images,
+                Map<String, OuterFileTexture> textures,
+                GeometryDescription description,
+                boolean textureBytesMissing) {
+            this(rawTextures, images, textures, description, textureBytesMissing, Map.of());
+        }
 
         public BoundTextures {
             rawTextures = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(rawTextures));
@@ -248,6 +501,8 @@ public final class CoreTextureBinder {
             // 但这里要保留「位置对应关系」，所以不能过滤掉洞。
             images = java.util.Collections.unmodifiableList(new ArrayList<>(images));
             textures = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(textures));
+            materialUvRects = materialUvRects == null || materialUvRects.isEmpty()
+                    ? Map.of() : java.util.Collections.unmodifiableMap(new LinkedHashMap<>(materialUvRects));
         }
 
         /** 保持内核材质顺序的宿主贴图表（[0] 即 defaultTexture 的兜底）。 */

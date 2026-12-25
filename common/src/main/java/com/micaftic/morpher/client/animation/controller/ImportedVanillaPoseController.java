@@ -27,10 +27,10 @@ import java.util.List;
 
 public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlayerEntity> {
 
-    private static final float GENERIC_SWING_X = 1.25f;
-    private static final float GENERIC_SWING_Y = 0.35f;
-    private static final float GENERIC_SWING_Z = 0.25f;
-    private static final float GENERIC_SWING_RECOVERY_X = 0.35f;
+    private static final float GENERIC_SWING_X = 0.85f;
+    private static final float GENERIC_SWING_Y = 0.25f;
+    private static final float GENERIC_SWING_Z = 0.15f;
+    private static final float GENERIC_SWING_RECOVERY_X = 0.20f;
 
     // ==================== 矛（原版 *_spear）姿态参数 ====================
     // 仅 bbmodel / figura（VANILLA_HUMANOID）会走本控制器；YSM 与 YSM zip 不经过这里。
@@ -179,7 +179,58 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         this.currentPose = "idle";
     }
 
-    private static PoseValues calculatePose(Player player, HostActionEvent<CustomPlayerEntity> event) {
+    /** Core-space Euler radian anchor pose for the six vanilla player joints. */
+    public record VanillaAnchorPose(
+            String name,
+            float headX, float headY, float headZ,
+            float bodyX, float bodyY, float bodyZ,
+            float leftArmX, float leftArmY, float leftArmZ,
+            float rightArmX, float rightArmY, float rightArmZ,
+            float leftLegX, float leftLegY, float leftLegZ,
+            float rightLegX, float rightLegY, float rightLegZ) {
+
+        /** Writes {@code anchor.<bone>.rotation.<axis>} entries in Core radians for CPM sessions. */
+        public void putAnchorInputs(java.util.Map<String, Double> out) {
+            putJoint(out, "head", headX, headY, headZ);
+            putJoint(out, "body", bodyX, bodyY, bodyZ);
+            putJoint(out, "left_arm", leftArmX, leftArmY, leftArmZ);
+            putJoint(out, "right_arm", rightArmX, rightArmY, rightArmZ);
+            putJoint(out, "left_leg", leftLegX, leftLegY, leftLegZ);
+            putJoint(out, "right_leg", rightLegX, rightLegY, rightLegZ);
+            putJoint(out, "head_overlay", headX, headY, headZ);
+            putJoint(out, "body_overlay", bodyX, bodyY, bodyZ);
+            putJoint(out, "left_arm_overlay", leftArmX, leftArmY, leftArmZ);
+            putJoint(out, "right_arm_overlay", rightArmX, rightArmY, rightArmZ);
+            putJoint(out, "left_leg_overlay", leftLegX, leftLegY, leftLegZ);
+            putJoint(out, "right_leg_overlay", rightLegX, rightLegY, rightLegZ);
+        }
+
+        private static void putJoint(java.util.Map<String, Double> out, String name, float x, float y, float z) {
+            String prefix = "anchor." + name + ".rotation.";
+            out.put(prefix + "x", (double) x);
+            out.put(prefix + "y", (double) y);
+            out.put(prefix + "z", (double) z);
+        }
+    }
+
+    /** Computes the vanilla player joint pose in Core/YSM radians for CPM anchor inputs. */
+    public static VanillaAnchorPose calculateAnchorPose(Player player, HostActionEvent<?> event) {
+        // CPM sessions consume smooth vanilla PlayerModel.setupAnim anchor angles directly
+        // (including attackTime/use/held-item poses). Switching mid-swing to the fallback
+        // procedural pose causes visible jitter when waving/attacking.
+        VanillaHumanoidPoseSampler.PoseSample vanillaPose = VanillaHumanoidPoseSampler.sample(player, event);
+        PoseValues pose = vanillaPose != null ? fromVanillaPose(vanillaPose) : calculatePose(player, event);
+        return new VanillaAnchorPose(
+                pose.name,
+                pose.headX, pose.headY, pose.headZ,
+                pose.bodyX, pose.bodyY, pose.bodyZ,
+                pose.leftArmX, pose.leftArmY, pose.leftArmZ,
+                pose.rightArmX, pose.rightArmY, pose.rightArmZ,
+                pose.leftLegX, pose.leftLegY, pose.leftLegZ,
+                pose.rightLegX, pose.rightLegY, pose.rightLegZ);
+    }
+
+    private static PoseValues calculatePose(Player player, HostActionEvent<?> event) {
         VanillaHumanoidPoseSampler.PoseSample vanillaPose = VanillaHumanoidPoseSampler.sample(player, event);
         if (vanillaPose != null && !shouldUseFallbackHandPose(player)) {
             return fromVanillaPose(vanillaPose);
@@ -278,23 +329,25 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
     private static PoseValues fromVanillaPose(VanillaHumanoidPoseSampler.PoseSample vanillaPose) {
         PoseValues pose = new PoseValues();
         pose.name = "vanilla";
+        // Vanilla ModelPart uses (X_left, Y_down, Z_back); Core/YSM uses (X_right=-X, Y_up=-Y, Z_back=+Z).
+        // Under the 180-degree Z rotation diag(-1, -1, +1), Rx and Ry negate while Rz is preserved.
         pose.headX = toStoragePitch(vanillaPose.head.xRot);
-        pose.headY = vanillaPose.head.yRot;
+        pose.headY = -vanillaPose.head.yRot;
         pose.headZ = vanillaPose.head.zRot;
         pose.bodyX = toStoragePitch(vanillaPose.body.xRot);
-        pose.bodyY = vanillaPose.body.yRot;
+        pose.bodyY = -vanillaPose.body.yRot;
         pose.bodyZ = vanillaPose.body.zRot;
         pose.leftArmX = toStoragePitch(vanillaPose.leftArm.xRot);
-        pose.leftArmY = vanillaPose.leftArm.yRot;
+        pose.leftArmY = -vanillaPose.leftArm.yRot;
         pose.leftArmZ = vanillaPose.leftArm.zRot;
         pose.rightArmX = toStoragePitch(vanillaPose.rightArm.xRot);
-        pose.rightArmY = vanillaPose.rightArm.yRot;
+        pose.rightArmY = -vanillaPose.rightArm.yRot;
         pose.rightArmZ = vanillaPose.rightArm.zRot;
         pose.leftLegX = toStoragePitch(vanillaPose.leftLeg.xRot);
-        pose.leftLegY = vanillaPose.leftLeg.yRot;
+        pose.leftLegY = -vanillaPose.leftLeg.yRot;
         pose.leftLegZ = vanillaPose.leftLeg.zRot;
         pose.rightLegX = toStoragePitch(vanillaPose.rightLeg.xRot);
-        pose.rightLegY = vanillaPose.rightLeg.yRot;
+        pose.rightLegY = -vanillaPose.rightLeg.yRot;
         pose.rightLegZ = vanillaPose.rightLeg.zRot;
         return pose;
     }
@@ -309,10 +362,10 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
                                             float limbSwing, float limbSwingAmount) {
         if (vanillaPose != null) {
             pose.leftLegX = toStoragePitch(vanillaPose.leftLeg.xRot);
-            pose.leftLegY = vanillaPose.leftLeg.yRot;
+            pose.leftLegY = -vanillaPose.leftLeg.yRot;
             pose.leftLegZ = vanillaPose.leftLeg.zRot;
             pose.rightLegX = toStoragePitch(vanillaPose.rightLeg.xRot);
-            pose.rightLegY = vanillaPose.rightLeg.yRot;
+            pose.rightLegY = -vanillaPose.rightLeg.yRot;
             pose.rightLegZ = vanillaPose.rightLeg.zRot;
             return;
         }
@@ -320,7 +373,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         pose.rightLegX = toStoragePitch(Mth.cos(limbSwing * 0.6662f + (float) Math.PI) * 1.4f * limbSwingAmount);
     }
 
-    private static void applyHeldItemPose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose) {
+    private static void applyHeldItemPose(Player player, HostActionEvent<?> event, PoseValues pose) {
         applyPassiveHoldPose(player, pose, InteractionHand.MAIN_HAND);
         applyPassiveHoldPose(player, pose, InteractionHand.OFF_HAND);
         InteractionHand useHand = getActiveUseHand(player);
@@ -398,7 +451,7 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         return -vanillaPitch;
     }
 
-    private static void applyUsePose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose, InteractionHand hand) {
+    private static void applyUsePose(Player player, HostActionEvent<?> event, PoseValues pose, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (stack.isEmpty()) {
             return;
@@ -450,14 +503,14 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
         applyGenericUsePose(player, event, pose, arm);
     }
 
-    private static void applyGenericUsePose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose, HumanoidArm arm) {
+    private static void applyGenericUsePose(Player player, HostActionEvent<?> event, PoseValues pose, HumanoidArm arm) {
         float ticks = InputStateKey.getTicksUsingItem(player, event.getPartialTick());
         float progress = Math.clamp(ticks / 10.0f, 0.0f, 1.0f);
         float reach = player.isUsingItem() ? 1.0f : Mth.sin(progress * (float) Math.PI);
         applyGenericSwingPose(pose, arm, reach, Mth.sin(progress * (float) Math.PI));
     }
 
-    private static void applySwingPose(Player player, HostActionEvent<CustomPlayerEntity> event, PoseValues pose) {
+    private static void applySwingPose(Player player, HostActionEvent<?> event, PoseValues pose) {
         InteractionHand hand = getActiveSwingingHand(player);
         if (hand == null) {
             return;
@@ -635,8 +688,16 @@ public class ImportedVanillaPoseController extends HostControllerSlot<CustomPlay
             if (fallbackOnly && scenePose.isRotationDriven(bone.getName())) {
                 return;
             }
+            // Core/Bedrock standard places left limbs at -X and right limbs at +X.
+            // If an imported model places a limb on the opposite X side, mirror Y/Z so
+            // abduction (e.g. elytra flying arms) always splays outward instead of inward.
+            float expectedSide = -this.semantic.presetSide();
+            float pivotX = bone.getPivotX();
+            float actualSide = pivotX == 0.0f ? 0.0f : Math.signum(pivotX);
+            float lateralSign = (expectedSide != 0.0f && actualSide != 0.0f && expectedSide * actualSide < 0.0f)
+                    ? -1.0f : 1.0f;
             Vector3f init = bone.getInitialRotation();
-            bone.setRotation(init.x + x, init.y + y, init.z + z);
+            bone.setRotation(init.x + x, init.y + y * lateralSign, init.z + z * lateralSign);
         }
     }
 

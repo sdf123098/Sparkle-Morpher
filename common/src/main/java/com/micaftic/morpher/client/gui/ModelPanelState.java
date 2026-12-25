@@ -52,6 +52,7 @@ final class ModelPanelState {
         SITES,
         CATEGORIES,
         IMPORT,
+        LOCAL_FOLDERS,
         CLOUD_LOGIN,
         CLOUD_INSTANCE,
         CONFIRM
@@ -69,6 +70,8 @@ final class ModelPanelState {
 
     Tab activeTab = Tab.MODEL;
     ModelSource modelSource = ModelSource.LOCAL;
+    /** Empty string = default Local tab (built+custom+auth); non-empty = custom local folder id. */
+    String selectedLocalFolderId = "";
     String selectedCloudInstanceId = "";
     int cloudTabOffset;
     final java.util.Set<String> closedCloudTabs = new java.util.LinkedHashSet<>();

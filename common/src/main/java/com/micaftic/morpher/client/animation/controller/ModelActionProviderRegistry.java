@@ -13,6 +13,9 @@ public class ModelActionProviderRegistry {
         register(ModelActionProfile.YSM_AUTHORED, new YsmActionProvider());
         register(ModelActionProfile.VANILLA_HUMANOID, new VanillaHumanoidActionProvider());
         register(ModelActionProfile.HYBRID_AUTHORED_WITH_VANILLA_FALLBACK, new HybridActionProvider());
+        CpmActionProvider cpmProvider = new CpmActionProvider();
+        register(ModelActionProfile.CPM_LEGACY, cpmProvider);
+        register(ModelActionProfile.CPM_REMAKE, cpmProvider);
     }
 
     private ModelActionProviderRegistry() {

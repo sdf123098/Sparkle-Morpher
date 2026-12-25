@@ -958,6 +958,10 @@ public final class HostMolangBindings {
             // the frame commits, from EffectCommand. This removes the 8 whole-frame re-evaluations.
             "ysm.play_sound", "ysm.stop_sound", "ysm.stop_all_sounds",
             "ysm.particle", "ysm.abs_particle",
+            // Debug / optional-compat calls: never carry frame-scoped state, so answer via Provider
+            // instead of burning retries or filling the exact Call table.
+            "query.debug_output",
+            "ysm.has_any_curios", "query.mod.ysm.has_any_curios",
             // ctrl.*: pure functions of (event, arguments), scope-independent.
             "ctrl.hold", "ctrl.use", "ctrl.swing", "ctrl.armor", "ctrl.ride");
 
@@ -1223,7 +1227,8 @@ public final class HostMolangBindings {
         }
 
         return switch (name) {
-            case "query.debug_output" -> MolangValue.missing();
+            case "query.debug_output", "ysm.has_any_curios", "query.mod.ysm.has_any_curios" ->
+                    resolveNoOpHostCall(name);
             case "query.position" -> resolveVectorAxisCall(entity.position(), args);
             case "query.position_delta" -> resolveVectorAxisCall(
                     event.getAnimatable().getPositionTracker().getResolvedPositionDelta(entity), args);
@@ -1273,6 +1278,25 @@ public final class HostMolangBindings {
             case 1 -> safeNumber(vec.y);
             case 2 -> safeNumber(vec.z);
             default -> MolangValue.number(0.0);
+        };
+    }
+
+    /**
+     * Resolved no-op fallbacks for host calls that must never abort a frame:
+     * <ul>
+     *   <li>{@code query.debug_output} (also reached via {@code q.debug_output} after spm-core
+     *       normalization): diagnostic hook, returns {@code 0.0} instead of {@code missing}.</li>
+     *   <li>{@code ysm.has_any_curios} / {@code query.mod.ysm.has_any_curios}: Curios is absent on
+     *       this runtime ({@code CuriosCompat.isLoaded()} is {@code false}), so returns {@code 0.0}.
+     *       When {@code EXTRA_FUNCTIONS} holds a live handler for {@code ysm.has_any_curios},
+     *       {@link #resolveCall} invokes that handler before reaching this fallback.</li>
+     * </ul>
+     */
+    static MolangValue resolveNoOpHostCall(String name) {
+        return switch (name) {
+            case "query.debug_output", "ysm.has_any_curios", "query.mod.ysm.has_any_curios" ->
+                    MolangValue.number(0.0);
+            default -> MolangValue.missing();
         };
     }
 

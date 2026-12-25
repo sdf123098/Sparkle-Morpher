@@ -159,12 +159,12 @@ public class PlayerAnimationController {
         }
         return switch (sourceFormat) {
             case YSM_NATIVE, BBMODEL, FIGURA_BBMODEL -> true;
-            case BUILTIN_SAMPLE, UNKNOWN -> false;
+            case CPM_LEGACY, CPM_REMAKE, BUILTIN_SAMPLE, UNKNOWN -> false;
         };
     }
 
     /**
-     * Cross-fade length for the main/parallel locomotion slots, in ticks. 0 keeps the historical hard
+     * Cross-fade length for the main locomotion slot, in ticks. 0 keeps the historical hard
      * cut. {@code override} is the raw {@link #LOCOMOTION_TRANSITION_PROPERTY} value: a finite,
      * non-negative number wins over the per-source default (so {@code 0} forces the hard cut), and an
      * absent / blank / unparsable value falls back to the per-source default.
@@ -211,17 +211,16 @@ public class PlayerAnimationController {
     }
 
     /**
-     * Same per-source cross-fade rule for the additive parallel slots. {@link ParallelProcessor} keys
-     * the slots from the animation entries, so the default has to be baked into the tri-function it
-     * receives, which is why this wraps it instead of using {@link #registerParallelController}.
+     * Additive parallel slots (visibility, outfit, expression layers). Unlike {@code main}, they do
+     * not cross-fade ({@code 0.0f}, matching {@code pre_parallel}), and {@code immediateScale=true}
+     * never blended scale anyway.
      */
     private static void registerAuthoredParallelController(String slotName) {
         REGISTRY.register((modelData, resourceBundle) -> {
-            float transitionTicks = locomotionTransitionTicks(modelData);
             ParallelProcessor<CustomPlayerEntity, PlayerModelBundle> processor = new ParallelProcessor<>(
                     PLAYER_PREFIX, slotName, true, PlayerAnimationDataProvider.INSTANCE,
                     (controllerKey, entity, linkedAnimationName) -> new HostControllerSlot<>(
-                            entity, controllerKey, transitionTicks,
+                            entity, controllerKey, 0.0f,
                             linkedAnimationName != null
                                     ? new NamedAnimationPredicate<>(linkedAnimationName)
                                     : new StopAnimationPredicate<>(),
