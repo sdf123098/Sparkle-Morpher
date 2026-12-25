@@ -122,10 +122,11 @@ public class ModelAssemblyFactory {
         }
         boolean bbModelImport = isBbModelImport(clientModelInfo);
         boolean externalPlayerModel = !isPrimary;
-        ModelSourceFormat sourceFormat = resolveSourceFormat(bbModelImport, isPrimary);
+        ModelSourceFormat sourceFormat = resolveSourceFormat(clientModelInfo, hierarchyData, bbModelImport, isPrimary);
         SemanticSkeleton semanticSkeleton = buildSemanticSkeleton(mainModel);
         boolean useBuiltinDefaultActionPreset = shouldUseBuiltinDefaultActionPreset(sourceFormat, externalPlayerModel);
         boolean useBbmodelActionPreset = shouldUseBbmodelActionPreset(sourceFormat);
+        boolean isCpm = sourceFormat == ModelSourceFormat.CPM_LEGACY || sourceFormat == ModelSourceFormat.CPM_REMAKE;
         if (useBuiltinDefaultActionPreset) {
             applyBuiltinDefaultActionPreset(object2ReferenceOpenHashMap, armAnimations);
         }
@@ -133,7 +134,7 @@ public class ModelAssemblyFactory {
             applyBbmodelActionPreset(object2ReferenceOpenHashMap, armAnimations, semanticSkeleton,
                     sourceFormat, hierarchyData.getModelId());
         }
-        if (!externalPlayerModel || useBuiltinDefaultActionPreset || useBbmodelActionPreset) {
+        if (!isCpm && (!externalPlayerModel || useBuiltinDefaultActionPreset || useBbmodelActionPreset)) {
             addWeaponAnimationAliases(object2ReferenceOpenHashMap);
             addFirstPersonWeaponArmAnimations(object2ReferenceOpenHashMap, armAnimations);
             addWeaponAnimationAliases(armAnimations);
@@ -166,7 +167,7 @@ public class ModelAssemblyFactory {
             textureList.add(texture);
             textureList.addAll(texture.getSuffixTextures().values());
         }
-        String defaultTextureName = (StringUtils.isEmpty(clientModelInfo.getInfo().getModelProperties().getDefaultTexture()) || !hierarchyData.getTextureMap().containsKey(clientModelInfo.getInfo().getModelProperties().getDefaultTexture())) ? hierarchyData.getTextureMap().getKeyAt(0) : clientModelInfo.getInfo().getModelProperties().getDefaultTexture();
+        String defaultTextureName = (StringUtils.isEmpty(clientModelInfo.getInfo().getModelProperties().getDefaultTexture()) || !hierarchyData.getTextureMap().containsKey(clientModelInfo.getInfo().getModelProperties().getDefaultTexture())) ? (hierarchyData.getTextureMap().isEmpty() ? "" : hierarchyData.getTextureMap().getKeyAt(0)) : clientModelInfo.getInfo().getModelProperties().getDefaultTexture();
         ModelActionProfile actionProfile = resolveActionProfile(sourceFormat);
         ModelBindingCompiler.CompiledModelActions compiledActions = ModelBindingCompiler.compile(
                 hierarchyData.getModelId(),
@@ -195,10 +196,27 @@ public class ModelAssemblyFactory {
                 hierarchyData.getModelId(),
                 compiledActions.catalog(),
                 compiledActions.bindingTable(),
-                compiledActions.thirdPersonReport());
+                compiledActions.thirdPersonReport(),
+                hierarchyData.getCpmRuntimeTemplate());
     }
 
-    private static ModelSourceFormat resolveSourceFormat(boolean bbModelImport, boolean primary) {
+    private static ModelSourceFormat resolveSourceFormat(ClientModelInfo clientModelInfo,
+                                                         MainModelData hierarchyData,
+                                                         boolean bbModelImport,
+                                                         boolean primary) {
+        var cpmTemplate = hierarchyData.getCpmRuntimeTemplate();
+        if (cpmTemplate != null) {
+            return cpmTemplate.series() == com.micaftic.morpher.client.model.core.CpmRuntimeTemplate.Series.LEGACY
+                    ? ModelSourceFormat.CPM_LEGACY : ModelSourceFormat.CPM_REMAKE;
+        }
+        String extra = clientModelInfo != null && clientModelInfo.getInfo() != null
+                ? clientModelInfo.getInfo().getExtra() : null;
+        if (com.micaftic.morpher.client.model.core.CpmRuntimeTemplate.CPM_LEGACY_EXTRA.equals(extra)) {
+            return ModelSourceFormat.CPM_LEGACY;
+        }
+        if (com.micaftic.morpher.client.model.core.CpmRuntimeTemplate.CPM_REMAKE_EXTRA.equals(extra)) {
+            return ModelSourceFormat.CPM_REMAKE;
+        }
         if (bbModelImport) {
             return ModelSourceFormat.BBMODEL;
         }
@@ -352,6 +370,12 @@ public class ModelAssemblyFactory {
     }
 
     private static ModelActionProfile resolveActionProfile(ModelSourceFormat sourceFormat) {
+        if (sourceFormat == ModelSourceFormat.CPM_LEGACY) {
+            return ModelActionProfile.CPM_LEGACY;
+        }
+        if (sourceFormat == ModelSourceFormat.CPM_REMAKE) {
+            return ModelActionProfile.CPM_REMAKE;
+        }
         if (sourceFormat == ModelSourceFormat.BBMODEL || sourceFormat == ModelSourceFormat.FIGURA_BBMODEL) {
             return ModelActionProfile.VANILLA_HUMANOID;
         }

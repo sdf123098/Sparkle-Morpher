@@ -244,6 +244,13 @@ public class HostAnimationProcessor<TEntity extends Entity> {
     private @Nullable BonePose previousPose;
     private static final boolean SUB_STEP_POSE_INTERPOLATION =
             !"false".equalsIgnoreCase(System.getProperty("sparkle_morpher.poseInterpolation", "true"));
+    /**
+     * Opts {@link CodedAnimationCollection} into render-cadence evaluation for statically pure
+     * physics clips so spring/ribbon chains advance smoothly on every render frame instead of
+     * stepping at 60Hz. Disable with {@code -Dsparkle_morpher.renderRatePhysics=false}.
+     */
+    private static final boolean RENDER_RATE_PHYSICS =
+            !"false".equalsIgnoreCase(System.getProperty("sparkle_morpher.renderRatePhysics", "true"));
     private final Map<String, HostPlayState.State> slotStates = new LinkedHashMap<>();
     private final Map<String, CoreSlotCueCursor> coreSlotCueCursors = new HashMap<>();
     private final Map<String, CoreSlotCueCursor> extraSameTickSoundCursors = new HashMap<>();
@@ -567,7 +574,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         if (freshModelInit && bundle != null) {
             this.sharedVariables = bundle.createVariableScope();
         }
-        this.codedCollection = bundle != null
+        this.codedCollection = (bundle != null
                 ? bundle.createCodedCollection(codedDefs, 12, seed, hooks, this.sharedVariables)
                 : new CodedAnimationCollection(
                         this.library,
@@ -577,7 +584,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         seed,
                         coreFunctions,
                         hooks,
-                        this.sharedVariables);
+                        this.sharedVariables))
+                .renderRatePhysics(RENDER_RATE_PHYSICS);
     }
 
     @SuppressWarnings("unchecked")
@@ -733,6 +741,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 && this.pendingExpressions.isEmpty()
                 && this.watchRegistry == null
                 && (!hasKipfel || this.kipfelRuntime != null)
+                && !this.codedCollection.renderRatePhysics()
                 && wouldProduceZeroSteps(nowNanos)) {
             writeSubStepPose(scenePose, nowNanos);
             if (isCardPreview()) scenePose.hideCardProps();
@@ -842,6 +851,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                 advanceMirrorClock(nowNanos);
                 long previousStep = this.lastEvaluatedCodedStep;
                 advancedStep = frame.step() != previousStep;
+                boolean renderPhysicsApplied = this.codedCollection.lastEvaluationAppliedRenderPhysics();
                 this.lastEvaluatedCodedStep = frame.step();
                 if (advancedStep) {
                     // Only clear pending GUI/script variable sync flags once a real 60Hz core step
@@ -851,7 +861,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                     this.pendingScalarSync = false;
                     this.pendingScalarVars.clear();
                 }
-                if (!advancedStep && this.lastPose != null && frame.effects().isEmpty()) {
+                if (!advancedStep && !renderPhysicsApplied && this.lastPose != null && frame.effects().isEmpty()) {
                     // Zero-step frame (e.g. 120-240Hz render frame between 60Hz animation ticks):
                     // reuse the already-evaluated pose without re-allocating.
                     interpolate = true;
@@ -924,10 +934,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         }
                     }
                     this.lastPose = pose;
-                    if (advancedStep) {
+                    if (advancedStep && !renderPhysicsApplied) {
                         // Also interpolate on step frames using the remainder phase after the step;
                         // writing lastPose directly on step frames and previousPose on the next
                         // zero-step frame produced a 60Hz forward-then-backward sawtooth snap.
+                        // Skip legacy sub-step blending when Core already produced a render-rate pose.
                         interpolate = true;
                     }
                 }

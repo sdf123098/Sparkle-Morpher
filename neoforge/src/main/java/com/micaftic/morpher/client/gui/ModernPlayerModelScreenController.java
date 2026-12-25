@@ -25,6 +25,7 @@ import com.micaftic.morpher.client.upload.UploadManager;
 import com.micaftic.morpher.config.GeneralConfig;
 
 import com.micaftic.morpher.core.vector.VectorApiCapability;
+import com.micaftic.morpher.core.storage.LocalModelFoldersStore;
 import com.micaftic.morpher.core.storage.ModelStoragePaths;
 import com.micaftic.morpher.util.LocalStarModelsStore;
 import com.micaftic.morpher.util.SmExecutors;
@@ -563,9 +564,49 @@ public final class ModernPlayerModelScreenController {
                 this.screenGeneration.completeIfCurrent(generation, () -> callback.accept(error)));
     }
 
-    /** 打开本地模型目录，并按原行为回写 GRAY/RED 状态栏文案。 */
+    public boolean isExternalLocalFolderActive() {
+        return this.state.modelSource == ModelPanelState.ModelSource.LOCAL
+                && this.state.selectedLocalFolderId != null
+                && !this.state.selectedLocalFolderId.isBlank();
+    }
+
+    public String localModelSourceFolderId(String modelId) {
+        return ClientModelManager.getLocalModelSourceFolderId(modelId);
+    }
+
+    public Path customLocalFolderRoot(String folderId) {
+        return ClientModelManager.getCustomLocalFolderRoot(folderId);
+    }
+
+    public List<LocalModelFoldersStore.FolderEntry> listCustomLocalFolders() {
+        return ClientModelManager.listCustomLocalFolders();
+    }
+
+    public LocalModelFoldersStore.FolderEntry addCustomLocalFolder(String name, String rawPath) throws IOException {
+        return ClientModelManager.addCustomLocalFolder(name, rawPath);
+    }
+
+    public boolean removeCustomLocalFolder(String folderId) throws IOException {
+        return ClientModelManager.removeCustomLocalFolder(folderId);
+    }
+
+    public void setCustomLocalFolderTabOpen(String folderId, boolean open) throws IOException {
+        ClientModelManager.setCustomLocalFolderTabOpen(folderId, open);
+    }
+
+    /** 打开当前激活的本地模型目录（自定义目录标签打开对应目录，默认标签打开 custom/）。 */
     public void openModelFolder() {
         try {
+            if (isExternalLocalFolderActive()) {
+                Path folderRoot = customLocalFolderRoot(this.state.selectedLocalFolderId);
+                if (folderRoot == null || !Files.isDirectory(folderRoot)) {
+                    this.host.postStatus(Component.translatable("gui.sparkle_morpher.local_folder.error.not_found"), ChatFormatting.RED);
+                    return;
+                }
+                net.minecraft.Util.getPlatform().openFile(folderRoot.toFile());
+                this.host.postStatus(Component.literal(folderRoot.toString()), ChatFormatting.GRAY);
+                return;
+            }
             Files.createDirectories(ModelStoragePaths.custom());
             net.minecraft.Util.getPlatform().openFile(ModelStoragePaths.custom().toFile());
             this.host.postStatus(Component.literal(ModelStoragePaths.custom().toString()), ChatFormatting.GRAY);

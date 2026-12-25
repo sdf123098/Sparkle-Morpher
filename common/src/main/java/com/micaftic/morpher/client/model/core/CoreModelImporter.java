@@ -100,7 +100,7 @@ public final class CoreModelImporter {
                 ? defaultModelId(document, source.sourceName()) : requestedModelId;
 
         CoreTextureBinder.BoundTextures textures = CoreTextureBinder.bind(source, modelId);
-        RawYsmModel.RawGeometry geometry = CoreGeometryBaker.projectGeometry(document, modelId);
+        RawYsmModel.RawGeometry geometry = CoreGeometryBaker.projectGeometry(document, modelId, textures.materialUvRects());
 
         RawYsmModel raw = new RawYsmModel();
         raw.modelId = modelId;
@@ -120,10 +120,17 @@ public final class CoreModelImporter {
             LocatorInference.ensureElytraLocator(geometry);
             LocatorInference.ensureHandLocators(geometry);
             var capabilities = AnimationCapabilityProfile.fromSummary(source.summary().orElse(null));
-            return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, true, null),
+            return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, true, null, null),
                     List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
                     capabilities, adapted, null);
         }
+        String docFormat = document.sourceFormat() == null ? "" : document.sourceFormat().toLowerCase(java.util.Locale.ROOT);
+        boolean isCpmLegacy = "cpm-legacy".equals(docFormat);
+        boolean isCpmRemake = "cpm-remake".equals(docFormat);
+        boolean isCpm = isCpmLegacy || isCpmRemake;
+        CpmRuntimeTemplate cpmTemplate = isCpmLegacy
+                ? CpmRuntimeTemplate.legacy(document)
+                : (isCpmRemake ? CpmRuntimeTemplate.remake(document, CpmRuntimeTemplate.loadRemakeScript(source)) : null);
         BbmodelAnimationLibrary library = source.animationLibrary();
         RawYsmModel.RawAnimationFile animationFile = CoreClipRuntime.metadataOnlyFile(library);
         if (!animationFile.animations.isEmpty()) {
@@ -154,21 +161,32 @@ public final class CoreModelImporter {
 
         // Bedrock 的作者动画用小写骨名（leftarm）、几何用驼峰（LeftArm）：内核保留原文，
         // 宿主必须在自己的 IR 上做一次大小写归一，否则 bedrock 动画绑不上（与切换前直读行为一致）。
-        if (CoreGeometryBaker.ysmBoneSpace(document)) {
+        // CPM Legacy / Remake 保留原始骨名供 LegacySession 与大小写敏感的 RemakeSession animation.js 使用。
+        if (!isCpm && CoreGeometryBaker.ysmBoneSpace(document)) {
             normalizeBedrockBoneCase(raw);
         }
 
-        // 导入策略（宿主口径，非格式转换）：缩放/footer 标记、locator 推断、vanilla 兜底动作、轮盘默认项。
+        // 导入策略（宿主口径，非格式转换）：缩放/footer 标记、locator 推断；
+        // CPM 模型使用独立的 LegacySession / RemakeSession 动作器，不套用 bbmodel 兜底动画与轮盘默认项。
         ImportedHumanoidNormalizer.applyImportedPlayerDefaults(raw);
+        if (isCpmLegacy) {
+            raw.footer.extra = CpmRuntimeTemplate.CPM_LEGACY_EXTRA;
+        } else if (isCpmRemake) {
+            raw.footer.extra = CpmRuntimeTemplate.CPM_REMAKE_EXTRA;
+        }
         LocatorInference.ensureElytraLocator(geometry);
         LocatorInference.ensureHandLocators(geometry);
-        ImportedActionPresetInstaller.ensureVanillaFallbackAnimations(raw);
-        ImportedHumanoidNormalizer.putImportedRouletteDefaults(raw);
+        if (!isCpm) {
+            ImportedActionPresetInstaller.ensureVanillaFallbackAnimations(raw);
+            ImportedHumanoidNormalizer.putImportedRouletteDefaults(raw);
+        }
         applyFiguraPayload(raw, source);
-        applyCoreArchivePayload(raw, source);
+        if (!isCpm) {
+            applyCoreArchivePayload(raw, source);
+        }
 
-        CoreClipRuntime clipRuntime = CoreClipRuntime.of(document, library);
-        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, false, clipRuntime),
+        CoreClipRuntime clipRuntime = isCpm ? null : CoreClipRuntime.of(document, library);
+        return new Assembly(raw, document, buildBundle(raw, textures, modelId, capabilities, false, clipRuntime, cpmTemplate),
                 List.copyOf(source.allDocuments()), List.copyOf(source.diagnostics()),
                 capabilities, controllers, clipRuntime);
     }
@@ -199,7 +217,8 @@ public final class CoreModelImporter {
 
     private static ClientModelInfo buildBundle(RawYsmModel raw, CoreTextureBinder.BoundTextures textures,
                                                String modelId, AnimationCapabilityProfile capabilities, boolean mxc,
-                                               @org.jetbrains.annotations.Nullable CoreClipRuntime clipRuntime) {
+                                               @org.jetbrains.annotations.Nullable CoreClipRuntime clipRuntime,
+                                               @org.jetbrains.annotations.Nullable CpmRuntimeTemplate cpmTemplate) {
         RawYsmModel.RawGeometry geometry = raw.mainEntity.mainModel;
         GeometryDescription context = textures.description();
         Map<String, String> parentMap = CoreGeometryBaker.parentMap(geometry);
@@ -261,6 +280,7 @@ public final class CoreModelImporter {
                 new BuiltModel[]{mainMesh, armMesh}, animations, controllerSets,
                 textureMap, handLocators, modelId);
         mainModelData.setCoreClipRuntime(clipRuntime);
+        mainModelData.setCpmRuntimeTemplate(cpmTemplate);
 
         ModelMetadata info = mxc
                 ? com.micaftic.morpher.resource.bundle.GuiConfigMapper.buildModelInfo(raw)
@@ -399,8 +419,10 @@ public final class CoreModelImporter {
                 }
             }
         }
+        String sourceExtra = (raw.footer != null && raw.footer.extra != null && !raw.footer.extra.isBlank())
+                ? raw.footer.extra : ImportedHumanoidNormalizer.importSourceExtra();
         return new ModelMetadata(extraInfo, properties, new MainModelInfo(bones, cubes, faces),
-                IMPORT_FOOTER_VERSION, raw.properties.sha256, ImportedHumanoidNormalizer.importSourceExtra(),
+                IMPORT_FOOTER_VERSION, raw.properties.sha256, sourceExtra,
                 System.currentTimeMillis(), "");
     }
 

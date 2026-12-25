@@ -1,6 +1,7 @@
 package com.micaftic.morpher.core.gui;
 
 import com.micaftic.morpher.YesSteveModel;
+import com.micaftic.morpher.client.motion.ClientMotionSources;
 import com.micaftic.morpher.cloud.client.CloudMotionSources;
 import com.google.common.collect.Lists;
 import com.micaftic.morpher.capability.PlayerCapability;
@@ -626,7 +627,7 @@ public class UnifiedRouletteScreen extends Screen {
 
     private void playAnimation(String key) {
         LocalPlayer player = Minecraft.getInstance().player;
-        CloudMotionSources.play(animatableModel, key);
+        ClientMotionSources.play(animatableModel, key);
         if (player != null && GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG.get()) {
             player.sendSystemMessage(Component.translatable("message.sparkle_morpher.model.animation_roulette.play", key));
         }

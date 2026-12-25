@@ -58,6 +58,19 @@ public final class CoreGeometryBaker {
      * @param identifier 几何 identifier（通常是模型 id）
      */
     public static RawYsmModel.RawGeometry projectGeometry(ModelDocument document, String identifier) {
+        return projectGeometry(document, identifier, Map.of());
+    }
+
+    /**
+     * 把内核文档投影成宿主中间几何，可选地按材质索引应用图集 UV 变换
+     * （{@code [uOffset, vOffset, uScale, vScale]}，供多贴图 CPM 模型使用）。
+     *
+     * @param document        内核模型文档
+     * @param identifier      几何 identifier（通常是模型 id）
+     * @param materialUvRects 材质索引 → UV 变换矩形（可为空）
+     */
+    public static RawYsmModel.RawGeometry projectGeometry(ModelDocument document, String identifier,
+                                                          Map<Integer, float[]> materialUvRects) {
         Skeleton skeleton = document.skeleton();
         BonePose bindPose = document.bindPose();
         RawYsmModel.RawGeometry geometry = new RawYsmModel.RawGeometry();
@@ -96,8 +109,9 @@ public final class CoreGeometryBaker {
             bonesByIndex.put(index, bone);
         }
 
+        Map<Integer, float[]> uvRects = materialUvRects == null ? Map.of() : materialUvRects;
         for (ModelDocument.Mesh mesh : document.meshes()) {
-            appendMesh(mesh, bonesByIndex);
+            appendMesh(mesh, bonesByIndex, uvRects.get(mesh.materialIndex()));
         }
         return geometry;
     }
@@ -107,7 +121,8 @@ public final class CoreGeometryBaker {
      * {@link RawYsmModel.RawCube}，面顺序固定，保证同一输入多次导入得到同一份字节。
      */
     private static void appendMesh(ModelDocument.Mesh mesh,
-                                   Map<Integer, RawYsmModel.RawBone> bonesByIndex) {
+                                   Map<Integer, RawYsmModel.RawBone> bonesByIndex,
+                                   float[] uvRect) {
         var faces = mesh.faces();
         if (faces.isEmpty()) {
             return;
@@ -140,12 +155,12 @@ public final class CoreGeometryBaker {
                 cubes.put(key, cube);
                 bone.cubes.add(cube);
             }
-            cube.faces.add(toRawFace(face, positions, normals, uvs));
+            cube.faces.add(toRawFace(face, positions, normals, uvs, uvRect));
         }
     }
 
     private static RawYsmModel.RawFace toRawFace(ModelDocument.Face face, float[] positions,
-                                                 float[] normals, float[] uvs) {
+                                                 float[] normals, float[] uvs, float[] uvRect) {
         RawYsmModel.RawFace raw = new RawYsmModel.RawFace();
         int first = face.firstVertex();
         for (int vertex = 0; vertex < 4; vertex++) {
@@ -153,8 +168,14 @@ public final class CoreGeometryBaker {
             raw.positions[vertex][0] = positions[source * 3];
             raw.positions[vertex][1] = positions[source * 3 + 1];
             raw.positions[vertex][2] = positions[source * 3 + 2];
-            raw.u[vertex] = uvs[source * 2];
-            raw.v[vertex] = uvs[source * 2 + 1];
+            float u = uvs[source * 2];
+            float v = uvs[source * 2 + 1];
+            if (uvRect != null && uvRect.length == 4) {
+                u = uvRect[0] + u * uvRect[2];
+                v = uvRect[1] + v * uvRect[3];
+            }
+            raw.u[vertex] = u;
+            raw.v[vertex] = v;
         }
         // 内核每个顶点带同一面的法线；取首顶点即可（legacy RawFace 每面一个法线）。
         raw.normal = new float[]{normals[first * 3], normals[first * 3 + 1], normals[first * 3 + 2]};
@@ -202,12 +223,15 @@ public final class CoreGeometryBaker {
     /**
      * 该文档的 bind rotation 是否已经是 YSM 骨骼空间。
      *
-     * <p>Bedrock 导入器输出的就是 {@code (-x,-y,+z)}；bbmodel/figura 输出作者 XYZ 序，需要宿主取符号。
-     * 判据是 {@link ModelDocument#sourceFormat()}（内核写死的格式标识），不是猜。</p>
+     * <p>Bedrock 导入器输出的就是 {@code (-x,-y,+z)}；CPM Legacy / Remake 通过 {@code CpmGeometry}
+     * 委托给 {@code BedrockJsonImporter.project}，同样已经输出 {@code (-x,-y,+z)}；
+     * bbmodel/figura 输出作者 XYZ 序，需要宿主取符号。判据是 {@link ModelDocument#sourceFormat()}
+     * （内核写死的格式标识），不是猜。</p>
      */
     static boolean ysmBoneSpace(ModelDocument document) {
         String format = document.sourceFormat() == null ? "" : document.sourceFormat().toLowerCase(java.util.Locale.ROOT);
-        return format.startsWith("bedrock") || format.equals("ysm-v3");
+        return format.startsWith("bedrock") || format.equals("ysm-v3")
+                || format.equals("cpm-legacy") || format.equals("cpm-remake");
     }
 
     /** 骨骼名 → 父骨名的表（{@code GeometryBaker} 的 locator / partMask 判定需要）。 */

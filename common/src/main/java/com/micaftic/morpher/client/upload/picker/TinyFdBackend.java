@@ -2,9 +2,11 @@ package com.micaftic.morpher.client.upload.picker;
 
 import com.micaftic.morpher.YesSteveModel;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -123,6 +125,44 @@ public final class TinyFdBackend {
         ArrayList<String> result = new ArrayList<>();
         result.addAll(parts);
         return result;
+    }
+
+    public static boolean isFolderDialogAvailable() {
+        if (FilePickerCoordinator.isAndroidRuntime()) {
+            return false;
+        }
+        try {
+            Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs")
+                    .getMethod("tinyfd_selectFolderDialog", CharSequence.class, CharSequence.class);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Opens a native folder selection dialog via LWJGL tinyfd reflection.
+     * Returns {@code null} if cancelled or unavailable on the current platform.
+     */
+    @Nullable
+    public static Path selectFolderDialog(String title, @Nullable Path defaultDir) {
+        if (FilePickerCoordinator.isAndroidRuntime()) {
+            return null;
+        }
+        try {
+            Class<?> tinyFileDialogsClass = Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs");
+            Method selectFolder = tinyFileDialogsClass.getMethod("tinyfd_selectFolderDialog",
+                    CharSequence.class, CharSequence.class);
+            String initial = defaultDir == null ? "" : defaultDir.toAbsolutePath().toString();
+            String selected = (String) selectFolder.invoke(null, title == null ? "" : title, initial);
+            if (selected == null || selected.isBlank()) {
+                return null;
+            }
+            return Path.of(selected);
+        } catch (Throwable t) {
+            YesSteveModel.LOGGER.debug("[SM] LWJGL tinyfd folder picker unavailable: {}", FilePickerCoordinator.safeMessage(t));
+            return null;
+        }
     }
 
     private TinyFdBackend() {
