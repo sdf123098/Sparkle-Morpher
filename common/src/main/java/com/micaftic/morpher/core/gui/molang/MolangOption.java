@@ -133,6 +133,16 @@ public final class MolangOption {
      */
     private static void applyPendingNow(HostAnimatable<?> animatable) {
         try {
+            if (animatable.lastTick >= 0.0f && animatable.entity != null) {
+                int tickCount = animatable instanceof com.micaftic.morpher.client.entity.IPreviewAnimatable
+                        ? com.micaftic.morpher.client.event.ClientTickEvent.getTickCount()
+                        : animatable.entity.tickCount;
+                float livePartialTick = animatable.lastTick - tickCount;
+                if (Float.isFinite(livePartialTick) && livePartialTick > 0.0f && livePartialTick <= 1.0f) {
+                    animatable.processAnimation(livePartialTick);
+                    return;
+                }
+            }
             animatable.processAnimation(0.0f);
         } catch (Throwable ignored) {
             // Model not ready / preview not initialised: the queued expression still runs on the next tick.

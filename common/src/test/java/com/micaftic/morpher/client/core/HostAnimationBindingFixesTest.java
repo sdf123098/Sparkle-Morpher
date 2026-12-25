@@ -20,6 +20,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -262,6 +263,27 @@ class HostAnimationBindingFixesTest {
         assertTrue(names.contains("query.position_delta"), names.toString());
         assertTrue(names.contains("ysm.bone_pivot_abs"), names.toString());
         assertFalse(names.contains("math.sin"), "math.* is not a host call");
+    }
+
+    // ------------------------------------------------------------ 5. debug_output & has_any_curios
+
+    /**
+     * 希瞳-和服_v1.0.4 previously dropped frames after 8 retries on {@code query.debug_output} and
+     * {@code ysm.has_any_curios}. Both (plus the {@code query.mod.ysm.*} spelling) must be served
+     * through dynamic providers and resolve to concrete non-missing values ({@code 0.0}).
+     */
+    @Test
+    void debugOutputAndCuriosQueriesResolveWithoutMissing() {
+        for (String name : new String[]{
+                "query.debug_output",
+                "ysm.has_any_curios",
+                "query.mod.ysm.has_any_curios"}) {
+            assertTrue(HostMolangBindings.isDynamicHostCall(name),
+                    name + " must be registered as a dynamic host call so it cannot trigger 8-attempt drops");
+            MolangValue value = HostMolangBindings.resolveNoOpHostCall(name);
+            assertNotEquals(MolangValue.missing(), value, name + " must not resolve to missing");
+            assertEquals(0.0, value.number(), 1e-9, name + " must resolve to 0.0 (no-op / false)");
+        }
     }
 
     // ------------------------------------------------------------ helpers

@@ -65,6 +65,7 @@ public class PlayerModelBundle {
     private final HandLocatorProfile handLocatorProfile;
 
     private final @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CoreClipRuntime coreClipRuntime;
+    private final @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CpmRuntimeTemplate cpmRuntimeTemplate;
 
     /** Clip names the rest of the pipeline already accepts as the elytra-fly pose (GltfAnimationController). */
     private static final String[] ELYTRA_FLY_CLIP_ALIASES = {"elytra", "glide", "gliding", "fall_flying"};
@@ -118,6 +119,28 @@ public class PlayerModelBundle {
                              @org.jetbrains.annotations.Nullable ActionCatalog actionCatalog,
                              @org.jetbrains.annotations.Nullable ActionBindingTable actionBindingTable,
                              @org.jetbrains.annotations.Nullable ActionAvailabilityReport actionAvailabilityReport) {
+        this(mainModel, armModel, mainAnimations, armAnimations, conditionManager, modelProcessor,
+                animationEntries, textures, defaultTextureName, defaultTexture, modelResourceBundle,
+                sourceFormat, actionProfile, semanticSkeleton, handLocatorProfile, modelId,
+                actionCatalog, actionBindingTable, actionAvailabilityReport, null);
+    }
+
+    public PlayerModelBundle(BuiltModel mainModel,
+                             BuiltModel armModel,
+                             Object2ReferenceMap<String, ClipSpec> mainAnimations,
+                             Object2ReferenceMap<String, ClipSpec> armAnimations,
+                             ConditionManager conditionManager,
+                             ArmorConditions modelProcessor,
+                             Object2ReferenceMap<String, ControllerSpec> animationEntries,
+                             OrderedStringMap<String, ? extends AbstractTexture> textures,
+                             String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle,
+                             ModelSourceFormat sourceFormat, ModelActionProfile actionProfile,
+                             SemanticSkeleton semanticSkeleton, HandLocatorProfile handLocatorProfile,
+                             @org.jetbrains.annotations.Nullable String modelId,
+                             @org.jetbrains.annotations.Nullable ActionCatalog actionCatalog,
+                             @org.jetbrains.annotations.Nullable ActionBindingTable actionBindingTable,
+                             @org.jetbrains.annotations.Nullable ActionAvailabilityReport actionAvailabilityReport,
+                             @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CpmRuntimeTemplate cpmRuntimeTemplate) {
         this.mainModel = mainModel;
         this.armModel = armModel;
         this.mainAnimations = mainAnimations;
@@ -158,6 +181,7 @@ public class PlayerModelBundle {
         this.semanticSkeleton = semanticSkeleton;
         this.handLocatorProfile = handLocatorProfile;
         this.coreClipRuntime = findCoreClipRuntime(mainAnimations);
+        this.cpmRuntimeTemplate = cpmRuntimeTemplate;
         this.fallFlyingPitchHandledByAnimation = detectsFallFlyingRootRotation(mainModel, mainAnimations);
         this.ridingAnimationPlan = RidingAnimationPlan.analyze(action -> {
             ClipSpec animation = mainAnimations.get(action);
@@ -176,7 +200,10 @@ public class PlayerModelBundle {
         }
         this.playerControllerInstaller = UnifiedPlayerActionController.buildControllers(this, modelResourceBundle);
         this.armControllerInstaller = FirstPersonArmAnimationController.buildControllers(this, modelResourceBundle);
-        this.maidControllerInstaller = actionProfile == ModelActionProfile.VANILLA_HUMANOID ? null : TouhouLittleMaidClientCompat.buildControllers(this, modelResourceBundle);
+        this.maidControllerInstaller = (actionProfile == ModelActionProfile.VANILLA_HUMANOID
+                || actionProfile == ModelActionProfile.CPM_LEGACY
+                || actionProfile == ModelActionProfile.CPM_REMAKE)
+                ? null : TouhouLittleMaidClientCompat.buildControllers(this, modelResourceBundle);
     }
 
     /** YSM 主动画文件名：{@code ExpressionSet.MAIN} 里优先级最高的那个 animation 文件。 */
@@ -320,7 +347,14 @@ public class PlayerModelBundle {
     }
 
     public boolean isImportedPlayerModel() {
-        return this.sourceFormat == ModelSourceFormat.BBMODEL || this.sourceFormat == ModelSourceFormat.FIGURA_BBMODEL;
+        return this.sourceFormat == ModelSourceFormat.BBMODEL
+                || this.sourceFormat == ModelSourceFormat.FIGURA_BBMODEL
+                || this.sourceFormat == ModelSourceFormat.CPM_LEGACY
+                || this.sourceFormat == ModelSourceFormat.CPM_REMAKE;
+    }
+
+    public @org.jetbrains.annotations.Nullable com.micaftic.morpher.client.model.core.CpmRuntimeTemplate getCpmRuntimeTemplate() {
+        return this.cpmRuntimeTemplate;
     }
 
     public boolean hasVanillaPoseFallback() {
@@ -371,7 +405,7 @@ public class PlayerModelBundle {
         }
         return switch (sourceFormat) {
             case YSM_NATIVE, BUILTIN_SAMPLE -> ActionFormatKind.YSM;
-            case BBMODEL -> ActionFormatKind.BBMODEL;
+            case BBMODEL, CPM_LEGACY, CPM_REMAKE -> ActionFormatKind.BBMODEL;
             case FIGURA_BBMODEL -> ActionFormatKind.FIGURA;
             case UNKNOWN -> null;
         };
