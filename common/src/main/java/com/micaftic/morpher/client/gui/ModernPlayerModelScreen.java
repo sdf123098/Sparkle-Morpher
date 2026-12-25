@@ -15,10 +15,12 @@ import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.micaftic.morpher.client.renderer.RendererManager;
 import com.micaftic.morpher.client.renderer.preview.GuiModelRenderer;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
+import com.micaftic.morpher.client.upload.picker.TinyFdBackend;
 import com.micaftic.morpher.config.ExtraPlayerRenderConfig;
 import com.micaftic.morpher.config.GeneralConfig;
 import com.micaftic.morpher.core.gui.UnifiedRouletteScreen;
 import com.micaftic.morpher.core.gpu.BlurStack;
+import com.micaftic.morpher.core.storage.LocalModelFoldersStore;
 import com.micaftic.morpher.resource.models.AuthorInfo;
 import com.micaftic.morpher.resource.models.Metadata;
 import com.micaftic.morpher.util.InputUtil;
@@ -244,6 +246,14 @@ public class ModernPlayerModelScreen extends Screen {
     private String draggingSourceTab;
     private final List<SourceTabHit> sourceTabHits = new ArrayList<>();
     private record SourceTabHit(String instanceId,int x,int y,int w) {}
+    private final List<LocalFolderTabHit> localFolderTabHits = new ArrayList<>();
+    private record LocalFolderTabHit(String folderId,int x,int y,int w) {}
+    private EditBox localFolderPathBox;
+    private EditBox localFolderNameBox;
+    private String localFolderPathDraft = "";
+    private String localFolderNameDraft = "";
+    private String localFolderModalError = "";
+    private boolean localFolderBrowseBusy;
     private boolean cloudVisibilityBatchRunning;
     private int cloudTexturePage;
     private long cloudImportGeneration;
@@ -531,6 +541,8 @@ public class ModernPlayerModelScreen extends Screen {
         this.resourceSearchBox = null;
         this.siteEditBox = null;
         this.categoryEditBox = null;
+        this.localFolderPathBox = null;
+        this.localFolderNameBox = null;
         this.cloudAccountBox = null;
         this.instanceSearchBox=null;
         this.cloudPasswordBox = null;
@@ -613,6 +625,34 @@ public class ModernPlayerModelScreen extends Screen {
             this.categoryEditBox.setValue(STATE.categoryEditText);
             this.categoryEditBox.setTextColor(TEXT);
             addWidget(this.categoryEditBox);
+        } else if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.LOCAL_FOLDERS) {
+            int panelX = secondaryPanelX() + 16;
+            int panelW = Math.min(530, secondaryPanelW() - 32);
+            boolean canBrowse = TinyFdBackend.isFolderDialogAvailable();
+            int browseW = canBrowse ? 72 : 0;
+            int pathW = Math.max(80, panelW - (canBrowse ? browseW + 6 : 0));
+            this.localFolderPathBox = new EditBox(this.font, panelX + 6, secondaryPanelY() + 72, pathW - 12, 12,
+                    Component.translatable("gui.sparkle_morpher.local_folder.path"));
+            this.localFolderPathBox.setBordered(false);
+            this.localFolderPathBox.setMaxLength(2048);
+            this.localFolderPathBox.setHint(Component.translatable("gui.sparkle_morpher.local_folder.path_hint"));
+            this.localFolderPathBox.setValue(localFolderPathDraft);
+            this.localFolderPathBox.setResponder(v -> {
+                localFolderPathDraft = v;
+                localFolderModalError = "";
+            });
+            this.localFolderPathBox.setTextColor(TEXT);
+            addWidget(this.localFolderPathBox);
+            this.localFolderNameBox = new EditBox(this.font, panelX + 6, secondaryPanelY() + 120, panelW - 12, 12,
+                    Component.translatable("gui.sparkle_morpher.local_folder.name"));
+            this.localFolderNameBox.setBordered(false);
+            this.localFolderNameBox.setMaxLength(64);
+            this.localFolderNameBox.setHint(Component.translatable("gui.sparkle_morpher.local_folder.name_hint"));
+            this.localFolderNameBox.setValue(localFolderNameDraft);
+            this.localFolderNameBox.setResponder(v -> localFolderNameDraft = v);
+            this.localFolderNameBox.setTextColor(TEXT);
+            addWidget(this.localFolderNameBox);
+            setInitialFocus(this.localFolderPathBox);
         } else if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.CLOUD_LOGIN) {
             int x = secondaryPanelX() + 16;
             int w = Math.min(530,secondaryPanelW()-32);
@@ -872,6 +912,23 @@ public class ModernPlayerModelScreen extends Screen {
         if (maidPicker()) return;
         if (paths == null || paths.isEmpty()) {
             return;
+        }
+        if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.LOCAL_FOLDERS) {
+            Path first = paths.get(0);
+            if (first != null && java.nio.file.Files.isDirectory(first)) {
+                localFolderPathDraft = first.toAbsolutePath().normalize().toString();
+                if (localFolderNameDraft.isBlank() && first.getFileName() != null) {
+                    localFolderNameDraft = first.getFileName().toString();
+                }
+                localFolderModalError = "";
+                if (localFolderPathBox != null) localFolderPathBox.setValue(localFolderPathDraft);
+                if (localFolderNameBox != null) localFolderNameBox.setValue(localFolderNameDraft);
+            }
+            return;
+        }
+        if (this.controller.isExternalLocalFolderActive()) {
+            STATE.selectedLocalFolderId = "";
+            STATE.currentPath = "";
         }
         STATE.activeTab = ModelPanelState.Tab.MODEL;
         STATE.secondaryPanel = ModelPanelState.SecondaryPanel.IMPORT;
@@ -1185,8 +1242,8 @@ public class ModernPlayerModelScreen extends Screen {
         });
     }
 
-    private void iconMark(GuiGraphicsExtractor g, IconGlyph icon, int x, int y, int size) {
-        IconGlyph mark = switch (icon) {
+    private static IconGlyph iconBadge(IconGlyph icon) {
+        return switch (icon) {
             case IMPORT -> IconGlyph.DOWNLOAD;
             case CREATE -> IconGlyph.PLUS;
             case APPLY -> IconGlyph.SAVE;
@@ -1196,11 +1253,6 @@ public class ModernPlayerModelScreen extends Screen {
             case CANCEL -> IconGlyph.MINUS;
             default -> null;
         };
-        if (mark == null) return;
-        int side = Math.max(4, size / 2);
-        int dx = x + size - side, dy = y + size - side;
-        roundedFill(g, dx-1, dy-1, side+1, side+1, 1, 0xFF202020);
-        drawIconScaled(g,mark,dx,dy,side);
     }
 
     private void renderModelTab(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
@@ -1263,34 +1315,112 @@ public class ModernPlayerModelScreen extends Screen {
     private void renderModelSourceTabs(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w){
         var profiles=CloudManagementScreen.management().registry().profiles();
         for(var profile:profiles)if(!STATE.cloudTabOrder.contains(profile.instanceId()))STATE.cloudTabOrder.add(profile.instanceId());
-        var open=profiles.stream().filter(p->!STATE.closedCloudTabs.contains(p.instanceId()))
+        var openCloud=profiles.stream().filter(p->!STATE.closedCloudTabs.contains(p.instanceId()))
                 .sorted(java.util.Comparator.comparingInt(p->STATE.cloudTabOrder.indexOf(p.instanceId()))).toList();
+        var allLocalFolders=this.controller.listCustomLocalFolders();
+        if(!STATE.selectedLocalFolderId.isBlank()&&allLocalFolders.stream().noneMatch(f->f.id().equals(STATE.selectedLocalFolderId))){
+            STATE.selectedLocalFolderId="";
+            STATE.currentPath="";
+            STATE.modelScroll=0;
+        }
+        var openLocalFolders=allLocalFolders.stream().filter(f->f.enabled()&&f.openTab()).toList();
+        int totalOpen=openLocalFolders.size()+openCloud.size();
         sourceTabHits.clear();
+        localFolderTabHits.clear();
         int localW=this.width<560?37:49,addW=24,available=Math.max(1,w-localW-addW);
-        int visible=Math.max(1,available/80),navW=open.size()>visible?36:0;
-        int tabW=Math.max(40,Math.min(this.width<560?89:103,(available-navW)/Math.max(1,Math.min(visible,open.size()))));
+        int visible=Math.max(1,available/80),navW=totalOpen>visible?36:0;
+        int tabW=Math.max(40,Math.min(this.width<560?89:103,(available-navW)/Math.max(1,Math.min(visible,totalOpen))));
         visible=Math.max(1,(available-navW)/tabW);
-        STATE.cloudTabOffset=clamp(STATE.cloudTabOffset,0,Math.max(0,open.size()-visible));
-        renderCloudBrowserTab(g,mx,my,x,y,localW,Component.translatable("gui.sparkle_morpher.model_source.local"),STATE.modelSource==ModelPanelState.ModelSource.LOCAL,()->switchModelSource(ModelPanelState.ModelSource.LOCAL));
+        STATE.cloudTabOffset=clamp(STATE.cloudTabOffset,0,Math.max(0,totalOpen-visible));
+        renderCloudBrowserTab(g,mx,my,x,y,localW,Component.translatable("gui.sparkle_morpher.model_source.local"),
+                STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&STATE.selectedLocalFolderId.isBlank(),
+                ()->switchLocalFolder(""));
         int xx=x+localW+3;
-        for(int i=STATE.cloudTabOffset;i<Math.min(open.size(),STATE.cloudTabOffset+visible);i++){
-            var profile=open.get(i);int bx=xx;
-            boolean selected=STATE.modelSource!=ModelPanelState.ModelSource.LOCAL&&profile.instanceId().equals(STATE.selectedCloudInstanceId);
-            renderCloudBrowserTab(g,mx,my,bx,y,tabW,Component.literal(CloudManagementScreen.displayName(profile)),selected,()->{
-                draggingSourceTab=profile.instanceId();switchCloudInstance(profile);
-                if(CloudClientRuntime.state(profile.instanceId())==null)openCloudAccount();
-            });
-            sourceTabHits.add(new SourceTabHit(profile.instanceId(),bx,y,tabW));xx+=tabW+3;
+        for(int i=STATE.cloudTabOffset;i<Math.min(totalOpen,STATE.cloudTabOffset+visible);i++){
+            int bx=xx;
+            if(i<openLocalFolders.size()){
+                var folder=openLocalFolders.get(i);
+                boolean selected=STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&folder.id().equals(STATE.selectedLocalFolderId);
+                renderClosableBrowserTab(g,mx,my,bx,y,tabW,Component.literal(folder.name()),selected,
+                        ()->switchLocalFolder(folder.id()),
+                        Component.translatable("gui.sparkle_morpher.local_folder.close_tab"),
+                        ()->closeLocalFolderTab(folder.id()));
+                localFolderTabHits.add(new LocalFolderTabHit(folder.id(),bx,y,tabW));
+            } else {
+                var profile=openCloud.get(i-openLocalFolders.size());
+                boolean selected=STATE.modelSource!=ModelPanelState.ModelSource.LOCAL&&profile.instanceId().equals(STATE.selectedCloudInstanceId);
+                renderCloudBrowserTab(g,mx,my,bx,y,tabW,Component.literal(CloudManagementScreen.displayName(profile)),selected,()->{
+                    draggingSourceTab=profile.instanceId();switchCloudInstance(profile);
+                    if(CloudClientRuntime.state(profile.instanceId())==null)openCloudAccount();
+                });
+                sourceTabHits.add(new SourceTabHit(profile.instanceId(),bx,y,tabW));
+            }
+            xx+=tabW+3;
         }
         if(navW>0){
             int count=visible;
             renderTextButton(g,mx,my,xx,y,18,18,Component.literal("‹"),()->STATE.cloudTabOffset=Math.max(0,STATE.cloudTabOffset-1));
-            renderTextButton(g,mx,my,xx+18,y,18,18,Component.literal("›"),()->STATE.cloudTabOffset=Math.min(Math.max(0,open.size()-count),STATE.cloudTabOffset+1));xx+=36;
+            renderTextButton(g,mx,my,xx+18,y,18,18,Component.literal("›"),()->STATE.cloudTabOffset=Math.min(Math.max(0,totalOpen-count),STATE.cloudTabOffset+1));xx+=36;
         }
         renderIconButton(g,mx,my,xx+2,y+1,IconGlyph.PLUS,Component.translatable("gui.sparkle_morpher.ui.open_tab"),()->sourceTabMenu=!sourceTabMenu);
         if(stateKeyValue.startsWith("fake:")&&x+w-xx>190){
             String target=com.micaftic.morpher.fakeplayer.FakePlayerListCache.entries().stream().filter(e->stateKeyValue.equals("fake:"+e.uuid())).map(com.micaftic.morpher.fakeplayer.FakePlayerListEntry::displayName).findFirst().orElse(auditString("hardcoded_008"));
             drawMuted(g,Component.literal(trim(auditText("fake_appearance",target).getString(),x+w-xx-36)),xx+36,y+8);
+        }
+    }
+
+    private void renderClosableBrowserTab(GuiGraphicsExtractor g,int mx,int my,int x,int y,int w,Component label,boolean selected,Runnable action,Component closeLabel,Runnable onClose){
+        int h=uiButtonHeight();
+        roundedSurface(g,x,y,w,h,4,selected?0x16FFFFFF:inside(mx,my,x,y,w,h)?0x10FFFFFF:0x06FFFFFF,selected?0x22FFFFFF:0x0EFFFFFF);
+        drawText(g,Component.literal(trim(label.getString(),Math.max(8,w-22))),x+6,UiElementLayout.centeredY(y,h,font.lineHeight));
+        hit(x,y,w,h,label,action);
+        renderTabClose(g,mx,my,x+w-11,y+(h-8)/2,closeLabel,onClose);
+    }
+
+    private void switchLocalFolder(String folderId){
+        String normalized=folderId==null?"":folderId;
+        if(maidPicker()){
+            if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&normalized.equals(STATE.selectedLocalFolderId))return;
+            focusedCloudAssetId="";
+            originalPreview=false;
+            STATE.selectedModelId=STATE.selectedTextureId="";
+        }
+        if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&normalized.equals(STATE.selectedLocalFolderId))return;
+        if(STATE.modelSource!=ModelPanelState.ModelSource.LOCAL)STATE.saveCloudTab();
+        STATE.modelSource=ModelPanelState.ModelSource.LOCAL;
+        STATE.selectedLocalFolderId=normalized;
+        STATE.currentPath="";
+        STATE.modelScroll=0;
+        selectedModelIds.clear();
+        STATE.multiSelectMode=false;
+        cloudImportGeneration++;pendingCloudImports.clear();
+        cloudSelectionCandidate=null;this.pendingModelApplyId=null;
+        init();
+    }
+
+    private void closeLocalFolderTab(String folderId){
+        try {
+            this.controller.setCustomLocalFolderTabOpen(folderId,false);
+        } catch(java.io.IOException e){
+            setStatus(Component.literal(rootMessage(e)),ChatFormatting.RED);
+            return;
+        }
+        if(STATE.modelSource==ModelPanelState.ModelSource.LOCAL&&folderId.equals(STATE.selectedLocalFolderId)){
+            STATE.selectedLocalFolderId="";
+            STATE.currentPath="";
+            STATE.modelScroll=0;
+            selectedModelIds.clear();
+            STATE.multiSelectMode=false;
+        }
+        init();
+    }
+
+    private void reopenLocalFolderTab(String folderId){
+        try {
+            this.controller.setCustomLocalFolderTabOpen(folderId,true);
+            switchLocalFolder(folderId);
+        } catch(java.io.IOException e){
+            setStatus(Component.literal(rootMessage(e)),ChatFormatting.RED);
         }
     }
 
@@ -1328,6 +1458,7 @@ public class ModernPlayerModelScreen extends Screen {
         if (STATE.modelSource == source && source == ModelPanelState.ModelSource.LOCAL) return;
         if (STATE.modelSource != ModelPanelState.ModelSource.LOCAL) STATE.saveCloudTab();
         STATE.modelSource = source;
+        if (source == ModelPanelState.ModelSource.LOCAL) STATE.selectedLocalFolderId = "";
         STATE.currentPath = "";
         STATE.modelScroll = 0;
         cloudImportGeneration++; pendingCloudImports.clear();
@@ -1795,7 +1926,19 @@ public class ModernPlayerModelScreen extends Screen {
     private void renderModelGrid(GuiGraphicsExtractor g, int mouseX, int mouseY, int x, int y, int w, int h) {
         List<ModelEntry> entries = collectModelEntries();
         if (entries.isEmpty()) {
-            renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.model_panel.no_models"),Component.translatable("gui.sparkle_morpher.model_panel.drop_files_hint"),Component.literal(auditString("hardcoded_015")),()->{STATE.modelSearchText="";STATE.modelFilter=ModelPanelState.ModelFilter.ALL;if(!maidPicker() && collectModelEntries().isEmpty())openImportPanel();else init();});
+            if (this.controller.isExternalLocalFolderActive()) {
+                renderEmptyState(g, mouseX, mouseY, x, y, w, h,
+                        Component.translatable("gui.sparkle_morpher.model_panel.no_models"),
+                        Component.translatable("gui.sparkle_morpher.local_folder.empty_hint"),
+                        Component.translatable("gui.sparkle_morpher.open_model_folder.open"),
+                        () -> {
+                            STATE.modelSearchText = "";
+                            STATE.modelFilter = ModelPanelState.ModelFilter.ALL;
+                            openModelFolder();
+                        });
+            } else {
+                renderEmptyState(g,mouseX,mouseY,x,y,w,h,Component.translatable("gui.sparkle_morpher.model_panel.no_models"),Component.translatable("gui.sparkle_morpher.model_panel.drop_files_hint"),Component.literal(auditString("hardcoded_015")),()->{STATE.modelSearchText="";STATE.modelFilter=ModelPanelState.ModelFilter.ALL;if(!maidPicker() && collectModelEntries().isEmpty())openImportPanel();else init();});
+            }
             return;
         }
         ModelPickerLayout.GridMode mode = gridMode(w, h);
@@ -2192,8 +2335,27 @@ public class ModernPlayerModelScreen extends Screen {
         if (size <= 0) {
             return;
         }
-        g.blit(MODEL_PANEL_ICONS, x, y, x + size, y + size, icon.u / 128.0f, (icon.u + 16) / 128.0f, icon.v / 128.0f, (icon.v + 16) / 128.0f);
-        iconMark(g,icon,x,y,size);
+        float u0 = icon.u / 128.0f, u1 = (icon.u + 16) / 128.0f;
+        float v0 = icon.v / 128.0f, v1 = (icon.v + 16) / 128.0f;
+        IconGlyph mark = iconBadge(icon);
+        if (mark == null) {
+            g.blit(MODEL_PANEL_ICONS, x, y, x + size, y + size, u0, u1, v0, v1);
+            return;
+        }
+        // Leave a true transparent L-shaped pocket in the bottom-right corner instead of painting
+        // an opaque dark square behind the mini badge.
+        int side = Math.max(4, size / 2);
+        int dx = x + size - side, dy = y + size - side;
+        int cutX = Math.max(x, dx - 1), cutY = Math.max(y, dy - 1);
+        float uCut = u0 + (u1 - u0) * ((cutX - x) / (float) size);
+        float vCut = v0 + (v1 - v0) * ((cutY - y) / (float) size);
+        if (cutY > y) {
+            g.blit(MODEL_PANEL_ICONS, x, y, x + size, cutY, u0, u1, v0, vCut);
+        }
+        if (cutX > x && y + size > cutY) {
+            g.blit(MODEL_PANEL_ICONS, x, cutY, cutX, y + size, u0, uCut, vCut, v1);
+        }
+        drawIconScaled(g, mark, dx, dy, side);
     }
 
     private ModelListMetrics modelListMetrics(int w, int h, int entryCount) {
@@ -2287,7 +2449,18 @@ public class ModernPlayerModelScreen extends Screen {
                     ? authors(assembly.getModelData().getExtraInfo()) : "";
             String source = maidText("local").getString();
             drawMuted(g,Component.literal(trim(author.isBlank() ? source : author+" · "+source,w-14)),x+7,d.metadataY());
-        } else drawMuted(g,Component.literal(trim("local | "+assembly.getTextureNames().size()+" tex",w-14)),x+7,d.metadataY());
+        } else {
+            String folderId = this.controller.localModelSourceFolderId(STATE.selectedModelId);
+            String sourceLabel = "local";
+            if (folderId != null && !folderId.isBlank()) {
+                sourceLabel = this.controller.listCustomLocalFolders().stream()
+                        .filter(f -> f.id().equals(folderId))
+                        .map(LocalModelFoldersStore.FolderEntry::name)
+                        .findFirst()
+                        .orElse(folderId);
+            }
+            drawMuted(g,Component.literal(trim(sourceLabel+" | "+assembly.getTextureNames().size()+" tex",w-14)),x+7,d.metadataY());
+        }
         renderInlineTexture(g,mx,my,assembly,STATE.selectedModelId,x+7,d.textureY(),w-14,false);
     }
 
@@ -2835,6 +3008,7 @@ public class ModernPlayerModelScreen extends Screen {
             case SITES -> renderSitesPanel(g,mx,my,x,y,w,h,partialTick);
             case CATEGORIES -> renderCategoryPanel(g,mx,my,x,y,w,h,partialTick);
             case IMPORT -> renderImportPanel(g,mx,my,x,y,w,h);
+            case LOCAL_FOLDERS -> renderLocalFoldersPanel(g,mx,my,x,y,w,h,partialTick);
             case CLOUD_LOGIN,CLOUD_INSTANCE -> renderCloudForm(g,mx,my,x,y,w,h,partialTick);
             default -> {}
         }
@@ -3340,7 +3514,9 @@ public class ModernPlayerModelScreen extends Screen {
         renderReferenceField(g,mx,my,pt,categoryEditBox,x,70,Math.min(260,w-40),22);toolbarButton(g,mx,my,x+w-22,70,IconGlyph.PLUS,Component.translatable("gui.sparkle_morpher.model_panel.create"),false,()->setStatus(this.controller.createCategory(categoryEditBox==null?"":categoryEditBox.getValue())));
         int hy=104;com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x,hy,w,24,4,0x0CFFFFFF);drawMuted(g,Component.literal(resourceString("sources.directory")),x+10,hy+8);drawMuted(g,Component.literal(resourceString("sources.model_count")),x+(int)(w*.3),hy+8);drawMuted(g,Component.literal(resourceString("sources.path")),x+(int)(w*.51),hy+8);
         var categories=this.controller.listCategories();
-        var ids=this.controller.availableModelIds();
+        var ids=this.controller.availableModelIds().stream()
+                .filter(id->this.controller.localModelSourceFolderId(id)==null)
+                .toList();
         for(int i=0;i<categories.size();i++){String category=categories.get(i);int yy=hy+24+i*44;boolean selected=category.equals(STATE.categoryEditText);long count=ids.stream().filter(id->id.startsWith(category+"/")).count();
             if(selected){com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x+2,yy+2,w-4,38,4,0x16FFFFFF);com.micaftic.morpher.core.gui.RoulettePanelStyle.roundedFill(g,x+4,yy+10,2,22,1,RED);}drawText(g,Component.literal(trim(category,w/3-20)),x+10,yy+16);drawMuted(g,Component.literal(Long.toString(count)),x+(int)(w*.3),yy+16);drawMuted(g,Component.literal(trim("custom / "+category,w/2-10)),x+(int)(w*.51),yy+16);hit(x,yy,w,42,Component.literal(category),()->{STATE.categoryEditText=category;if(categoryEditBox!=null)categoryEditBox.setValue(category);});
         }
@@ -3445,6 +3621,16 @@ public class ModernPlayerModelScreen extends Screen {
                 setFocused(this.categoryEditBox);
                 return true;
             }
+            if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.LOCAL_FOLDERS) {
+                if (this.localFolderPathBox != null && this.localFolderPathBox.mouseClicked(event, flag)) {
+                    setFocused(this.localFolderPathBox);
+                    return true;
+                }
+                if (this.localFolderNameBox != null && this.localFolderNameBox.mouseClicked(event, flag)) {
+                    setFocused(this.localFolderNameBox);
+                    return true;
+                }
+            }
             if(button==0&&beginScrollDrag(mouseX,mouseY))return true;
             for (int i = this.hits.size() - 1; i >= 0; i--) {
                 Hit hit = this.hits.get(i);
@@ -3485,6 +3671,16 @@ public class ModernPlayerModelScreen extends Screen {
             return true;
         }
         if(button==0&&beginScrollDrag(mouseX,mouseY))return true;
+        if (button == 1 && STATE.activeTab == ModelPanelState.Tab.MODEL && STATE.secondaryPanel == ModelPanelState.SecondaryPanel.NONE
+                && !textureMenuOpen && !sourceTabMenu && !modelMenuOpen && !toolbarOverflowOpen && !compactPreviewOpen) {
+            int tabH = uiButtonHeight();
+            for (var tab : localFolderTabHits) {
+                if (inside(mouseX, mouseY, tab.x(), tab.y(), tab.w(), tabH)) {
+                    closeLocalFolderTab(tab.folderId());
+                    return true;
+                }
+            }
+        }
         for (int i = this.hits.size() - 1; i >= 0; i--) {
             Hit hit = this.hits.get(i);
             if (inside(mouseX, mouseY, hit.x(), hit.y(), hit.w(), hit.h())) {
@@ -3518,7 +3714,7 @@ public class ModernPlayerModelScreen extends Screen {
             if(inside(mouseX,mouseY,layout.contentLeft,layout.top+34,layout.contentWidth,height-layout.top-24-(layout.top+34)))return settingsViewport().scroll(scrollY);
             return super.mouseScrolled(mouseX,mouseY,scrollX,scrollY);
         }
-        if((STATE.secondaryPanel==ModelPanelState.SecondaryPanel.SITES&&sourceEditMode)||STATE.secondaryPanel==ModelPanelState.SecondaryPanel.CATEGORIES){settingsViewport().scroll(scrollY);return true;}
+        if((STATE.secondaryPanel==ModelPanelState.SecondaryPanel.SITES&&sourceEditMode)||STATE.secondaryPanel==ModelPanelState.SecondaryPanel.CATEGORIES||STATE.secondaryPanel==ModelPanelState.SecondaryPanel.LOCAL_FOLDERS){settingsViewport().scroll(scrollY);return true;}
         if (STATE.secondaryPanel == ModelPanelState.SecondaryPanel.SITES) {
             STATE.sitesScroll = Math.max(0, STATE.sitesScroll + delta);
             return true;
@@ -3561,24 +3757,34 @@ public class ModernPlayerModelScreen extends Screen {
         List<ModelEntry> out = new ArrayList<>();
         String query = STATE.modelSearchText.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isBlank();
+        String activeFolderId = STATE.selectedLocalFolderId == null ? "" : STATE.selectedLocalFolderId;
+        boolean externalFolder = !activeFolderId.isBlank();
+        String externalPrefix = externalFolder ? LocalModelFoldersStore.idPrefixFor(activeFolderId) : "";
         Set<String> folderPaths = new HashSet<>();
         if (!searching) {
-            for (String pack : this.controller.modelPackPaths()) {
-                if (isDirectChild(STATE.currentPath, pack)) {
-                    String name = pack.substring(STATE.currentPath.length()).replaceAll("/+$", "");
-                    if (folderPaths.add(pack)) {
-                        out.add(ModelEntry.folder(pack, name));
+            if (!externalFolder) {
+                for (String pack : this.controller.modelPackPaths()) {
+                    if (isDirectChild(STATE.currentPath, pack)) {
+                        String name = pack.substring(STATE.currentPath.length()).replaceAll("/+$", "");
+                        if (folderPaths.add(pack)) {
+                            out.add(ModelEntry.folder(pack, name));
+                        }
                     }
                 }
             }
             // Synthesize folder nodes for nested models placed under custom/<subfolder>/
-            // without ysm-pack.json entries. Otherwise those models are loaded but
-            // cannot be reached through the model browser path navigation.
+            // (or inside the active custom local folder) without ysm-pack.json entries.
             for (String modelId : this.controller.availableModelIds()) {
-                if (!modelId.startsWith(STATE.currentPath)) {
+                String sourceFolderId = this.controller.localModelSourceFolderId(modelId);
+                if (externalFolder ? !activeFolderId.equals(sourceFolderId) : sourceFolderId != null) {
                     continue;
                 }
-                String rest = modelId.substring(STATE.currentPath.length());
+                String relId = externalFolder && modelId.startsWith(externalPrefix)
+                        ? modelId.substring(externalPrefix.length()) : modelId;
+                if (!relId.startsWith(STATE.currentPath)) {
+                    continue;
+                }
+                String rest = relId.substring(STATE.currentPath.length());
                 int slash = rest.indexOf('/');
                 if (slash <= 0) {
                     continue;
@@ -3595,14 +3801,20 @@ public class ModernPlayerModelScreen extends Screen {
         Map<String, ModelAssembly> assemblyMap = this.controller.modelAssemblyMap();
         for (var entry : assemblyMap.entrySet()) {
             String modelId = entry.getKey();
+            String sourceFolderId = this.controller.localModelSourceFolderId(modelId);
+            if (externalFolder ? !activeFolderId.equals(sourceFolderId) : sourceFolderId != null) {
+                continue;
+            }
+            String relId = externalFolder && modelId.startsWith(externalPrefix)
+                    ? modelId.substring(externalPrefix.length()) : modelId;
             ModelAssembly assembly = entry.getValue();
-            if (!searching && !isDirectModel(STATE.currentPath, modelId)) {
+            if (!searching && !isDirectModel(STATE.currentPath, relId)) {
                 continue;
             }
             if (!matchesModelFilter(modelId, assembly, auth, stars)) {
                 continue;
             }
-            if (searching && !matchesModelSearch(modelId, assembly, query)) {
+            if (searching && !matchesModelSearch(relId, assembly, query)) {
                 continue;
             }
             boolean locked = assembly.getTextureRegistry().isAuthModel() && !auth.contains(modelId);
@@ -3610,7 +3822,13 @@ public class ModernPlayerModelScreen extends Screen {
         }
         for (String modelId : this.controller.availableModelIds()) {
             if (assemblyMap.containsKey(modelId)) continue;
-            if (!searching && !isDirectModel(STATE.currentPath, modelId)) continue;
+            String sourceFolderId = this.controller.localModelSourceFolderId(modelId);
+            if (externalFolder ? !activeFolderId.equals(sourceFolderId) : sourceFolderId != null) {
+                continue;
+            }
+            String relId = externalFolder && modelId.startsWith(externalPrefix)
+                    ? modelId.substring(externalPrefix.length()) : modelId;
+            if (!searching && !isDirectModel(STATE.currentPath, relId)) continue;
             if (!STATE.modelFilter.matchesAvailability(this.controller.isLocalOnlyModel(modelId))) continue;
             boolean authModel = this.controller.isAuthModel(modelId);
             if (STATE.modelFilter == ModelPanelState.ModelFilter.STAR && !stars.contains(modelId)) continue;
@@ -3619,7 +3837,7 @@ public class ModernPlayerModelScreen extends Screen {
             String lazyTitle = lazyModelDisplayName(modelId);
             if (searching) {
                 String needle = query.startsWith("#") ? query.substring(1) : query;
-                String haystack = (modelId + " " + lazyTitle).toLowerCase(Locale.ROOT);
+                String haystack = (relId + " " + lazyTitle).toLowerCase(Locale.ROOT);
                 if (!haystack.contains(needle)) continue;
             }
             boolean locked = authModel && !auth.contains(modelId);
@@ -3780,6 +3998,10 @@ public class ModernPlayerModelScreen extends Screen {
 
     /** §24.7：转发到 Service（保留本方法名，行为不变）。 */
     private void deleteSelectedModels(){
+        if (this.controller.isExternalLocalFolderActive()) {
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.read_only"), ChatFormatting.YELLOW);
+            return;
+        }
         List<String> models=List.copyOf(this.selectedModelIds.isEmpty()&&!STATE.selectedModelId.isBlank()?List.of(STATE.selectedModelId):this.selectedModelIds);if(models.isEmpty())return;
         confirmationAction=Component.translatable("gui.sparkle_morpher.model_panel.delete");confirmationTitle=auditText("delete_title",models.size());confirmationBody=auditText("delete_body",String.join("\n",models.stream().limit(4).toList()));
         pendingConfirmation=()->{setStatus(this.controller.deleteModels(models));this.selectedModelIds.clear();STATE.selectedModelId="";STATE.selectedTextureId="";STATE.multiSelectMode=false;this.controller.reloadLocalModels(this::setStatus);};
@@ -3864,12 +4086,20 @@ public class ModernPlayerModelScreen extends Screen {
 
 
     private void openCategoryPanel(String seed) {
+        if (this.controller.isExternalLocalFolderActive()) {
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.read_only"), ChatFormatting.YELLOW);
+            return;
+        }
         STATE.secondaryPanel = ModelPanelState.SecondaryPanel.CATEGORIES;
         STATE.categoryEditText = seed == null ? "" : seed;
         init();
     }
 
     private void moveSelectionToCategory(String category) {
+        if (this.controller.isExternalLocalFolderActive()) {
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.read_only"), ChatFormatting.YELLOW);
+            return;
+        }
         Collection<String> models = this.selectedModelIds.isEmpty() && !STATE.selectedModelId.isBlank() ? List.of(STATE.selectedModelId) : new HashSet<>(this.selectedModelIds);
         if (models.isEmpty()) {
             return;
@@ -3880,8 +4110,167 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void openImportPanel() {
+        if (this.controller.isExternalLocalFolderActive()) {
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.read_only"), ChatFormatting.YELLOW);
+            return;
+        }
         STATE.secondaryPanel = ModelPanelState.SecondaryPanel.IMPORT;
         init();
+    }
+
+    private void openLocalFoldersPanel() {
+        STATE.secondaryPanel = ModelPanelState.SecondaryPanel.LOCAL_FOLDERS;
+        localFolderModalError = "";
+        init();
+    }
+
+    private void renderLocalFoldersPanel(GuiGraphicsExtractor g, int mx, int my, int x, int y, int w, int h, float pt) {
+        pageHeader(g, mx, my,
+                Component.translatable("gui.sparkle_morpher.local_folder.title"),
+                Component.translatable("gui.sparkle_morpher.local_folder.subtitle"),
+                () -> { localFolderModalError = ""; closeCloudForm(); init(); });
+        int fx = x + 16, fw = Math.min(530, Math.max(120, w - 32)), bh = uiButtonHeight();
+        boolean canBrowse = TinyFdBackend.isFolderDialogAvailable();
+        int browseW = canBrowse ? 72 : 0;
+        int pathW = Math.max(80, fw - (canBrowse ? browseW + 6 : 0));
+
+        drawText(g, Component.translatable("gui.sparkle_morpher.local_folder.path"), fx, y + 54);
+        renderReferenceField(g, mx, my, pt, localFolderPathBox, fx, y + 68, pathW, bh);
+        if (canBrowse) {
+            renderTextButton(g, mx, my, fx + pathW + 6, y + 68, browseW, bh,
+                    Component.translatable("gui.sparkle_morpher.local_folder.browse"),
+                    this::browseLocalFolder);
+        }
+
+        drawText(g, Component.translatable("gui.sparkle_morpher.local_folder.name"), fx, y + 102);
+        renderReferenceField(g, mx, my, pt, localFolderNameBox, fx, y + 116, fw, bh);
+
+        int actionY = y + 148;
+        if (!localFolderModalError.isBlank()) {
+            g.text(this.font, appearanceText(Component.literal(trim(localFolderModalError, fw - 170))), fx, actionY + 6, RED, false);
+        }
+        renderTextButton(g, mx, my, fx + fw - 156, actionY, 74, bh,
+                Component.translatable("gui.cancel"),
+                () -> { localFolderModalError = ""; closeCloudForm(); init(); });
+        renderPrimaryButton(g, mx, my, fx + fw - 76, actionY, 76, bh,
+                Component.translatable("gui.sparkle_morpher.local_folder.add"),
+                this::submitAddLocalFolder);
+
+        int listHeaderY = actionY + bh + 14;
+        drawMuted(g, Component.translatable("gui.sparkle_morpher.local_folder.saved"), fx, listHeaderY);
+        int listTop = listHeaderY + 14;
+        int listH = Math.max(40, this.height - this.layout.top - 10 - listTop);
+        var folders = this.controller.listCustomLocalFolders();
+        renderSettingsViewport(g, mx, my, x, listTop, w, listH, offset -> {
+            int yy = listTop;
+            int mouseY = my + offset;
+            if (folders.isEmpty()) {
+                drawMuted(g, Component.translatable("gui.sparkle_morpher.local_folder.empty"), fx, yy + 6);
+                return;
+            }
+            for (var folder : folders) {
+                int rowH = 38;
+                roundedSurface(g, fx, yy, fw, rowH - 4, 4, 0x0AFFFFFF, 0x1EFFFFFF);
+                int removeW = 58, openW = 64, btnsW = removeW + openW + 10;
+                int textW = Math.max(40, fw - btnsW - 14);
+                drawText(g, Component.literal(trim(folder.name(), textW)), fx + 8, yy + 5);
+                drawMuted(g, Component.literal(trim(folder.path(), textW)), fx + 8, yy + 19);
+                int by = yy + (rowH - 4 - bh) / 2;
+                renderTextButton(g, mx, mouseY, fx + fw - removeW - openW - 10, by, openW, bh,
+                        Component.translatable("gui.sparkle_morpher.local_folder.open_tab"),
+                        () -> {
+                            closeCloudForm();
+                            reopenLocalFolderTab(folder.id());
+                        });
+                renderTextButton(g, mx, mouseY, fx + fw - removeW - 4, by, removeW, bh,
+                        Component.translatable("gui.sparkle_morpher.local_folder.remove"),
+                        () -> removeLocalFolder(folder));
+                yy += rowH;
+            }
+        });
+    }
+
+    private void browseLocalFolder() {
+        if (localFolderBrowseBusy) return;
+        localFolderBrowseBusy = true;
+        Path initial = null;
+        if (localFolderPathDraft != null && !localFolderPathDraft.isBlank()) {
+            try {
+                Path candidate = Path.of(localFolderPathDraft.trim());
+                if (java.nio.file.Files.isDirectory(candidate)) initial = candidate;
+            } catch (Exception ignored) { }
+        }
+        String title = Component.translatable("gui.sparkle_morpher.local_folder.title").getString();
+        Path defaultDir = initial;
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> TinyFdBackend.selectFolderDialog(title, defaultDir))
+                .whenComplete((selected, error) -> Minecraft.getInstance().execute(() -> {
+                    localFolderBrowseBusy = false;
+                    if (selected != null) {
+                        localFolderPathDraft = selected.toAbsolutePath().normalize().toString();
+                        if (localFolderNameDraft.isBlank() && selected.getFileName() != null) {
+                            localFolderNameDraft = selected.getFileName().toString();
+                        }
+                        localFolderModalError = "";
+                        if (localFolderPathBox != null) localFolderPathBox.setValue(localFolderPathDraft);
+                        if (localFolderNameBox != null) localFolderNameBox.setValue(localFolderNameDraft);
+                    }
+                }));
+    }
+
+    private void submitAddLocalFolder() {
+        String rawPath = localFolderPathBox == null ? localFolderPathDraft : localFolderPathBox.getValue();
+        String rawName = localFolderNameBox == null ? localFolderNameDraft : localFolderNameBox.getValue();
+        try {
+            var added = this.controller.addCustomLocalFolder(rawName, rawPath);
+            localFolderPathDraft = "";
+            localFolderNameDraft = "";
+            localFolderModalError = "";
+            closeCloudForm();
+            STATE.modelSource = ModelPanelState.ModelSource.LOCAL;
+            STATE.selectedLocalFolderId = added.id();
+            STATE.currentPath = "";
+            STATE.modelScroll = 0;
+            this.controller.reloadLocalModels(this::setStatus);
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.added", added.name()), ChatFormatting.GREEN);
+            init();
+        } catch (LocalModelFoldersStore.FolderValidationException e) {
+            localFolderModalError = localFolderErrorText(e.code()).getString();
+        } catch (java.io.IOException e) {
+            localFolderModalError = Component.translatable("gui.sparkle_morpher.local_folder.error.save_failed", rootMessage(e)).getString();
+        }
+    }
+
+    private void removeLocalFolder(LocalModelFoldersStore.FolderEntry folder) {
+        try {
+            this.controller.removeCustomLocalFolder(folder.id());
+            if (folder.id().equals(STATE.selectedLocalFolderId)) {
+                STATE.selectedLocalFolderId = "";
+                STATE.currentPath = "";
+                STATE.modelScroll = 0;
+            }
+            this.controller.reloadLocalModels(this::setStatus);
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.removed", folder.name()), ChatFormatting.GRAY);
+            init();
+        } catch (LocalModelFoldersStore.FolderValidationException e) {
+            localFolderModalError = localFolderErrorText(e.code()).getString();
+        } catch (java.io.IOException e) {
+            localFolderModalError = Component.translatable("gui.sparkle_morpher.local_folder.error.save_failed", rootMessage(e)).getString();
+        }
+    }
+
+    private static Component localFolderErrorText(LocalModelFoldersStore.ErrorCode code) {
+        return switch (code) {
+            case BLANK_PATH -> Component.translatable("gui.sparkle_morpher.local_folder.error.blank_path");
+            case INVALID_PATH -> Component.translatable("gui.sparkle_morpher.local_folder.error.invalid_path");
+            case RELATIVE_PATH -> Component.translatable("gui.sparkle_morpher.local_folder.error.relative_path");
+            case NOT_FOUND -> Component.translatable("gui.sparkle_morpher.local_folder.error.not_found");
+            case NOT_DIRECTORY -> Component.translatable("gui.sparkle_morpher.local_folder.error.not_directory");
+            case FILESYSTEM_ROOT -> Component.translatable("gui.sparkle_morpher.local_folder.error.filesystem_root");
+            case OVERLAPS_MANAGED_DIR -> Component.translatable("gui.sparkle_morpher.local_folder.error.overlaps_managed_dir");
+            case DUPLICATE_PATH -> Component.translatable("gui.sparkle_morpher.local_folder.error.duplicate_path");
+            case INVALID_FILE -> Component.translatable("gui.sparkle_morpher.local_folder.error.invalid_file");
+            case SAVE_FAILED -> Component.translatable("gui.sparkle_morpher.local_folder.error.save_failed", "IO error");
+        };
     }
 
     private void openFilePicker() {
@@ -3896,10 +4285,17 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void openCloudUpload() {
+        if (this.controller.isExternalLocalFolderActive()) {
+            setStatus(Component.translatable("gui.sparkle_morpher.local_folder.read_only"), ChatFormatting.YELLOW);
+            return;
+        }
         Collection<String> candidates = this.selectedModelIds.isEmpty() && STATE.selectedModelId != null && !STATE.selectedModelId.isBlank()
                 ? List.of(STATE.selectedModelId)
                 : new LinkedHashSet<>(this.selectedModelIds);
-        List<String> localModels = candidates.stream().filter(ClientModelManager::isLocalOnlyModel).toList();
+        List<String> localModels = candidates.stream()
+                .filter(ClientModelManager::isLocalOnlyModel)
+                .filter(id -> this.controller.localModelSourceFolderId(id) == null)
+                .toList();
         InputUtil.setScreen(new CloudModelUploadScreen(this, localModels));
     }
 
@@ -4162,7 +4558,7 @@ public class ModernPlayerModelScreen extends Screen {
         formatRows.computeIfAbsent(ModelFormatSettingScope.YSM_MXC, k -> new ArrayList<>()).addAll(List.of(
                 bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.disable_projectile_model", GeneralConfig.DISABLE_PROJECTILE_MODEL),
                 bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.disable_vehicle_model", GeneralConfig.DISABLE_VEHICLE_MODEL),
-                bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.shader_glow_compatibility", GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK),
+                invertedBool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.shader_glow_compatibility", GeneralConfig.DISABLE_MODEL_GLOW_IN_SHADERPACK),
                 bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.glow_additive_blend", GeneralConfig.GLOW_ADDITIVE_BLEND),
                 bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.experimental_fallback_elytra", GeneralConfig.EXPERIMENTAL_FALLBACK_ELYTRA_WITHOUT_LOCATOR),
                 bool(ModelPanelState.SettingGroup.FORMATS, "gui.sparkle_morpher.model_panel.setting.experimental_elytra_default_misc", GeneralConfig.EXPERIMENTAL_ENABLE_ELYTRA_FOR_DEFAULT_AND_MISC_MODELS),
@@ -4582,8 +4978,7 @@ public class ModernPlayerModelScreen extends Screen {
     }
 
     private void drawIcon(GuiGraphicsExtractor g, IconGlyph icon, int x, int y) {
-        g.blit(MODEL_PANEL_ICONS, x, y, x + 16, y + 16, icon.u / 128.0f, (icon.u + 16) / 128.0f, icon.v / 128.0f, (icon.v + 16) / 128.0f);
-        iconMark(g,icon,x,y,16);
+        drawIconScaled(g, icon, x, y, 16);
     }
 
 
@@ -5284,16 +5679,19 @@ public class ModernPlayerModelScreen extends Screen {
     }
     private void renderLocalToolbar(GuiGraphicsExtractor g,int mx,int my,int x,int y){
         if(STATE.multiSelectMode){renderBatchToolbar(g,mx,my,x,y,false);return;}
+        boolean external=this.controller.isExternalLocalFolderActive();
         int d=toolbarStride();
         toolbarButton(g,mx,my,x,y,IconGlyph.RELOAD,Component.translatable("gui.sparkle_morpher.model_panel.reload_models"),false,()->this.controller.reloadLocalModels(this::setStatus));
-        toolbarButton(g,mx,my,x+d,y,IconGlyph.CREATE,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
+        if(!external)toolbarButton(g,mx,my,x+d,y,IconGlyph.CREATE,Component.translatable("gui.sparkle_morpher.model_select.new_category"),false,()->openCategoryPanel(""));
         toolbarDivider(g,x+d*2+1,y);
         ModelPanelState.ModelFilter[] filters={ModelPanelState.ModelFilter.ALL,ModelPanelState.ModelFilter.STAR,ModelPanelState.ModelFilter.NOT_STAR};
         IconGlyph[] icons={IconGlyph.RESOURCE,IconGlyph.STAR,IconGlyph.STAR_OFF};String[] keys={"all","star","not_star"};
         for(int i=0;i<3;i++){var f=filters[i];toolbarButton(g,mx,my,x+toolbarOffset(i+2),y,icons[i],Component.translatable("gui.sparkle_morpher.model_panel.filter."+keys[i]),STATE.modelFilter==f,()->setModelFilter(f));}
         toolbarDivider(g,x+toolbarOffset(5)-7,y);
-        toolbarButton(g,mx,my,x+toolbarOffset(5),y,IconGlyph.UPLOAD,Component.translatable("gui.sparkle_morpher.model_panel.upload_cloud"),false,this::openCloudUpload);
-        toolbarButton(g,mx,my,x+toolbarOffset(6),y,IconGlyph.IMPORT,Component.translatable("gui.sparkle_morpher.import.tooltip"),false,this::openImportPanel);
+        if(!external){
+            toolbarButton(g,mx,my,x+toolbarOffset(5),y,IconGlyph.UPLOAD,Component.translatable("gui.sparkle_morpher.model_panel.upload_cloud"),false,this::openCloudUpload);
+            toolbarButton(g,mx,my,x+toolbarOffset(6),y,IconGlyph.IMPORT,Component.translatable("gui.sparkle_morpher.import.tooltip"),false,this::openImportPanel);
+        }
         toolbarButton(g,mx,my,x+toolbarOffset(7),y,IconGlyph.FOLDER,Component.translatable("gui.sparkle_morpher.open_model_folder.open"),false,this::openModelFolder);
         toolbarButton(g,mx,my,x+toolbarOffset(8),y,IconGlyph.MULTI,Component.translatable("gui.sparkle_morpher.model_panel.multi_select"),false,()->{STATE.multiSelectMode=true;selectedModelIds.clear();});
         toolbarButton(g,mx,my,x+toolbarOffset(9),y,IconGlyph.MORE,Component.translatable("gui.sparkle_morpher.ui.more"),modelMenuOpen,()->modelMenuOpen=!modelMenuOpen);
@@ -5328,13 +5726,17 @@ public class ModernPlayerModelScreen extends Screen {
     }
     private void renderSourceTabMenu(GuiGraphicsExtractor g,int mx,int my){
         if(!sourceTabMenu)return;
+        var closedFolders=this.controller.listCustomLocalFolders().stream().filter(f->f.enabled()&&!f.openTab()).toList();
         var profiles=CloudManagementScreen.management().registry().profiles();
-        var menu=com.micaftic.morpher.core.gui.ResponsiveUiLayout.menu(modelListX()+44,layout.contentTop+28,180,width,height,profiles.size()+1,sourceTabMenuScroll);
+        int totalRows=closedFolders.size()+profiles.size()+2;
+        var menu=com.micaftic.morpher.core.gui.ResponsiveUiLayout.menu(modelListX()+44,layout.contentTop+28,200,width,height,totalRows,sourceTabMenuScroll);
         sourceTabMenuScroll=menu.first();var box=menu.bounds();hits.clear();hit(0,0,width,height,Component.empty(),()->sourceTabMenu=false);
         glassPanel(g,box.x(),box.y(),box.width(),box.height());hit(box.x(),box.y(),box.width(),box.height(),Component.empty(),()->{});
         for(int i=0;i<menu.visible();i++){int index=menu.first()+i;var rect=menu.row(i);
-            if(index==profiles.size())renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.translatable("gui.sparkle_morpher.ui.add_instance"),()->{sourceTabMenu=false;openCloudInstanceForm();});
-            else {var profile=profiles.get(index);renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.literal(trim(CloudManagementScreen.displayName(profile),rect.width()-12)),()->{STATE.closedCloudTabs.remove(profile.instanceId());sourceTabMenu=false;switchCloudInstance(profile);});}
+            if(index<closedFolders.size()){var folder=closedFolders.get(index);renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.literal(trim(folder.name(),rect.width()-12)),()->{sourceTabMenu=false;reopenLocalFolderTab(folder.id());});}
+            else if(index<closedFolders.size()+profiles.size()){var profile=profiles.get(index-closedFolders.size());renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.literal(trim(CloudManagementScreen.displayName(profile),rect.width()-12)),()->{STATE.closedCloudTabs.remove(profile.instanceId());sourceTabMenu=false;switchCloudInstance(profile);});}
+            else if(index==closedFolders.size()+profiles.size())renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.translatable("gui.sparkle_morpher.local_folder.add_menu"),()->{sourceTabMenu=false;openLocalFoldersPanel();});
+            else renderTextButton(g,mx,my,rect.x(),rect.y(),rect.width(),rect.height(),Component.translatable("gui.sparkle_morpher.ui.add_instance"),()->{sourceTabMenu=false;openCloudInstanceForm();});
         }
         renderResponsiveMenuPager(g,mx,my,menu,()->sourceTabMenuScroll=Math.max(0,menu.first()-menu.visible()),()->sourceTabMenuScroll=Math.min(menu.maxScroll(),menu.first()+menu.visible()));
     }
@@ -5357,9 +5759,11 @@ public class ModernPlayerModelScreen extends Screen {
             toolbarButton(g,mx,my,bx+d*2,y,IconGlyph.GLOBE,Component.translatable("gui.sparkle_morpher.cloud_upload.make_public"),false,()->changeCloudVisibilityBatch("PUBLIC"));
             toolbarButton(g,mx,my,bx+d*3,y,IconGlyph.LOCK,Component.translatable("gui.sparkle_morpher.cloud_upload.make_private"),false,()->changeCloudVisibilityBatch("PRIVATE"));
         }else{
-            toolbarButton(g,mx,my,bx+d*2,y,IconGlyph.FOLDER,Component.translatable("gui.sparkle_morpher.model_panel.move"),false,()->openCategoryPanel(""));
-            toolbarButton(g,mx,my,bx+d*3,y,IconGlyph.UPLOAD,Component.translatable("gui.sparkle_morpher.model_panel.upload_cloud"),false,this::openCloudUpload);
-            toolbarButton(g,mx,my,bx+d*4,y,IconGlyph.DELETE,Component.translatable("gui.sparkle_morpher.model_panel.delete"),false,this::deleteSelectedModels);
+            if(!this.controller.isExternalLocalFolderActive()){
+                toolbarButton(g,mx,my,bx+d*2,y,IconGlyph.FOLDER,Component.translatable("gui.sparkle_morpher.model_panel.move"),false,()->openCategoryPanel(""));
+                toolbarButton(g,mx,my,bx+d*3,y,IconGlyph.UPLOAD,Component.translatable("gui.sparkle_morpher.model_panel.upload_cloud"),false,this::openCloudUpload);
+                toolbarButton(g,mx,my,bx+d*4,y,IconGlyph.DELETE,Component.translatable("gui.sparkle_morpher.model_panel.delete"),false,this::deleteSelectedModels);
+            }
         }
     }
     private void setLocalSelectionFavorites(boolean value){
@@ -5842,6 +6246,7 @@ public class ModernPlayerModelScreen extends Screen {
     /** 工具条按钮的 disabled 变体：灰掉且不登记 hit，避免「点了完全没反应」的静默。 */
     private void cloudToolbarButton(GuiGraphicsExtractor g,int mx,int my,int x,int y,IconGlyph icon,Component label,boolean enabled,Runnable action){
         if(enabled){toolbarButton(g,mx,my,x,y,icon,label,false,action);return;}
+        if(collectingResponsiveToolbar)return;
         int h=uiButtonHeight(),size=this.width<560?11:this.width<800?12:14;
         roundedSurface(g,x,y,h,h,3,0x06202020,0x12FFFFFF);
         drawIconScaled(g,icon,x+(h-size)/2,y+(h-size)/2,size);

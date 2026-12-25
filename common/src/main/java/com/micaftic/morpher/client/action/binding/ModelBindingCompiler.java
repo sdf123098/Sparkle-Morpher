@@ -91,7 +91,7 @@ public final class ModelBindingCompiler {
         }
         return switch (sourceFormat) {
             case YSM_NATIVE, BUILTIN_SAMPLE, UNKNOWN -> ActionFormatKind.YSM;
-            case BBMODEL -> ActionFormatKind.BBMODEL;
+            case BBMODEL, CPM_LEGACY, CPM_REMAKE -> ActionFormatKind.BBMODEL;
             case FIGURA_BBMODEL -> ActionFormatKind.FIGURA;
         };
     }

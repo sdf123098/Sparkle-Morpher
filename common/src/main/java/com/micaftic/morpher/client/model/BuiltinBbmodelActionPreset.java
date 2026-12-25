@@ -214,14 +214,16 @@ public final class BuiltinBbmodelActionPreset {
             }
             try {
                 RawYsmModel.RawAnimationFile rawFile = com.micaftic.morpher.resource.YsmAnimationParsing.parseAnimationFile(data);
-                // 预设动画的 rotation keyframe 是 Blockbench 原始欧拉角(THREE 'XYZ' 序)，
-                // 必须转换为 YSM 渲染端语义，否则多轴旋转动画镜像。
-                com.micaftic.morpher.client.model.core.CoreEulerCompat.convertRawAnimationFile(rawFile);
                 // 内置预设的作者角按 Java 模型的俯仰语义书写（手臂前举 = 负 X），而宿主/内核这条链
                 // 用的是 Bedrock 侧约定，差一个 X 符号：不翻的话挥手抬到身后、挥剑从背后起手。
+                // 必须在 XYZ→ZYX 欧拉重排之前翻转作者角：如果在重排之后只翻 X，会破坏多轴旋转的
+                // Y/Z 耦合（|x| 越过 90° 后外展变内收，导致 jump/ladder/swing_offhand 等手臂内缩）。
                 // 这一翻放在这里而不是 CoreEulerCompat —— 后者是「宿主 clip 采样 == 内核采样」
                 // 等价测试的换算常数，动它会同时改掉模型自带动画。
                 flipPresetPitch(rawFile);
+                // 预设动画的 rotation keyframe 是 Blockbench 原始欧拉角(THREE 'XYZ' 序)，
+                // 必须转换为 YSM 渲染端语义，否则多轴旋转动画镜像。
+                com.micaftic.morpher.client.model.core.CoreEulerCompat.convertRawAnimationFile(rawFile);
                 Map<String, ClipSpec> animations = AnimationMapper.buildAnimations(rawFile, false);
                 animations.values().forEach(animation -> {
                     if (animation.sourceKey() == null) {

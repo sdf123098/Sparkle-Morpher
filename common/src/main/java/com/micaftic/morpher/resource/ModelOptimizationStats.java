@@ -8,6 +8,7 @@ public final class ModelOptimizationStats {
     public int internalFaceCandidatePairs;
     public int translucentFaces;
     public int zeroThicknessFaces;
+    public int degenerateFaces;
     public int negativeSizedFaces;
     public int bones;
     public int cubes;
@@ -30,6 +31,7 @@ public final class ModelOptimizationStats {
                 + " internalFaceCandidatePairs=" + internalFaceCandidatePairs
                 + " translucentFaces=" + translucentFaces
                 + " zeroThicknessFaces=" + zeroThicknessFaces
+                + " degenerateFaces=" + degenerateFaces
                 + " negativeSizedFaces=" + negativeSizedFaces
                 + " bones=" + bones
                 + " cubes=" + cubes

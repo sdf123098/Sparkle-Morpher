@@ -1,17 +1,17 @@
 {
-  "sourceRevision": "67ab0d538a619860c52a61bb63570a16bea22b0a",
-  "version": "1.4.9",
-  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/53d043e53f4e732366e248b30501916b878512c2/",
-  "artifactCommit": "53d043e53f4e732366e248b30501916b878512c2",
-  "manifestSha256": "dc4c6f4d44110263f074c7637d9eae01ff0164a5f8e5b3758a9e51a716682533",
+  "sourceRevision": "18bc917cf1f59d3c2d7a75a889fa950a8577fc20",
+  "version": "1.4.11",
+  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/0324bd708cf321e04a7aed2c5a4428daa4b09f8e/",
+  "artifactCommit": "0324bd708cf321e04a7aed2c5a4428daa4b09f8e",
+  "manifestSha256": "a1778dc7743b4567f9ccab2c4043b70a45b07ad129dd41ffa55e1d18a893f00e",
   "sha256": {
     "acceleration-api": "f9f1bb11a6d326d907b1986121577f29fd7cb080211a494579a638a9bf8988e3",
     "api": "7dab8a77a0297d937dc4fce302a3a41ec5caeaa058bd9e299e44e7743ed9c9f7",
     "codec": "83215af3acad0f6af476ba262c3176349bfa4cb890c3330b4608597fb4ec3954",
     "format-bbmodel": "adf3fea9d371a7663563a2941868383d7592aad764bd1b2ff53a463cf716edb5",
     "format-bedrock": "179b380c9f41adfff06bca42645014e1dd325c189eaacd2e388706bc9042c919",
-    "format-common": "b063362153baa45ad37af9ae11ce441c800ee74242fb4c3107a5008d31ab6fe2",
-    "format-cpm": "b615777206f7f47645e97e54ff3549d18440c723e318af9bd60fb21a9506b0f9",
+    "format-common": "4abdb88cb170b4b2a7cea8ff67686bd93f8755bddc684d62f4d62429d6bbc43b",
+    "format-cpm": "711cb6b3bbf411d8c5e2ab65338920f631b7f7881384126744c820c5e1ff8c78",
     "format-figura": "004c625ad99c5a7c1b1e76a36c8d6fb71da4d90cb13e37aae6786f820e49da20",
     "format-gltf": "ac8ec8e24c2cfeeb07d0ded07f843444ab77762815dc5fcfd983b158afbd0f01",
     "format-mxc": "cf3666b52e011b991dbdb35ab392978956cfe34cb7bc273c86a2f8ec563f101a",
@@ -21,7 +21,7 @@
     "parser": "941c71dbdf85addb558268f80f085f05b110b62e3dc5f5e26eaca16de2108b14",
     "render-cpu": "92567a606f6f993774dc2f547aef196f6bae159ca09c9da1c4a5678f866fcacb",
     "runtime": "74487c0b2cbbfe149edf5572623e10738b0e87a74171217187ef9d1e24305a46",
-    "scene": "b3e84ae9d69764fd0e35f4df94f07ae53916dd80a8e1603d79f022ca0dfcea0e",
+    "scene": "91a62d1652867a2c7fcdf479021dafc3a8817477c5730eae59a9cca04bb1266e",
     "script-js": "6aa3d495808565448617992862ccc06495be2bce2565108906b4fae4f5357d10",
     "script-lua": "07fb66f15842e4f7da9eadd4c3731c3330daa1043ba5abb8809008992ec3c198"
   }
