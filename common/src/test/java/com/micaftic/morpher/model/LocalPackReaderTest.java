@@ -64,8 +64,8 @@ class LocalPackReaderTest {
         LocalPackMetadata data = LocalPackReader.read(baseDir, packDir);
 
         assertEquals("demo/", data.folderPath, "folderPath 为 baseDir 相对路径（URI relativize 带尾斜杠，原实现行为）");
-        assertEquals("\"Demo Pack\"", data.name, "原实现 name 取 json.get(name).toString()（含引号）");
-        assertEquals("\"A demo\"", data.description);
+        assertEquals("Demo Pack", data.name, "原实现 name 取 json.get(name).toString()（含引号）");
+        assertEquals("A demo", data.description);
         assertEquals("\"value\"", data.lang.get("zh_cn").get("key"), "lang 值取 toString()（带引号，原实现行为）");
         assertEquals(16, data.iconWidth);
         assertEquals(8, data.iconHeight);
@@ -86,7 +86,7 @@ class LocalPackReaderTest {
         assertEquals(0, data.iconWidth);
         assertEquals(0, data.iconHeight);
         assertEquals(0, data.iconFormat);
-        assertEquals("\"X\"", data.name);
+        assertEquals("X", data.name);
         assertNull(data.lang, "无 lang 字段时保持 null");
     }
 

@@ -52,6 +52,8 @@ class ClassicHudPoseReuseContractTest {
     @Test
     void samplingOptionIsExposedInUiAndAllLocales() throws IOException {
         Path screen = firstExisting(
+                Path.of("common/src/main/java/com/micaftic/morpher/client/gui/ModernPlayerModelScreen.java"),
+                Path.of("../common/src/main/java/com/micaftic/morpher/client/gui/ModernPlayerModelScreen.java"),
                 Path.of("fabric/src/main/java/com/micaftic/morpher/client/gui/ModernPlayerModelScreen.java"),
                 Path.of("../fabric/src/main/java/com/micaftic/morpher/client/gui/ModernPlayerModelScreen.java"),
                 Path.of("src/neoforge/java/com/micaftic/morpher/client/gui/ModernPlayerModelScreen.java"),

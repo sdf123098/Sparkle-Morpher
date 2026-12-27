@@ -43,10 +43,10 @@ public final class LocalPackReader {
         String jsonStr = Files.readString(packJson, StandardCharsets.UTF_8);
         JsonObject json = JsonParser.parseString(jsonStr).getAsJsonObject();
         if (json.has("name")) {
-            packData.name = json.get("name").toString();
+            packData.name = json.get("name").getAsString();
         }
         if (json.has("description")) {
-            packData.description = json.get("description").toString();
+            packData.description = json.get("description").getAsString();
         }
 
         if (json.has("lang") && json.get("lang").isJsonObject()) {
