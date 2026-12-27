@@ -33,6 +33,8 @@ layout(location = 6) flat out float facingSign;
 // paths do by writing packedLight = 0xf000f0.
 layout(location = 7) flat out float boneGlow;
 
+// @spm-include spm_handedness.glsl
+
 vec4 boneTexel(int index) {
     return texelFetch(SpmBoneStorage, index);
 }
@@ -79,7 +81,5 @@ void main() {
     vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
     texCoord0 = UV0;
     cullable = Cullable;
-    float projSign = (ProjMat[0][0] * ProjMat[1][1] < 0.0) ? -1.0 : 1.0;
-    float mvSign = determinant(mat3(ModelViewMat) * mat3(boneTransform)) < 0.0 ? -1.0 : 1.0;
-    facingSign = projSign * mvSign;
+    facingSign = spm_facing_sign(ProjMat[0][0], ProjMat[1][1], determinant(mat3(ModelViewMat) * mat3(boneTransform)));
 }

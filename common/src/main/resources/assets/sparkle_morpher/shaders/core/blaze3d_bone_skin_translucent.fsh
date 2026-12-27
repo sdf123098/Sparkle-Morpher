@@ -23,6 +23,8 @@ layout(location = 7) flat in float boneGlow;
 layout(location = 0) out vec4 fragColor;
 #endif
 
+// @spm-include spm_material.glsl
+
 void main() {
     // No backface culling on this program: vanilla skips the cull test for alphaMode == 2, which is
     // what makes single-sided eye and elytra-membrane quads visible from behind. Culling here made
@@ -30,10 +32,7 @@ void main() {
 
     vec4 color = texture(Sampler0, texCoord0);
     // Blended half of the vanilla two-pass split: opaque texels belong to the cutout program.
-    if (color.a >= 0.99) {
-        discard;
-    }
-    if (color.a < 0.004) {
+    if (spm_should_discard_translucent(color.a)) {
         discard;
     }
 
@@ -48,11 +47,8 @@ void main() {
     vec4 overlayColor = texelFetch(Sampler1, ivec2(overlayU, overlayV), 0);
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
 
-    ivec2 lightUv = ivec2(packedLight & 0xFFFF, (packedLight >> 16) & 0xFFFF);
     // Glowing bone (meta.w = 1): full-bright lightmap texel, identical to packedLight 0x00F000F0.
-    if (boneGlow > 0.5) {
-        lightUv = ivec2(240, 240);
-    }
+    ivec2 lightUv = spm_glow_light_uv(ivec2(packedLight & 0xFFFF, (packedLight >> 16) & 0xFFFF), boneGlow);
     color *= sample_lightmap(Sampler2, lightUv);
 
     #ifdef OIT_ACCUMULATE

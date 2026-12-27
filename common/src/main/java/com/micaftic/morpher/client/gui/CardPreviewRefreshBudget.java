@@ -1,27 +1,28 @@
 package com.micaftic.morpher.client.gui;
 
+import dev.spm.core.scene.CardRefreshScheduler;
+import dev.spm.core.scene.PreviewLimitMode;
+
 /**
- * Fair, bounded card preview refresh scheduler; the main preview is independent of this grid budget.
+ * Host adapter over {@link CardRefreshScheduler} constants and rules in {@code spm-core}.
  *
- * <p>Key invariants:
- * <ul>
- *   <li>Dirty-only admission: callers check cache dirtiness before requesting budget so static
- *       cached cards never consume refresh slots or stall hovered/cold cards.</li>
- *   <li>Adaptive concurrency cap: an EMA of per-card render time scales concurrency between
- *       {@code 4 -> 2 -> 1} when heavy models dominate a page.</li>
- *   <li>Amortized cross-frame debt: an expensive previous frame trims budget smoothly without
- *       hard-locking the entire next frame or advancing the round-robin cursor past skipped slots.</li>
- * </ul>
+ * <p>Focused cards (hovered/selected) run on an isolated 60 Hz priority lane in {@code DEFAULT}
+ * mode; unfocused cards target 30 Hz with EMA-scaled concurrency; {@code UNLIMITED} removes all
+ * interval, count, and frame-time caps. Advances the rotating cursor monotonically by the number
+ * of unfocused updates so wrap-around callers cannot skip tail slots, and preserves
+ * {@code skippedDirtySlot} across idle frames.</p>
  */
 final class CardPreviewRefreshBudget {
-    static final int MAX_REFRESHES = 4;
-    static final long MAX_WORK_NANOS = 3_000_000L;
-    static final long ANIMATION_INTERVAL = 100_000_000L;
-    private static final long HIGH_COST_NANOS = 2_000_000L;
-    private static final long MEDIUM_COST_NANOS = 900_000L;
-    private static final long MAX_DEBT_NANOS = MAX_WORK_NANOS * 3L;
-    private static final long MAX_DEBT_SLICE_PER_FRAME = MAX_WORK_NANOS / 2L;
+    static final int MAX_REFRESHES = CardRefreshScheduler.DEFAULT_MAX_UNFOCUSED_REFRESHES;
+    static final long MAX_WORK_NANOS = CardRefreshScheduler.DEFAULT_UNFOCUSED_BUDGET_NANOS;
+    static final long ANIMATION_INTERVAL = CardRefreshScheduler.UNFOCUSED_INTERVAL_NANOS;
+    private static final long HIGH_COST_NANOS = 2_500_000L;
+    private static final long MEDIUM_COST_NANOS = 1_200_000L;
+    private static final long MAX_DEBT_NANOS = MAX_WORK_NANOS * 2L;
+    private static final long MAX_DEBT_SLICE_NANOS = MAX_WORK_NANOS / 2L;
 
+    private long nextSyntheticFrameId;
+    private long lastFrameId = Long.MIN_VALUE;
     private int cursor;
     private int start;
     private int slots;
@@ -31,14 +32,37 @@ final class CardPreviewRefreshBudget {
     private long workNanos;
     private long debtNanos;
     private long emaCardNanos = 500_000L;
-    private int lastRefreshedSlot = -1;
     private int skippedDirtySlot = -1;
+    private PreviewLimitMode currentMode = PreviewLimitMode.DEFAULT;
+    private boolean rotateFirst;
 
     void beginFrame(long now, int visibleSlots) {
-        beginFrame(now, visibleSlots, 0L);
+        beginFrame(++nextSyntheticFrameId, now, visibleSlots, 0L, PreviewLimitMode.DEFAULT);
     }
 
     void beginFrame(long now, int visibleSlots, long previousRenderNanos) {
+        beginFrame(++nextSyntheticFrameId, now, visibleSlots, previousRenderNanos, PreviewLimitMode.DEFAULT);
+    }
+
+    void beginFrame(long frameId, long now, int visibleSlots, long previousRenderNanos, PreviewLimitMode mode) {
+        if (frameId == lastFrameId) {
+            return;
+        }
+        lastFrameId = frameId;
+        currentMode = mode == null ? PreviewLimitMode.DEFAULT : mode;
+        slots = Math.max(0, visibleSlots);
+        updates = 0;
+
+        if (currentMode == PreviewLimitMode.UNLIMITED) {
+            debtNanos = 0L;
+            workNanos = 0L;
+            maxRefreshesThisFrame = Integer.MAX_VALUE;
+            lastFrameUpdates = 0;
+            skippedDirtySlot = -1;
+            start = 0;
+            return;
+        }
+
         if (lastFrameUpdates > 0 && previousRenderNanos > 0L) {
             long perCard = previousRenderNanos / lastFrameUpdates;
             emaCardNanos = (emaCardNanos * 3L + perCard) / 4L;
@@ -46,54 +70,46 @@ final class CardPreviewRefreshBudget {
         if (previousRenderNanos > MAX_WORK_NANOS) {
             debtNanos = Math.min(MAX_DEBT_NANOS, debtNanos + (previousRenderNanos - MAX_WORK_NANOS));
         } else if (previousRenderNanos == 0L && lastFrameUpdates == 0 && debtNanos > 0L) {
-            debtNanos = Math.max(0L, debtNanos - MAX_DEBT_SLICE_PER_FRAME);
+            debtNanos = Math.max(0L, debtNanos - MAX_DEBT_SLICE_NANOS);
         }
 
-        long debtSlice = Math.min(debtNanos, MAX_DEBT_SLICE_PER_FRAME);
+        long debtSlice = Math.min(debtNanos, MAX_DEBT_SLICE_NANOS);
         debtNanos -= debtSlice;
 
         if (emaCardNanos > HIGH_COST_NANOS) {
-            maxRefreshesThisFrame = 1;
-        } else if (emaCardNanos > MEDIUM_COST_NANOS) {
             maxRefreshesThisFrame = 2;
+        } else if (emaCardNanos > MEDIUM_COST_NANOS) {
+            maxRefreshesThisFrame = 4;
         } else {
             maxRefreshesThisFrame = MAX_REFRESHES;
         }
 
-        if (lastFrameUpdates == 0 && skippedDirtySlot >= 0) {
-            cursor = skippedDirtySlot;
+        // Preserve skippedDirtySlot across idle frames before resetting it for the new frame.
+        if (lastFrameUpdates == 0 && skippedDirtySlot >= 0 && slots > 0) {
+            cursor = Math.floorMod(skippedDirtySlot, slots);
         }
-        slots = Math.max(0, visibleSlots);
-        updates = 0;
-        lastFrameUpdates = 0;
-        lastRefreshedSlot = -1;
         skippedDirtySlot = -1;
+        lastFrameUpdates = 0;
         workNanos = debtSlice;
         start = slots == 0 ? 0 : Math.floorMod(cursor, slots);
     }
 
-    /**
-     * Checks whether a slot may refresh under the rotating window (legacy / full-dirty contract).
-     */
     boolean mayRefresh(int slot) {
         return mayRefreshDirty(slot, false);
     }
 
-    /**
-     * Checks whether a known-dirty slot may refresh this frame.
-     *
-     * <p>Priority dirty slots (e.g., hovered card or when the frame has plenty of remaining cap)
-     * are admitted immediately without waiting for the rotating window to sweep clean slots.</p>
-     */
-    boolean mayRefreshDirty(int slot, boolean priority) {
+    boolean mayRefreshDirty(int slot, boolean focused) {
         if (slots <= 0 || slot < 0 || slot >= slots) {
             return false;
         }
-        if (updates >= maxRefreshesThisFrame || workNanos >= MAX_WORK_NANOS) {
-            return false;
-        }
-        if (priority) {
+        if (currentMode == PreviewLimitMode.UNLIMITED || focused) {
             return true;
+        }
+        if (updates >= maxRefreshesThisFrame || workNanos >= MAX_WORK_NANOS) {
+            if (skippedDirtySlot < 0) {
+                skippedDirtySlot = slot;
+            }
+            return false;
         }
         int window = Math.min(slots, maxRefreshesThisFrame);
         if (Math.floorMod(slot - start, slots) < window) {
@@ -105,23 +121,25 @@ final class CardPreviewRefreshBudget {
         return false;
     }
 
-    /**
-     * Admits a dirty slot regardless of rotating window when the total dirty set is small,
-     * falling back to the rotating cursor window only under dense contention.
-     */
-    boolean mayRefreshDirty(int slot, boolean priority, int totalDirtySlots) {
-        if (totalDirtySlots <= maxRefreshesThisFrame) {
+    boolean mayRefreshDirty(int slot, boolean focused, int totalDirtySlots) {
+        if (totalDirtySlots <= Math.max(1, maxRefreshesThisFrame)) {
             return mayRefreshDirty(slot, true);
         }
-        return mayRefreshDirty(slot, priority);
+        return mayRefreshDirty(slot, focused);
     }
 
     void recordRefresh(long elapsedNanos) {
-        int slot = lastRefreshedSlot >= 0 ? (lastRefreshedSlot + 1) : (start + updates);
-        recordRefresh(slots > 0 ? Math.floorMod(slot, slots) : 0, elapsedNanos);
+        recordRefresh(slots > 0 ? Math.floorMod(start + updates, slots) : 0, false, elapsedNanos);
     }
 
     void recordRefresh(int slot, long elapsedNanos) {
+        recordRefresh(slot, false, elapsedNanos);
+    }
+
+    void recordRefresh(int slot, boolean focused, long elapsedNanos) {
+        if (currentMode == PreviewLimitMode.UNLIMITED || focused) {
+            return;
+        }
         updates++;
         lastFrameUpdates = updates;
         long clamped = Math.max(0L, elapsedNanos);
@@ -129,11 +147,10 @@ final class CardPreviewRefreshBudget {
         if (clamped > 0L) {
             emaCardNanos = (emaCardNanos * 3L + clamped) / 4L;
         }
-        if (slots > 0 && slot >= 0 && slot < slots) {
-            lastRefreshedSlot = slot;
-            if (Math.floorMod(slot - start, slots) < Math.min(slots, maxRefreshesThisFrame)) {
-                cursor = (slot + 1) % slots;
-            }
+        if (slots > 0) {
+            // Advance monotonically from start by the number of unfocused updates this frame so
+            // wrap-around callers visiting slot 0 before tail slots (e.g. 18, 19) cannot skip them.
+            cursor = (start + updates) % slots;
         }
     }
 
@@ -145,11 +162,8 @@ final class CardPreviewRefreshBudget {
         return cursor;
     }
 
-    private boolean rotateFirst;
-
     int firstSlot(int focus) {
         if (focus < 0 || slots < 2) return focus;
-        // A single costly focused portrait must not take the first draw every frame.
         rotateFirst = !rotateFirst;
         return rotateFirst ? focus : start;
     }
@@ -160,15 +174,22 @@ final class CardPreviewRefreshBudget {
     }
 
     static long animationInterval(boolean focused) {
-        return focused ? 16_666_667L : 33_333_333L;
+        return animationInterval(focused, PreviewLimitMode.DEFAULT);
+    }
+
+    static long animationInterval(boolean focused, PreviewLimitMode mode) {
+        return CardRefreshScheduler.animationIntervalNanos(focused, mode);
     }
 
     static long animationRevision(long now, int slot) {
-        return animationRevision(now, slot, ANIMATION_INTERVAL);
+        return animationRevision(0L, now, slot, ANIMATION_INTERVAL);
     }
 
     static long animationRevision(long now, int slot, long intervalNanos) {
-        long safeInterval = Math.max(16_000_000L, intervalNanos);
-        return Math.floorDiv(now + Math.floorMod(slot, 27) * 16_000_000L, safeInterval);
+        return animationRevision(0L, now, slot, intervalNanos);
+    }
+
+    static long animationRevision(long frameId, long now, int slot, long intervalNanos) {
+        return CardRefreshScheduler.animationRevision(frameId, now, slot, intervalNanos);
     }
 }
