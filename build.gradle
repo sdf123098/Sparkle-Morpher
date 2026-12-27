@@ -1,0 +1,145 @@
+plugins {
+    id 'dev.architectury.loom' version '1.10.455' apply false
+    id 'architectury-plugin' version '3.4-SNAPSHOT'
+    id 'com.gradleup.shadow' version '8.3.10' apply false
+}
+
+architectury {
+    minecraft = project.minecraft_version
+}
+
+apply from: rootProject.file('gradle/distribution.gradle')
+
+// JVM tests use heap-backed JOML operations and need no internal Unsafe access.
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'joml.nounsafe', 'true'
+    }
+}
+
+allprojects {
+    group = rootProject.maven_group
+    version = rootProject.mod_version
+}
+
+// Symmetric multi-loader layout: both :fabric and :forge use Architectury Loom with
+// official Mojang mappings so shared code in common/ compiles cleanly against 1.20.1.
+configure([project(':fabric'), project(':forge')]) {
+    apply plugin: 'dev.architectury.loom'
+    apply plugin: 'architectury-plugin'
+    apply plugin: 'maven-publish'
+
+    def loaderSuffix = project.name == 'forge' ? 'forge1.20.1' : 'fa1.20.1'
+    base {
+        archivesName = "$rootProject.archives_name-$loaderSuffix"
+    }
+
+    repositories {
+        flatDir {
+            dirs rootProject.file('libs')
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Modrinth"
+                    url = "https://api.modrinth.com/maven"
+                }
+            }
+            filter {
+                includeGroup "maven.modrinth"
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Architectury"
+                    url = "https://maven.architectury.dev/"
+                }
+            }
+            filter {
+                includeGroup "dev.architectury"
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "JitPack"
+                    url = "https://jitpack.io"
+                }
+            }
+            filter {
+                includeGroup "com.github.TartaricAlkaline"
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Sponge"
+                    url = "https://repo.spongepowered.org/repository/maven-public/"
+                }
+            }
+            filter {
+                includeGroup "org.spongepowered"
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "Ladysnake"
+                    url = "https://maven.ladysnake.org/releases"
+                }
+            }
+            filter {
+                includeGroup "org.ladysnake"
+                includeGroup "dev.onyxstudios"
+            }
+        }
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "TerraformersMC"
+                    url = "https://maven.terraformersmc.com/"
+                }
+            }
+            filter {
+                includeGroup "com.terraformersmc"
+            }
+        }
+    }
+
+    dependencies {
+        minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
+        mappings loom.officialMojangMappings()
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        it.options.encoding = 'UTF-8'
+        it.options.release = 17
+        it.options.compilerArgs.addAll([
+                '-Xlint:deprecation', '-Xlint:unchecked',
+                '--add-modules', 'jdk.incubator.vector'
+        ])
+    }
+
+    publishing {
+        publications {
+            mavenJava(MavenPublication) {
+                artifactId = base.archivesName.get()
+                from components.java
+            }
+        }
+    }
+
+    afterEvaluate {
+        tasks.withType(ProcessResources).configureEach {
+            if (rootProject.ext.isCurseForgeDist) {
+                rootProject.ext.distributionResourceExcludes(delegate)
+            }
+        }
+    }
+}

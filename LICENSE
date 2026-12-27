@@ -1,0 +1,55 @@
+MIT License
+
+Copyright (c) 2026 Marciken (Micaftic)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+NOTES (not part of the license grant)
+================================================================================
+
+1. This file covers the original Sparkle's Morpher (SPM) source code in this
+   repository: the mod itself, its user interface, the GPU/Blaze3D rendering
+   bridges, the Cloud/Peer client, the shaders, and the build logic.
+
+2. Third-party material redistributed inside this repository keeps its own
+   upstream license and is NOT relicensed by the MIT grant above:
+
+     org.concentus   BSD 3-Clause (Opus / SILK; Xiph.Org, Skype Limited)
+     org.gagravarr   Apache License 2.0 (Ogg / Vorbis / Opus / Theora / FLAC)
+
+   These components are listed and attributed in NOTICE.
+
+3. The core runtime spm-core is MIT licensed as well. Inside spm-core, the
+   synthetic test vectors under verification/src/test/resources/ysm/ are
+   Apache License 2.0 (verbatim upstream material) and carry their own
+   LICENSE in that directory.
+
+4. Model assets (.ysm, .bbmodel, .geo.json, .gltf / .glb, .figura, textures,
+   sounds) authored by third parties are not covered by this license and
+   remain under their respective authors' terms.
+
+5. Releases up to and including Sparkle's Morpher 2.3.2 were published under
+   the MIT License and remain so for anyone who obtained them. From 2.4.0
+   onward this repository continues under the MIT License as reproduced above.
+
+6. "Sparkle's Morpher", "SPM" and the associated logo are trademarks of the
+   copyright holder. The MIT License grants copyright permissions only; it
+   conveys no trademark rights. This project is not affiliated with, endorsed
+   by, or sponsored by Mojang Studios, Microsoft, Fabric, or NeoForge.

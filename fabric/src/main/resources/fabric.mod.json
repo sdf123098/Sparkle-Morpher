@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "sparkle_morpher",
+  "version": "${version}",
+  "name": "Sparkle's Morpher",
+  "description": "Sparkle's Morpher (花火火的变身器) - Custom player model system for Minecraft.",
+  "authors": [
+    "Micaftic"
+  ],
+  "contact": {
+    "homepage": "https://github.com/sdf123098/Sparkle-Morpher",
+    "sources": "https://github.com/sdf123098/Sparkle-Morpher",
+    "issues": "https://github.com/sdf123098/Sparkle-Morpher/issues"
+  },
+  "license": "MIT",
+  "icon": "sparkle_morpher.png",
+  "environment": "client",
+  "entrypoints": {
+    "main": [
+      "com.micaftic.morpher.fabric.YesSteveModelFabric"
+    ],
+    "client": [
+      "com.micaftic.morpher.fabric.client.YesSteveModelFabricClient"
+    ],
+    "modmenu": [
+      "com.micaftic.morpher.fabric.compat.ModMenuConfigScreenProvider"
+    ]
+  },
+  "mixins": [
+    "sparkle_morpher.mixins.json",
+    "sparkle_morpher_fabric.mixins.json"
+  ],
+  "accessWidener": "sparkle_morpher.accesswidener",
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*",
+    "architectury": ">=9.2.14"
+  },
+  "breaks": {
+    "foxmodelloader": "*"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "touhou_little_maid": "*",
+    "forgeconfigapiport": ">=8.0.0"
+  }
+}

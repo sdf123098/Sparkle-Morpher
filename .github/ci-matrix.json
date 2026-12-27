@@ -1,0 +1,24 @@
+[
+  {
+    "branch": "1.20.1",
+    "diagnostic_branch": "fa1.20.1",
+    "java": "17",
+    "build_root": "fabric",
+    "compile_task": ":fabric:compileJava",
+    "gradle_task": "build",
+    "jar_glob": "fabric/build/libs/sparkle-morpher-*-fa1.20.1.jar",
+    "mod_meta": "fabric.mod.json",
+    "curseforge_glob": "fabric/build/libs/sparkle-morpher-*-fa1.20.1-curseforge.jar"
+  },
+  {
+    "branch": "1.20.1",
+    "diagnostic_branch": "forge1.20.1",
+    "java": "17",
+    "build_root": "forge",
+    "compile_task": ":forge:compileJava",
+    "gradle_task": "build",
+    "jar_glob": "forge/build/libs/sparkle-morpher-*-forge1.20.1.jar",
+    "mod_meta": "META-INF/mods.toml",
+    "curseforge_glob": "forge/build/libs/sparkle-morpher-*-forge1.20.1-curseforge.jar"
+  }
+]

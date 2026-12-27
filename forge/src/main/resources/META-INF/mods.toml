@@ -1,0 +1,45 @@
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "${mod_license}"
+issueTrackerURL = "https://github.com/sdf123098/Sparkle-Morpher/issues"
+logoFile = "sparkle_morpher.png"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${version}"
+displayName = "Sparkle's Morpher"
+displayURL = "https://github.com/sdf123098/Sparkle-Morpher"
+logoFile = "sparkle_morpher.png"
+credits = ""
+authors = "Micaftic"
+description = '''
+Sparkle's Morpher (花火火的变身器) - Custom player model system for Minecraft, powered by spm-core.
+'''
+
+[[dependencies.${mod_id}]]
+modId = "forge"
+mandatory = true
+versionRange = "${forge_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.20.1,1.21)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "touhou_little_maid"
+mandatory = false
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "slashblade"
+mandatory = false
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"

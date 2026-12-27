@@ -1,0 +1,152 @@
+plugins {
+    id 'com.gradleup.shadow'
+}
+
+apply from: rootProject.file('gradle/verify-native-abi.gradle')
+
+group = mod_group_id
+version = mod_version
+
+apply from: rootProject.file('gradle/distribution.gradle')
+
+def isCurseForgeDist = rootProject.ext.isCurseForgeDist
+
+def sharedAccessWidener = project.rootProject.file('fabric/src/main/resources/sparkle_morpher.accesswidener')
+
+base {
+    archivesName = "sparkle-morpher-${project.version}-forge${rootProject.minecraft_version}"
+}
+
+loom {
+    accessWidenerPath = sharedAccessWidener
+    forge {
+        convertAccessWideners = true
+        mixinConfig "sparkle_morpher.mixins.json"
+        mixinConfig "sparkle_morpher_forge.mixins.json"
+    }
+}
+
+architectury {
+    platformSetupLoomIde()
+    forge()
+}
+
+configurations {
+    shadowBundle {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+}
+
+repositories {
+    mavenLocal()
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeGroup 'maven.modrinth'
+        }
+    }
+    maven { url = 'https://maven.creeperhost.net' }
+    maven { url = 'https://maven.minecraftforge.net/' }
+    maven { url = 'https://maven.neoforged.net/releases' }
+    maven { url = 'https://jitpack.io' }
+    mavenCentral()
+    flatDir { dirs rootProject.file('libs') }
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir rootProject.file('common/src/main/java')
+            if (isCurseForgeDist) {
+                srcDir rootProject.file('common/src/curseforge/java')
+                srcDir file('src/curseforge/java')
+            } else {
+                srcDir rootProject.file('common/src/native/java')
+                srcDir file('src/native/java')
+            }
+        }
+        resources {
+            srcDir 'src/generated/resources'
+            srcDir rootProject.file('common/src/main/resources')
+            exclude 'native/**'
+        }
+    }
+    test {
+        resources.srcDir rootProject.file('common/src/test/resources')
+        java {
+            srcDir rootProject.file('common/src/test/java')
+        }
+    }
+}
+
+dependencies {
+    forge "net.minecraftforge:forge:${rootProject.forge_version}"
+
+    // Optional at runtime. Used only to compile the TaCZ / SlashBlade / Oculus 1.20.1 compatibility bridges.
+    modCompileOnly files(rootProject.file('libs/tacz-1.20.1-1.1.7-hotfix2.jar'))
+    modCompileOnly files(rootProject.file('libs/SlashBladeResharped-1.20.1-0.1.4-patched.jar'))
+    modCompileOnly files(rootProject.file('libs/touhoulittlemaid-1.5.0-forge+mc1.20.1-release.jar'))
+    modCompileOnly files(rootProject.file('libs/curios-forge-5.7.0+1.20.1.jar'))
+    modCompileOnly files(project.rootProject.file('libs/oculus-mc1.20.1-1.8.0.jar'))
+
+    implementation "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
+    include "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1G'
+}
+
+processResources {
+    def expandProps = [
+            'version'             : mod_version,
+            'mc_version'          : minecraft_version,
+            'forge_version'       : forge_version,
+            'mod_id'              : mod_id,
+            'mod_license'         : mod_license,
+            'loader_version_range': loader_version_range,
+            'forge_version_range' : forge_version_range,
+    ]
+
+    inputs.properties expandProps
+
+    filesMatching(['META-INF/mods.toml']) {
+        expand expandProps
+    }
+
+    from(rootProject.file('LICENSE')) {
+        rename { 'LICENSE' }
+    }
+    from(sharedAccessWidener)
+
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+
+    if (isCurseForgeDist) {
+        rootProject.ext.distributionResourceExcludes(delegate)
+    }
+}
+
+apply from: rootProject.file('gradle/resource-slimming.gradle')
+
+shadowJar {
+    configurations = [project.configurations.shadowBundle]
+    archiveClassifier = 'dev-shadow'
+}
+
+remapJar {
+    input.set shadowJar.archiveFile
+    archiveFileName = rootProject.ext.distributionArchiveName("sparkle-morpher-${project.version}-forge${rootProject.minecraft_version}")
+}
+
+apply from: rootProject.file('gradle/verify-distribution.gradle')
+apply from: rootProject.file('gradle/spm-core-host.gradle')

@@ -1,0 +1,32 @@
+root = true
+
+# 与 .gitattributes 一致：全仓 LF、UTF-8、4 空格缩进。
+# 这是跨版本同步的唯一格式基线，四个版本仓逐字节相同。
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,json5,yml,yaml,toml}]
+indent_size = 2
+
+[*.{md,txt}]
+trim_trailing_whitespace = false
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[*.{glsl,vsh,fsh,vert,frag,geom,comp}]
+indent_size = 4
+
+[Makefile]
+indent_style = tab
+
+[{*.jar,*.png,*.ogg,*.bin,*.so,*.dll,*.exe,*.bbmodel}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

@@ -1,0 +1,113 @@
+plugins {
+    id 'com.gradleup.shadow'
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir rootProject.file('common/src/main/java')
+            if (rootProject.ext.isCurseForgeDist) {
+                srcDir rootProject.file('common/src/curseforge/java')
+                srcDir file('src/curseforge/java')
+            } else {
+                srcDir rootProject.file('common/src/native/java')
+                srcDir file('src/native/java')
+            }
+        }
+        resources {
+            srcDir rootProject.file('common/src/main/resources')
+            exclude 'native/**'
+        }
+    }
+    test {
+        resources.srcDir rootProject.file('common/src/test/resources')
+        java {
+            srcDir rootProject.file('common/src/test/java')
+        }
+    }
+}
+
+test {
+    useJUnitPlatform()
+    maxHeapSize = '1G'
+    def nativeLibrary = providers.gradleProperty('spmNativeLibrary')
+    if (nativeLibrary.isPresent()) systemProperty 'spm.native.library', nativeLibrary.get()
+}
+
+loom {
+    accessWidenerPath = file('src/main/resources/sparkle_morpher.accesswidener')
+}
+
+apply from: rootProject.file('gradle/verify-native-abi.gradle')
+
+architectury {
+    platformSetupLoomIde()
+    fabric()
+}
+
+configurations {
+    shadowBundle {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+}
+
+dependencies {
+    implementation 'com.google.code.findbugs:jsr305:3.0.2'
+    // Optional at runtime. Used only to compile the TaCZ: Refabricated compatibility bridge.
+    modCompileOnly "maven.modrinth:1j76DVHU:LlLnMHGP"
+    modImplementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+
+    modImplementation "net.fabricmc.fabric-api:fabric-api:$rootProject.fabric_api_version"
+    modImplementation "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+
+    modImplementation("dev.architectury:architectury-fabric:$rootProject.architectury_api_version") {
+        exclude group: "net.fabricmc.fabric-api", module: "fabric-api"
+    }
+    include "dev.architectury:architectury-fabric:$rootProject.architectury_api_version"
+    include "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+
+    implementation "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
+    include "com.github.TartaricAlkaline:ImageStream:-SNAPSHOT"
+
+    modCompileOnly "maven.modrinth:iris:1.7.6+1.20.1"
+    implementation "com.electronwill.night-config:core:3.6.7"
+    implementation "com.electronwill.night-config:toml:3.6.7"
+
+    modCompileOnly "com.terraformersmc:modmenu:$rootProject.modmenu_version"
+}
+
+processResources {
+    def resourceModVersion = project.version.toString()
+    inputs.property 'version', resourceModVersion
+
+    filesMatching('fabric.mod.json') {
+        expand version: resourceModVersion
+    }
+    from(rootProject.file('LICENSE')) {
+        rename { 'LICENSE' }
+    }
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+
+    if (rootProject.ext.isCurseForgeDist) {
+        rootProject.ext.distributionResourceExcludes(delegate)
+    }
+}
+
+apply from: rootProject.file('gradle/resource-slimming.gradle')
+
+shadowJar {
+    configurations = [project.configurations.shadowBundle]
+    archiveClassifier = 'dev-shadow'
+}
+
+remapJar {
+    input.set shadowJar.archiveFile
+    archiveFileName = rootProject.ext.distributionArchiveName("sparkle-morpher-${project.version}-fa1.20.1")
+}
+
+apply from: rootProject.file('gradle/verify-distribution.gradle')
+apply from: rootProject.file('gradle/spm-core-host.gradle')

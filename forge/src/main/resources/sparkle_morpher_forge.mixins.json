@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.micaftic.morpher.forge.mixin",
+  "plugin": "com.micaftic.morpher.forge.mixin.plugin.SparkleForgeMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "compat.punchy.PunchyArmRendererMixin"
+  ],
+  "mixins": []
+}
