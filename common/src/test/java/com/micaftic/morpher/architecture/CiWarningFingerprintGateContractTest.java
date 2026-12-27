@@ -28,6 +28,10 @@ class CiWarningFingerprintGateContractTest {
         var baselines = JsonParser.parseString(Files.readString(repoRoot.resolve(
                 "gradle/diagnostic-warning-baselines.json"))).getAsJsonObject().getAsJsonArray("baselines");
         var expected = new java.util.HashSet<String>();
+        for (String dist : java.util.List.of("native", "curseforge")) {
+            expected.add("fa1.20.1:fabric:compileJava/" + dist);
+            expected.add("forge1.20.1:forge:compileJava/" + dist);
+        }
         for (String version : java.util.List.of("1.21.1", "26.1.2", "26.2", "26.3", "26.4")) {
             for (String dist : java.util.List.of("native", "curseforge")) {
                 expected.add("fa" + version + ":fabric:compileJava/" + dist);
