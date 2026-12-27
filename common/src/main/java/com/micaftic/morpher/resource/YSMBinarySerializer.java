@@ -10,7 +10,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.*;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class YSMBinarySerializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger(YSMBinarySerializer.class);
 
     public static YSMByteBuf serialize(RawYsmModel model, int format, boolean writeFooter) {
         YSMByteBuf buf = new YSMByteBuf(Unpooled.buffer());
@@ -574,7 +578,7 @@ public class YSMBinarySerializer {
             ImageIO.write(img, "PNG", baos);
             return baos.toByteArray();
         } catch (IOException e) {
-            e.printStackTrace();
+            LOGGER.warn("[SM] Failed to encode RGBA texture as PNG", e);
             return rgbaData;
         }
     }
