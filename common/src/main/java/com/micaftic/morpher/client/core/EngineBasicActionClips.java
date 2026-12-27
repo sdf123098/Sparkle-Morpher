@@ -100,8 +100,8 @@ final class EngineBasicActionClips {
 
         Map<String, ModelDocument.JsonValue> bones = new LinkedHashMap<>();
         switch (action) {
-            case "walk" -> stride(bones, leftLeg, rightLeg, leftArm, rightArm, head, body, 1.0, 30.0, 1.35);
-            case "run" -> stride(bones, leftLeg, rightLeg, leftArm, rightArm, head, body, 1.0, 46.0, 1.9);
+            case "walk" -> stride(bones, leftLeg, rightLeg, leftArm, rightArm, head, body, 1.0, 30.0, 1.0);
+            case "run" -> stride(bones, leftLeg, rightLeg, leftArm, rightArm, head, body, 1.0, 46.0, 2.0);
             case "jump" -> jump(bones, leftLeg, rightLeg, leftArm, rightArm, body);
             case "sneak", "sneaking" -> crouch(bones, body, head, leftArm, rightArm);
             case "sit", "sleep" -> seat(bones, leftLeg, rightLeg, body);
@@ -111,14 +111,15 @@ final class EngineBasicActionClips {
         if (bones.isEmpty()) {
             return null;
         }
+        // Keep (length * hz) an exact integer for every looping action so the wrap seam closes at 0.
         double length = switch (action) {
             case "walk" -> 1.0;
-            case "run" -> 0.7;
+            case "run" -> 1.0;
             case "jump" -> 0.75;
             case "sneak", "sneaking" -> 3.0;
             case "sit", "sleep" -> 3.0;
-            case "swim", "fly", "climb", "climbing" -> 1.0;
-            default -> 3.0;
+            case "swim", "fly", "climb", "climbing" -> 2.0;
+            default -> 4.0;
         };
         Map<String, ModelDocument.JsonValue> clip = new LinkedHashMap<>();
         clip.put("animation_length", new ModelDocument.JsonNumber(length));
@@ -175,8 +176,8 @@ final class EngineBasicActionClips {
     private static void spread(Map<String, ModelDocument.JsonValue> out, @Nullable String leftArm,
             @Nullable String rightArm, @Nullable String leftLeg, @Nullable String rightLeg,
             @Nullable String body, @Nullable String head) {
-        String wave = "math.sin(query.anim_time*360*0.6)";
-        String back = "math.sin(query.anim_time*360*0.6+180)";
+        String wave = "math.sin(query.anim_time*360*0.5)";
+        String back = "math.sin(query.anim_time*360*0.5+180)";
         rotate(out, leftArm, axis(0, mul(30.0, wave), "1"));
         rotate(out, rightArm, axis(0, mul(30.0, back), "1"));
         rotate(out, leftLeg, axis(0, mul(8.0, wave), "1"));
@@ -187,7 +188,7 @@ final class EngineBasicActionClips {
 
     private static void breathe(Map<String, ModelDocument.JsonValue> out, @Nullable String body,
             @Nullable String head, @Nullable String leftArm, @Nullable String rightArm) {
-        String breath = "math.sin(query.anim_time*360*0.28)";
+        String breath = "math.sin(query.anim_time*360*0.25)";
         rotate(out, body, axis(0, mul(1.2, breath), "1"));
         rotate(out, head, axis(1, mul(1.5, breath), "1"));
         rotate(out, leftArm, axis(2, mul(1.8, breath), "1"));

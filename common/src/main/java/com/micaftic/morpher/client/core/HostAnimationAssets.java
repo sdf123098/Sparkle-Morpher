@@ -783,17 +783,130 @@ public final class HostAnimationAssets {
             Skeleton skeleton,
             BonePose bindPose,
             dev.spm.core.scene.AnimationDecodeLimits limits) {
+        return compileLibrary(identity, clipsByKey, skeleton, bindPose, limits, Set.of(), null);
+    }
+
+    public static PoseAnimationLibrary compileLibrary(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            dev.spm.core.scene.AnimationDecodeLimits limits,
+            Set<String> controllerManagedActions) {
+        return compileLibrary(identity, clipsByKey, skeleton, bindPose, limits, controllerManagedActions, null);
+    }
+
+    public static PoseAnimationLibrary compileLibrary(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            dev.spm.core.scene.AnimationDecodeLimits limits,
+            Set<String> controllerManagedActions,
+            @Nullable String reportModelId) {
         if (clipsByKey == null || clipsByKey.isEmpty()) {
             return PoseAnimationLibrary.fromModel(
                     emptyModelDocument(identity, skeleton, bindPose),
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
                     limits);
         }
+        Set<String> managed = controllerManagedActions == null ? Set.of() : controllerManagedActions;
         Map<String, String> rejectionReasons = new LinkedHashMap<>();
-        PoseAnimationLibrary library = compileTracked(identity, clipsByKey, skeleton, bindPose, limits, rejectionReasons);
+        PoseAnimationLibrary library = compileTracked(identity, clipsByKey, skeleton, bindPose, limits,
+                rejectionReasons, managed, reportModelId);
         reportDroppedClips(identity, clipsByKey, library, rejectionReasons);
         reportMissingBoneChannels(identity, clipsByKey, skeleton);
         return library;
+    }
+
+    private static final java.util.regex.Pattern CTRL_FLAG_PATTERN =
+            java.util.regex.Pattern.compile("(?<![A-Za-z0-9_.])ctrl\\.([A-Za-z_][A-Za-z0-9_]*)\\b");
+    private static final java.util.regex.Pattern NEGATED_ZERO_PATTERN =
+            java.util.regex.Pattern.compile("^\\s*(?:==\\s*0(?:\\.0*)?\\b|!=\\s*1(?:\\.0*)?\\b)");
+
+    /**
+     * Conservatively finds standard actions that are already driven by an authored animation
+     * controller transition.
+     *
+     * <p>An action is marked controller-managed only when a transition has a non-negated
+     * {@code ctrl.<action>} condition and targets a state that references at least one real
+     * animation clip other than {@code <action>} itself (and not {@code "empty"}) that exists in
+     * {@code availableAnimations}.</p>
+     */
+    public static Set<String> findControllerManagedActions(
+            @Nullable Map<String, ControllerSpec> controllers,
+            @Nullable Map<String, ClipSpec> availableAnimations) {
+        if (controllers == null || controllers.isEmpty()
+                || availableAnimations == null || availableAnimations.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> managed = new HashSet<>();
+        for (ControllerSpec controller : controllers.values()) {
+            if (controller == null) {
+                continue;
+            }
+            Map<String, ControllerStateSpec> states = controller.states();
+            for (ControllerStateSpec state : states.values()) {
+                if (state == null) {
+                    continue;
+                }
+                for (TransitionEntry transition : state.transitions()) {
+                    if (transition == null || transition.condition() == null) {
+                        continue;
+                    }
+                    String condition = transition.condition().source();
+                    if (condition == null || condition.indexOf("ctrl.") < 0) {
+                        continue;
+                    }
+                    ControllerStateSpec target = states.get(transition.targetState());
+                    if (target == null || target.animations().isEmpty()) {
+                        continue;
+                    }
+                    java.util.regex.Matcher matcher = CTRL_FLAG_PATTERN.matcher(condition);
+                    while (matcher.find()) {
+                        int before = matcher.start() - 1;
+                        while (before >= 0 && Character.isWhitespace(condition.charAt(before))) {
+                            before--;
+                        }
+                        if (before >= 0 && condition.charAt(before) == '!') {
+                            continue;
+                        }
+                        if (NEGATED_ZERO_PATTERN.matcher(condition.substring(matcher.end())).find()) {
+                            continue;
+                        }
+                        String action = matcher.group(1).toLowerCase(Locale.ROOT);
+                        if (!EngineBasicActionClips.ACTIONS.contains(action)) {
+                            continue;
+                        }
+                        if (statePlaysAlternateClip(target, action, availableAnimations)) {
+                            managed.add(action);
+                        }
+                    }
+                }
+            }
+        }
+        return managed.isEmpty() ? Set.of() : Collections.unmodifiableSet(managed);
+    }
+
+    private static boolean statePlaysAlternateClip(
+            ControllerStateSpec target,
+            String action,
+            Map<String, ClipSpec> availableAnimations) {
+        for (BlendEntry blend : target.animations()) {
+            if (blend == null) {
+                continue;
+            }
+            String animName = blend.animationName();
+            if (animName == null || animName.isBlank()
+                    || animName.equals(action)
+                    || "empty".equals(animName)) {
+                continue;
+            }
+            if (availableAnimations.containsKey(animName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1224,6 +1337,16 @@ public final class HostAnimationAssets {
             Map<String, ClipSpec> clipsByKey,
             @Nullable Skeleton skeleton,
             Map<String, ModelDocument.JsonValue> animEntries) {
+        fillEmptyBasicActions(identity, clipsByKey, skeleton, animEntries, Set.of(), null);
+    }
+
+    static void fillEmptyBasicActions(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            @Nullable Skeleton skeleton,
+            Map<String, ModelDocument.JsonValue> animEntries,
+            Set<String> controllerManagedActions,
+            @Nullable String reportModelId) {
         if (skeleton == null || skeleton.boneCount() == 0 || !ConfigPolicies.engineBasicActionFallback()) {
             return;
         }
@@ -1236,6 +1359,9 @@ public final class HostAnimationAssets {
         List<String> filled = new ArrayList<>();
         for (String action : EngineBasicActionClips.ACTIONS) {
             ClipSpec authored = clipsByKey == null ? null : clipsByKey.get(action);
+            if (authored != null && controllerManagedActions.contains(action)) {
+                continue;
+            }
             boolean empty = authored != null
                     ? EngineBasicActionClips.shouldFill(authored, action, bones)
                     : !animEntries.containsKey(action);
@@ -1253,12 +1379,15 @@ public final class HostAnimationAssets {
             return;
         }
         String safeIdentity = (identity == null || identity.isBlank()) ? "ysm:runtime" : identity;
+        String reportKey = (reportModelId == null || reportModelId.isBlank())
+                ? safeIdentity
+                : safeIdentity + "[" + reportModelId + "]";
         if (REPORTED_ENGINE_ACTIONS.size() > REPORTED_INERT_CLIPS_LIMIT) {
             REPORTED_ENGINE_ACTIONS.clear();
         }
-        if (REPORTED_ENGINE_ACTIONS.add(safeIdentity)) {
+        if (REPORTED_ENGINE_ACTIONS.add(reportKey)) {
             YesSteveModel.LOGGER.info("[SM-ANIM] {}: engine basic action(s) {} generated for the gaps the"
-                    + " pack left (state-gated, this pack's skeleton only)", safeIdentity, filled);
+                    + " pack left (state-gated, this pack's skeleton only)", reportKey, filled);
         }
     }
 
@@ -1410,9 +1539,12 @@ public final class HostAnimationAssets {
             Skeleton skeleton,
             BonePose bindPose,
             dev.spm.core.scene.AnimationDecodeLimits limits,
-            Map<String, String> rejectionReasons) {
+            Map<String, String> rejectionReasons,
+            Set<String> controllerManagedActions,
+            @Nullable String reportModelId) {
         try {
-            ModelDocument doc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, false, false);
+            ModelDocument doc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, false, false,
+                    null, controllerManagedActions, reportModelId);
             return PoseAnimationLibrary.fromModel(
                     doc,
                     new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
@@ -1429,7 +1561,8 @@ public final class HostAnimationAssets {
             // to per-clip isolation.
             if (classifyFailure(bulkFailure) != ClipFailureKind.CAPACITY) {
                 try {
-                    ModelDocument normalizedDoc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, true, false);
+                    ModelDocument normalizedDoc = buildModelDocument(identity, clipsByKey, skeleton, bindPose, true, false,
+                            null, controllerManagedActions, reportModelId);
                     PoseAnimationLibrary normalizedLib = PoseAnimationLibrary.fromModel(
                             normalizedDoc,
                             new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
@@ -1487,7 +1620,8 @@ public final class HostAnimationAssets {
             }
             if (!keptClips.isEmpty()) {
                 try {
-                    ModelDocument filteredDoc = buildModelDocument(identity, keptClips, skeleton, bindPose, true, useSanitized);
+                    ModelDocument filteredDoc = buildModelDocument(identity, keptClips, skeleton, bindPose, true, useSanitized,
+                            null, controllerManagedActions, reportModelId);
                     return PoseAnimationLibrary.fromModel(
                             filteredDoc,
                             new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
@@ -1497,7 +1631,8 @@ public final class HostAnimationAssets {
                             "[SM-ANIM] Sanitized clip batch failed for '{}' ({}); retrying with full sanitization",
                             identity, sanitizedFailure.getMessage());
                     try {
-                        ModelDocument strictDoc = buildModelDocument(identity, keptClips, skeleton, bindPose, true, true);
+                        ModelDocument strictDoc = buildModelDocument(identity, keptClips, skeleton, bindPose, true, true,
+                                null, controllerManagedActions, reportModelId);
                         return PoseAnimationLibrary.fromModel(
                                 strictDoc,
                                 new ScriptBudget(COMPILE_BUDGET_STEPS, COMPILE_BUDGET_DEPTH, new CancellationToken()),
@@ -1777,6 +1912,20 @@ public final class HostAnimationAssets {
             boolean normalizeLegacy,
             boolean sanitizeInvalidExpressions,
             @Nullable SanitizeReport sanitizeReport) {
+        return buildModelDocument(identity, clipsByKey, skeleton, bindPose, normalizeLegacy,
+                sanitizeInvalidExpressions, sanitizeReport, Set.of(), null);
+    }
+
+    private static ModelDocument buildModelDocument(
+            String identity,
+            Map<String, ClipSpec> clipsByKey,
+            Skeleton skeleton,
+            BonePose bindPose,
+            boolean normalizeLegacy,
+            boolean sanitizeInvalidExpressions,
+            @Nullable SanitizeReport sanitizeReport,
+            Set<String> controllerManagedActions,
+            @Nullable String reportModelId) {
         Map<String, ModelDocument.JsonValue> animEntries = new LinkedHashMap<>(clipsByKey.size() + 1);
         for (Map.Entry<String, ClipSpec> entry : clipsByKey.entrySet()) {
             if (animEntries.size() >= 1024) {
@@ -1791,7 +1940,7 @@ public final class HostAnimationAssets {
                     clipKey, sanitizeReport, !clip.isCoreBacked()));
         }
         neutralizeInertClipBodies(identity, clipsByKey, skeleton, animEntries);
-        fillEmptyBasicActions(identity, clipsByKey, skeleton, animEntries);
+        fillEmptyBasicActions(identity, clipsByKey, skeleton, animEntries, controllerManagedActions, reportModelId);
         // Bedrock / YSM controllers frequently reference implicit "empty" state clip.
         // Give it explicit zero duration so query.all_animations_finished is not pinned to 0.0 forever.
         if (animEntries.size() < 1024) {
