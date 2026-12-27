@@ -52,11 +52,12 @@ def verificationArtifacts = configurations.create('spmCoreVerification') {
     canBeResolved = true
     transitive = false
 }
+def usesLoomInclude = project.name == 'fabric' || project.name == 'forge'
 coreModules.each { module ->
     def coordinate = "${module}:${coreVersion}"
     dependencies.add(verificationArtifacts.name, coordinate)
     dependencies.add('implementation', coordinate)
-    dependencies.add(project.name == 'fabric' ? 'include' : 'jarJar', coordinate) {
+    dependencies.add(usesLoomInclude ? 'include' : 'jarJar', coordinate) {
         transitive = false
     }
 }
@@ -141,7 +142,7 @@ tasks.named('processResources') {
     }
 }
 dependencies.add('implementation', 'io.airlift:aircompressor:0.27')
-dependencies.add(project.name == 'fabric' ? 'include' : 'jarJar', 'io.airlift:aircompressor:0.27') {
+dependencies.add(usesLoomInclude ? 'include' : 'jarJar', 'io.airlift:aircompressor:0.27') {
     transitive = false
 }
 // Gson is provided by Minecraft; every Core module carries its own license and provenance entries.
@@ -155,7 +156,7 @@ def sceneProperties = [
         spmCoreSceneDiagnostics: 'spm.core.scene.diagnostics',
         spmCoreScenePreview: 'spm.core.scene.preview'
 ]
-if (project.name == 'fabric') {
+if (project.name == 'fabric' || project.name == 'forge') {
     loom.runs.configureEach {
         sceneProperties.each { property, systemName ->
             def value = providers.gradleProperty(property)

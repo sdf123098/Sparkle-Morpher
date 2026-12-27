@@ -2,6 +2,30 @@
   "formatVersion": 1,
   "baselines": [
     {
+      "branch": "fa1.20.1",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "native"
+    },
+    {
+      "branch": "fa1.20.1",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "curseforge"
+    },
+    {
+      "branch": "forge1.20.1",
+      "fingerprints": [],
+      "task": ":forge:compileJava",
+      "dist": "native"
+    },
+    {
+      "branch": "forge1.20.1",
+      "fingerprints": [],
+      "task": ":forge:compileJava",
+      "dist": "curseforge"
+    },
+    {
       "branch": "fa1.21.1",
       "fingerprints": [],
       "task": ":fabric:compileJava",
@@ -9,42 +33,6 @@
     },
     {
       "branch": "fa1.21.1",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "curseforge"
-    },
-    {
-      "branch": "fa26.1.2",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "native"
-    },
-    {
-      "branch": "fa26.1.2",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "curseforge"
-    },
-    {
-      "branch": "fa26.2",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "native"
-    },
-    {
-      "branch": "fa26.2",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "curseforge"
-    },
-    {
-      "branch": "fa26.3",
-      "fingerprints": [],
-      "task": ":fabric:compileJava",
-      "dist": "native"
-    },
-    {
-      "branch": "fa26.3",
       "fingerprints": [],
       "task": ":fabric:compileJava",
       "dist": "curseforge"
@@ -62,6 +50,18 @@
       "dist": "curseforge"
     },
     {
+      "branch": "fa26.1.2",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "native"
+    },
+    {
+      "branch": "fa26.1.2",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "curseforge"
+    },
+    {
       "branch": "neo26.1.2",
       "fingerprints": [],
       "task": ":neoforge:compileJava",
@@ -74,6 +74,18 @@
       "dist": "curseforge"
     },
     {
+      "branch": "fa26.2",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "native"
+    },
+    {
+      "branch": "fa26.2",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "curseforge"
+    },
+    {
       "branch": "neo26.2",
       "fingerprints": [],
       "task": ":neoforge:compileJava",
@@ -83,6 +95,18 @@
       "branch": "neo26.2",
       "fingerprints": [],
       "task": ":neoforge:compileJava",
+      "dist": "curseforge"
+    },
+    {
+      "branch": "fa26.3",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
+      "dist": "native"
+    },
+    {
+      "branch": "fa26.3",
+      "fingerprints": [],
+      "task": ":fabric:compileJava",
       "dist": "curseforge"
     },
     {
