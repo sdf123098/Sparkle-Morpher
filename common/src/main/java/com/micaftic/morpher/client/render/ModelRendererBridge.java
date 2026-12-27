@@ -19,7 +19,6 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
-import com.micaftic.morpher.core.compat.optifine.OptiFineDetector;
 import com.micaftic.morpher.core.gpu.GpuDebugLog;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 import com.micaftic.morpher.core.render.RenderBackend;
@@ -105,7 +104,7 @@ public class ModelRendererBridge {
                 buffer, pose, projectionModelViewMatrix, model, boneParams, stateBuffer,
                 textureIndex, renderPartMask, packedLight, packedOverlay,
                 red, green, blue, alpha, textureLocation, translucentTexture, disableGlow,
-                isPreview, OptiFineDetector.isOptifinePresent(), boneRenderPass, outline);
+                isPreview, false, boneRenderPass, outline);
         if (boneRenderPass == BoneRenderPass.ALL && backend.backend == RenderBackendDecision.Backend.GPU) {
             if (RenderBackends.get(RenderBackendDecision.Backend.GPU).tryRender(request)) {
                 return;
