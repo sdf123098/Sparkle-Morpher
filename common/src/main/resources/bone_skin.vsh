@@ -27,6 +27,7 @@ layout(std430, binding = 0) readonly buffer BoneBlock {
 };
 
 uniform mat4 u_proj;
+uniform float u_viewSign;
 uniform vec4 u_color;
 uniform int  u_fogShape;
 uniform bool u_unlit;
@@ -85,7 +86,8 @@ void main() {
     v_vertexDistance = fogDistance(eyePos.xyz, u_fogShape);
     v_packedLight = b.packedLight;
     v_cullable = a_cullable;
-    // 当骨骼变换含奇数次镜像(行列式为负, 例如原版物品栏预览的 -Z 翻转)时, 三角形屏幕绕序翻转,
-    // gl_FrontFacing 会与模型空间正面相反, 需在片元阶段反转剔除判定, 否则正面被剔除导致模型不可见.
-    v_facingSign = (determinant(mat3(b.transform)) < 0.0) ? -1.0 : 1.0;
+    // 综合投影 XY 手性/MV 行列式 (u_viewSign) 与骨骼变换行列式符号，片元阶段据此翻转正面判定，
+    // 保证世界、镜像骨骼以及带 -Z 翻转的物品栏/HUD 预览背面剔除语义完全一致。
+    float viewSign = (u_viewSign < 0.0) ? -1.0 : 1.0;
+    v_facingSign = viewSign * ((determinant(mat3(b.transform)) < 0.0) ? -1.0 : 1.0);
 }

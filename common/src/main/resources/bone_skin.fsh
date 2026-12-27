@@ -28,10 +28,11 @@ vec4 linearFog(vec4 inColor, float vd, float fs, float fe, vec4 fc) {
 }
 
 void main() {
-    // 镜像(如物品栏预览把 -Z 翻转放进 pose)时, gl_FrontFacing 与模型正面相反,
-    // 基于它的手动剔除会剔错面、导致模型残缺。渲染为 NoCull + 深度测试, 镜像时直接不剔除即可完整显示。
-    bool doCull = v_facingSign >= 0.0;
-    if (doCull && u_alphaMode != 2 && v_cullable > 0.5 && !gl_FrontFacing) {
+    // 镜像(如物品栏预览把 -Z 翻转放进 pose，或骨骼带负缩放)时, gl_FrontFacing 与模型正面相反；
+    // 配合 u_viewSign (含投影 XY 符号与 MV 行列式符号) 翻转正面判定而不是关闭剔除，
+    // 保证世界与 HUD/预览的背面剔除语义（含封闭负尺寸外壳）完全一致。
+    bool isFront = (v_facingSign < 0.0) ? !gl_FrontFacing : gl_FrontFacing;
+    if (u_alphaMode != 2 && v_cullable > 0.5 && !isFront) {
         discard;
     }
 
