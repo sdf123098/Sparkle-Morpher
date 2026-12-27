@@ -1,4 +1,5 @@
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+import java.lang.reflect.Field
 
 // Opt-in only: CI passes --init-script. Local builds keep their existing mirrors.
 def googleCentral = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
@@ -23,6 +24,44 @@ def rewriteUri = { URI uri ->
     }
     return uri
 }
+def rewriteAdditionalUrls = { MavenArtifactRepository repo ->
+    // Gradle 9.6+ deprecates getArtifactUrls()/setArtifactUrls() (fatal under --warning-mode fail),
+    // while Fabric Loom < 1.17.21 still attaches repo.maven.apache.org via Mojang's artifactUrls.
+    // Rewrite DefaultMavenArtifactRepository.additionalUrls directly without triggering deprecation nags.
+    Class<?> cursor = repo.class
+    Field field = null
+    while (cursor != null && field == null) {
+        try {
+            field = cursor.getDeclaredField('additionalUrls')
+        } catch (NoSuchFieldException ignored) {
+            cursor = cursor.superclass
+        }
+    }
+    if (field == null) {
+        return
+    }
+    field.accessible = true
+    Object current = field.get(repo)
+    if (!(current instanceof Collection) || ((Collection<?>) current).isEmpty()) {
+        return
+    }
+    List<Object> rewritten = new ArrayList<>()
+    boolean changed = false
+    for (Object item : (Collection<?>) current) {
+        if (item == null) {
+            continue
+        }
+        URI asUri = (item instanceof URI) ? (URI) item : new URI(item.toString())
+        URI next = rewriteUri(asUri)
+        rewritten.add(next)
+        if (next != asUri) {
+            changed = true
+        }
+    }
+    if (changed) {
+        field.set(repo, (current instanceof Set) ? new LinkedHashSet<>(rewritten) : rewritten)
+    }
+}
 def rewriteRepo = { repo ->
     if (!(repo instanceof MavenArtifactRepository)) {
         return
@@ -31,24 +70,7 @@ def rewriteRepo = { repo ->
     if (rewrittenUrl != null && rewrittenUrl != repo.url) {
         repo.url = rewrittenUrl
     }
-    // Also rewrite artifactUrls: Fabric Loom's Mojang repo hardcodes repo.maven.apache.org there.
-    Set<URI> currentArtifacts = repo.artifactUrls
-    if (currentArtifacts != null && !currentArtifacts.isEmpty()) {
-        Set<URI> rewrittenArtifacts = new LinkedHashSet<>()
-        boolean changed = false
-        for (URI artifactUri : currentArtifacts) {
-            URI next = rewriteUri(artifactUri)
-            if (next != null) {
-                rewrittenArtifacts.add(next)
-                if (next != artifactUri) {
-                    changed = true
-                }
-            }
-        }
-        if (changed) {
-            repo.setArtifactUrls(rewrittenArtifacts)
-        }
-    }
+    rewriteAdditionalUrls(repo)
 }
 def useUpstream = { repositories ->
     repositories.all { repo -> rewriteRepo(repo) }
