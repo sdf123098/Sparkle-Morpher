@@ -460,7 +460,8 @@ public abstract class SpmReplacedEntityRenderer<TEntity extends LivingEntity, T 
         double d = entity.isDiscrete() ? 32.0d : 64.0d;
         return Minecraft.getInstance().getEntityRenderDispatcher().distanceToSqr(entity) < d * d
                 && entity == Minecraft.getInstance().getEntityRenderDispatcher().crosshairPickEntity
-                && entity.hasCustomName();
+                && entity.hasCustomName()
+                && RenderNameUtil.shouldRenderNames();
     }
 
     public final boolean addLayerRenderer(SpmLayerRenderer<T> layerRenderer) {
