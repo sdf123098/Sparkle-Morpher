@@ -499,15 +499,8 @@ public class ModelRendererBridge {
                                     float x1, float y1, float z1,
                                     float x2, float y2, float z2,
                                     float detSign, boolean isPreview) {
-        float e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
-        float e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
-        float cz = e1x * e2y - e1y * e2x;
-        if (isPreview) {
-            return detSign * cz < 0.0f;
-        }
-        float cx = e1y * e2z - e1z * e2y;
-        float cy = e1z * e2x - e1x * e2z;
-        return detSign * (cx * x0 + cy * y0 + cz * z0) > 0.0f;
+        return dev.spm.core.render.rules.WindingAndHandedness.isBackfaceCulled(
+                x0, y0, z0, x1, y1, z1, x2, y2, z2, detSign, isPreview);
     }
 
     public static boolean nativeRenderModel(

@@ -28,6 +28,8 @@ flat out float facingSign;
 // Per-bone glow flag（尾 vec4 的 z 或 w 分量；两代写入器分别落在其中一个位置）。
 flat out float boneGlow;
 
+// @spm-include spm_handedness.glsl
+
 float boneFloat(int texel) {
     uvec4 bytes = uvec4(round(clamp(texelFetch(SpmBoneStorage, texel), 0.0, 1.0) * 255.0));
     uint word = bytes.x | (bytes.y << 8) | (bytes.z << 16) | (bytes.w << 24);
@@ -80,7 +82,5 @@ void main() {
     vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
     texCoord0 = UV0;
     cullable = Cullable;
-    float projSign = (ProjMat[0][0] * ProjMat[1][1] < 0.0) ? -1.0 : 1.0;
-    float mvSign = determinant(mat3(ModelViewMat) * mat3(boneTransform)) < 0.0 ? -1.0 : 1.0;
-    facingSign = projSign * mvSign;
+    facingSign = spm_facing_sign(ProjMat[0][0], ProjMat[1][1], determinant(mat3(ModelViewMat) * mat3(boneTransform)));
 }
