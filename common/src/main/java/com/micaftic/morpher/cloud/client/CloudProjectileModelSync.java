@@ -36,6 +36,7 @@ import static com.micaftic.morpher.core.network.NetworkAccess.allowsCloud;
  * Cloud projectile adapter. Local appearance lives in {@link ProjectileDisplayRuntime};
  * this class only publishes, renews, polls and applies remote snapshots.
  */
+@SuppressWarnings("deprecation")
 public final class CloudProjectileModelSync {
     public record Ticket(EntityDisplayContext context, ProjectileFiringCandidates.Firing firing, String identityId) {}
     private static final ProjectileDisplayRuntime DISPLAY = new ProjectileDisplayRuntime();

@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** New Host sampler: Minecraft objects stop here; only immutable values reach the Core. */
+@SuppressWarnings("deprecation")
 public final class MinecraftHostSnapshotSampler {
     private MinecraftHostSnapshotSampler() { }
     public record CompatibilityContext(Minecraft client, LivingEntity entity, boolean preview) { }

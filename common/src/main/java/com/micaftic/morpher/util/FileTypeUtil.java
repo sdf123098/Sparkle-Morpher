@@ -12,6 +12,7 @@ import net.minecraft.world.entity.EntityType;
 import java.util.HashSet;
 import java.util.Set;
 
+@SuppressWarnings("deprecation")
 public final class FileTypeUtil {
 
     public static final String DEFAULT_MODEL_ID = "default";

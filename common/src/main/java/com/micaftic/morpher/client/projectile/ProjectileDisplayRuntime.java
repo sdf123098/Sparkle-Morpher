@@ -28,6 +28,7 @@ import java.util.UUID;
  * Local projectile appearance authority. World lifetime alone clears frozen snapshots;
  * Cloud login, scope changes and network failures never touch this state.
  */
+@SuppressWarnings("deprecation")
 public final class ProjectileDisplayRuntime {
     public enum Source { LOCAL, REMOTE }
 

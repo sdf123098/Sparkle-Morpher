@@ -12,6 +12,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 
+@SuppressWarnings("deprecation")
 public class PlayerEntityFrameState extends LivingEntityFrameState<Player> {
 
     private final boolean isLocalPlayer;

@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+@SuppressWarnings("deprecation")
 public class ConditionSwing {
 
     private static final String EMPTY = "";

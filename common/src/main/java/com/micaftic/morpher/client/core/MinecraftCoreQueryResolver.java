@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /** Host request builder. One instance belongs to one frozen owner slot and its binding retries. */
+@SuppressWarnings("deprecation")
 public final class MinecraftCoreQueryResolver implements CoreQueryFunctions.Source {
     private final Minecraft client;
     private final LivingEntity entity;

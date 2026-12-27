@@ -22,6 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+@SuppressWarnings("deprecation")
 public class ConditionArmor {
 
     private static final Pattern ID_PRE_REG = Pattern.compile("^(.+?)\\$(.*?)$");

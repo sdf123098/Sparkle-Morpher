@@ -54,6 +54,7 @@ import java.util.Map;
  * {@code avatar.nbt}, and {@code .lua} scripts) to {@code spm-core}'s pure-Java MIT Lua 5.3 VM
  * ({@link FiguraAvatarRuntime}).
  */
+@SuppressWarnings("deprecation")
 public final class FiguraRuntimeBridge implements AutoCloseable {
     private final ImportResult imported;
     private final FiguraAvatarRuntime runtime;

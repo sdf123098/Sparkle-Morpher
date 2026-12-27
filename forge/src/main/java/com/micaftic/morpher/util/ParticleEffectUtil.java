@@ -21,6 +21,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.joml.Vector3d;
 
 import java.util.concurrent.ExecutionException;
+@SuppressWarnings("deprecation")
 public class ParticleEffectUtil {
     private static final Cache<String, ParticleOptions> particleCache = CacheBuilder.newBuilder().expireAfterAccess(java.time.Duration.ofSeconds(60)).build();
 

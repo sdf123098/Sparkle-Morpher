@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /** Client-thread effects owned only by the new Core lane; never executes arbitrary commands. */
+@SuppressWarnings("deprecation")
 public final class MinecraftHostEffectDispatcher implements AutoCloseable {
     private final Map<String, SoundInstance> sounds = new HashMap<>();
     private long committedOccurrences, soundQueues, particlesCreated;

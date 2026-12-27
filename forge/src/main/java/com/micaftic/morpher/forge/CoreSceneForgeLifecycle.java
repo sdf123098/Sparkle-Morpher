@@ -21,6 +21,7 @@ import net.minecraftforge.fml.ModList;
 import java.util.stream.Collectors;
 
 /** Independent client lifecycle bridge registered by the client initializer. */
+@SuppressWarnings("deprecation")
 public final class CoreSceneForgeLifecycle {
     private static boolean registered;
 

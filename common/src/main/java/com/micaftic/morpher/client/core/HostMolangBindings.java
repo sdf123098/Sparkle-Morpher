@@ -124,6 +124,7 @@ import java.util.function.Consumer;
  * Samples immutable {@link SceneInputs} for {@code spm-core} from a live {@link HostActionEvent}
  * and resolves lazy {@link MolangBindings.Call} queries/functions on demand.
  */
+@SuppressWarnings("deprecation")
 public final class HostMolangBindings {
 
     private static final float BOAT_CHEST_BODY_Z_OFFSET = -0.15f * 16.0f;

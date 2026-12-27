@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentMap;
 /**
  * Soft-link access to the official Touhou Little Maid build.
  */
+@SuppressWarnings("deprecation")
 public final class TouhouLittleMaidAccess {
     static final String MOD_ID = "touhou_little_maid";
     private static final boolean LOADED = detectLoaded();

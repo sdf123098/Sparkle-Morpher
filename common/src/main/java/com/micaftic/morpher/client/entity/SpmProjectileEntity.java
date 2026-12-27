@@ -16,6 +16,7 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+@SuppressWarnings("deprecation")
 public class SpmProjectileEntity extends SpmEntity<Projectile> {
 
     private ProjectileModelBundle projectileModelContext;

@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 
+@SuppressWarnings("deprecation")
 public class ConditionVehicle {
 
     private static final String EMPTY = "";

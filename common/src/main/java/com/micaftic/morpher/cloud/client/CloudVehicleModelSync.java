@@ -18,6 +18,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Client display adapter. Reads native control ownership; never modifies a seat, entity or game tick. */
+@SuppressWarnings("deprecation")
 public final class CloudVehicleModelSync {
     private record Bound(CloudVehicleAppearance appearance,long deadline) {}
     private record Applied(Entity entity,VehicleCapability cap,String model,Map<String,Float> variables,RuntimeModelLease lease) {}
