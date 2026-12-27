@@ -1,22 +1,57 @@
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 
 // Opt-in only: CI passes --init-script. Local builds keep their existing mirrors.
-def useUpstream = { repositories ->
-    repositories.all { repo ->
-        if (repo instanceof MavenArtifactRepository) {
-            String address = repo.url.toString()
-            if (address.startsWith('https://bmclapi2.bangbang93.com/maven')) {
-                repo.url = new URI('https://libraries.minecraft.net/')
-            } else if (address.startsWith('https://maven.aliyun.com/repository/gradle-plugin')) {
-                repo.url = new URI('https://plugins.gradle.org/m2/')
-            } else if (address.startsWith('https://maven.aliyun.com/repository/') ||
-                    address == 'https://repo.maven.apache.org/maven2' ||
-                    address == 'https://repo.maven.apache.org/maven2/') {
-                // Resolve Central through its Google mirror to avoid shared runner HTTP 429s.
-                repo.url = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
+def googleCentral = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
+def rewriteUri = { URI uri ->
+    if (uri == null) {
+        return null
+    }
+    String address = uri.toString()
+    if (address.startsWith('https://bmclapi2.bangbang93.com/maven')) {
+        return new URI('https://libraries.minecraft.net/')
+    } else if (address.startsWith('https://maven.aliyun.com/repository/gradle-plugin')) {
+        return new URI('https://plugins.gradle.org/m2/')
+    } else if (address.startsWith('https://maven.aliyun.com/repository/') ||
+            address == 'https://repo.maven.apache.org/maven2' ||
+            address == 'https://repo.maven.apache.org/maven2/' ||
+            address == 'http://repo.maven.apache.org/maven2' ||
+            address == 'http://repo.maven.apache.org/maven2/' ||
+            address == 'https://repo1.maven.org/maven2' ||
+            address == 'https://repo1.maven.org/maven2/') {
+        // Resolve Central through its Google mirror to avoid shared runner HTTP 429s.
+        return googleCentral
+    }
+    return uri
+}
+def rewriteRepo = { repo ->
+    if (!(repo instanceof MavenArtifactRepository)) {
+        return
+    }
+    URI rewrittenUrl = rewriteUri(repo.url)
+    if (rewrittenUrl != null && rewrittenUrl != repo.url) {
+        repo.url = rewrittenUrl
+    }
+    // Also rewrite artifactUrls: Fabric Loom's Mojang repo hardcodes repo.maven.apache.org there.
+    Set<URI> currentArtifacts = repo.artifactUrls
+    if (currentArtifacts != null && !currentArtifacts.isEmpty()) {
+        Set<URI> rewrittenArtifacts = new LinkedHashSet<>()
+        boolean changed = false
+        for (URI artifactUri : currentArtifacts) {
+            URI next = rewriteUri(artifactUri)
+            if (next != null) {
+                rewrittenArtifacts.add(next)
+                if (next != artifactUri) {
+                    changed = true
+                }
             }
         }
+        if (changed) {
+            repo.setArtifactUrls(rewrittenArtifacts)
+        }
     }
+}
+def useUpstream = { repositories ->
+    repositories.all { repo -> rewriteRepo(repo) }
 }
 gradle.beforeSettings { settings ->
     useUpstream(settings.pluginManagement.repositories)
@@ -26,5 +61,11 @@ gradle.projectsLoaded {
     gradle.rootProject.allprojects { candidate ->
         useUpstream(candidate.repositories)
         useUpstream(candidate.buildscript.repositories)
+    }
+}
+gradle.projectsEvaluated {
+    gradle.rootProject.allprojects { candidate ->
+        candidate.repositories.each { repo -> rewriteRepo(repo) }
+        candidate.buildscript.repositories.each { repo -> rewriteRepo(repo) }
     }
 }
