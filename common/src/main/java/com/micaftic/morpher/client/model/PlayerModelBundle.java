@@ -28,6 +28,7 @@ import it.unimi.dsi.fastutil.objects.Object2ReferenceLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import com.micaftic.morpher.client.texture.OuterFileTexture;
 
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class PlayerModelBundle {
@@ -155,15 +156,17 @@ public class PlayerModelBundle {
         // getMainAnimations() 的返回语义（按文件分组的 main 集合）保持不变，动作解析不受影响；
         // armAnimations / armAnimationLibrary 也不动。
         var controllerAnimations = mergeYsmMainAnimationFiles("ysm:main", mainAnimations, modelId);
+        var controllerManagedActions = HostAnimationAssets.findControllerManagedActions(
+                animationEntries, controllerAnimations);
         this.mainAnimationLibrary = mainModel != null
                 ? HostAnimationAssets.compileLibrary("ysm:main", controllerAnimations,
                 HostAnimationAssets.buildSkeleton(mainModel), HostAnimationAssets.buildBindPose(mainModel),
-                decodeLimits)
+                decodeLimits, controllerManagedActions, modelId)
                 : null;
         this.armAnimationLibrary = armModel != null
                 ? HostAnimationAssets.compileLibrary("ysm:arm", armAnimations,
                 HostAnimationAssets.buildSkeleton(armModel), HostAnimationAssets.buildBindPose(armModel),
-                decodeLimits)
+                decodeLimits, Set.of(), modelId)
                 : null;
         this.conditionManager = conditionManager;
         this.animationEntries = animationEntries;

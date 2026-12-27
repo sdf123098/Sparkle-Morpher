@@ -170,11 +170,9 @@ def verifySourceInputs = tasks.register('verifyProductionSourceBoundary') {
                 errors.add("production self-check source: ${relative}")
             }
             String text = sourceFile.getText('UTF-8')
-            // NeoForge resolves mod JARs as Java modules, so its tree must not reference the
-            // upstream Gagravarr package that Fabric legitimately keeps. The rule is scoped to
-            // this project's own source roots: `javaInputs` intentionally spans every
-            // subproject so the shared layer gets audited once, and Fabric's `org.gagravarr`
-            // copies are legal there.
+            // Both loaders share the relocated private package under
+            // common/src/main/java/com/micaftic/morpher/internal/vendor/gagravarr/** so
+            // NeoForge/Forge module resolution never sees an unrelocated org.gagravarr package.
             boolean loaderOwned = sourceFile.toPath().toAbsolutePath().normalize()
                     .startsWith(distributionLoaderProjectDir.toPath().toAbsolutePath().normalize())
             if (isNeoForge && loaderOwned && text.contains('org.gagravarr')) {
@@ -414,9 +412,8 @@ def verifyJar = tasks.register('verifyDistributionArtifact') {
                 if (declaredNested != (nestedJarPaths as Set<String>)) throw new GradleException("Fabric nested-JAR metadata does not match actual entries: declared=${declaredNested}, actual=${nestedJarPaths}")
             }
 
-            // NeoForge resolves mod JARs as Java modules, so bundled third-party packages must
-            // stay private. Only NeoForge has this constraint; Fabric keeps the original
-            // `org.gagravarr` package, which is why the two loader trees vendor it separately.
+            // NeoForge/Forge resolves mod JARs as Java modules, so bundled third-party packages
+            // must stay private. Both loaders now share the relocated package in common/.
             if (isNeoForge) {
                 def leakedGagravarr = names.findAll { it.startsWith('org/gagravarr/') && it.endsWith('.class') }
                 if (!leakedGagravarr.isEmpty()) {
