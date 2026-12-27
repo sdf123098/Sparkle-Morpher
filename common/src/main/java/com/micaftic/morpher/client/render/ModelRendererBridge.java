@@ -284,6 +284,7 @@ public class ModelRendererBridge {
         float[] vectorX = scratch.vectorX;
         float[] vectorY = scratch.vectorY;
         float[] vectorZ = scratch.vectorZ;
+        boolean allowBackfaceCull = !ConfigPolicies.disableModelFaceCulling();
         int packedColor = ((int) (a * 255) << 24) | ((int) (r * 255) << 16) | ((int) (g * 255) << 8) | (int) (b * 255);
         boolean allowEmissiveNormalOverride = !disableGlow && (isPreview || !OculusCompat.isShaderPackInUse());
         float emissiveNx = isPreview ? EMISSIVE_PREVIEW_NX : EMISSIVE_WORLD_NX;
@@ -412,6 +413,75 @@ public class ModelRendererBridge {
                     && Math.abs(n00 * n20 + n01 * n21 + n02 * n22) < 1.0e-3f
                     && Math.abs(n10 * n20 + n11 * n21 + n12 * n22) < 1.0e-3f);
 
+            if (allowBackfaceCull && hasCullableCube(bone)) {
+                float det = m00 * (m11 * m22 - m12 * m21)
+                        - m10 * (m01 * m22 - m02 * m21)
+                        + m20 * (m01 * m12 - m02 * m11);
+                float detSign = det < 0.0f ? -1.0f : 1.0f;
+                int boneEmittedQuads = 0;
+                for (int c = 0, cn = bone.cubes.size(); c < cn; c++) {
+                    BuiltModel.BakedCube cube = bone.cubes.get(c);
+                    boolean cullCube = cube.cullable;
+                    java.util.List<BuiltModel.BakedQuad> quads = cube.quads;
+                    for (int q = 0, qn = quads.size(); q < qn; q++) {
+                        BuiltModel.BakedQuad quad = quads.get(q);
+                        float[] pos = quad.packedPositions;
+                        float qx0 = pos[0], qy0 = pos[1], qz0 = pos[2];
+                        float vx0 = m00 * qx0 + m10 * qy0 + m20 * qz0 + m30;
+                        float vy0 = m01 * qx0 + m11 * qy0 + m21 * qz0 + m31;
+                        float vz0 = m02 * qx0 + m12 * qy0 + m22 * qz0 + m32;
+                        float qx1 = pos[3], qy1 = pos[4], qz1 = pos[5];
+                        float vx1 = m00 * qx1 + m10 * qy1 + m20 * qz1 + m30;
+                        float vy1 = m01 * qx1 + m11 * qy1 + m21 * qz1 + m31;
+                        float vz1 = m02 * qx1 + m12 * qy1 + m22 * qz1 + m32;
+                        float qx2 = pos[6], qy2 = pos[7], qz2 = pos[8];
+                        float vx2 = m00 * qx2 + m10 * qy2 + m20 * qz2 + m30;
+                        float vy2 = m01 * qx2 + m11 * qy2 + m21 * qz2 + m31;
+                        float vz2 = m02 * qx2 + m12 * qy2 + m22 * qz2 + m32;
+                        if (cullCube && !quad.translucent && isBackfaceCulled(
+                                vx0, vy0, vz0, vx1, vy1, vz1, vx2, vy2, vz2, detSign, isPreview)) {
+                            continue;
+                        }
+                        float nx, ny, nz;
+                        if (neutralizeNormal) {
+                            nx = emissiveNx;
+                            ny = emissiveNy;
+                            nz = emissiveNz;
+                        } else {
+                            float qnx = quad.normalX, qny = quad.normalY, qnz = quad.normalZ;
+                            nx = n00 * qnx + n10 * qny + n20 * qnz;
+                            ny = n01 * qnx + n11 * qny + n21 * qnz;
+                            nz = n02 * qnx + n12 * qny + n22 * qnz;
+                            if (!orthonormalNormals) {
+                                float lenSq = nx * nx + ny * ny + nz * nz;
+                                if (lenSq > 0.0f) {
+                                    float invLen = org.joml.Math.invsqrt(lenSq);
+                                    nx *= invLen;
+                                    ny *= invLen;
+                                    nz *= invLen;
+                                }
+                            }
+                        }
+                        float[] uvs = quad.packedUvs;
+                        float qx3 = pos[9], qy3 = pos[10], qz3 = pos[11];
+                        vertexConsumer.addVertex(vx0, vy0, vz0, packedColor, uvs[0], uvs[1], packedOverlay, currentPackedLight, nx, ny, nz);
+                        vertexConsumer.addVertex(vx1, vy1, vz1, packedColor, uvs[2], uvs[3], packedOverlay, currentPackedLight, nx, ny, nz);
+                        vertexConsumer.addVertex(vx2, vy2, vz2, packedColor, uvs[4], uvs[5], packedOverlay, currentPackedLight, nx, ny, nz);
+                        vertexConsumer.addVertex(
+                                m00 * qx3 + m10 * qy3 + m20 * qz3 + m30,
+                                m01 * qx3 + m11 * qy3 + m21 * qz3 + m31,
+                                m02 * qx3 + m12 * qy3 + m22 * qz3 + m32,
+                                packedColor, uvs[6], uvs[7], packedOverlay, currentPackedLight, nx, ny, nz);
+                        boneEmittedQuads++;
+                    }
+                }
+                if (glowDebug && boneGlowing && boneEmittedQuads > 0) {
+                    glowEmitted++;
+                    glowEmittedQuads += boneEmittedQuads;
+                }
+                continue;
+            }
+
             BuiltModel.BakedQuad[] flatQuads = bone.getOrBuildFlatQuads();
             int quadCount = flatQuads.length;
             if (glowDebug && boneGlowing) {
@@ -518,6 +588,37 @@ public class ModelRendererBridge {
                     glowCulledEyeNames == null ? "" : glowCulledEyeNames.toString().trim(),
                     glowCulledNames == null ? "" : glowCulledNames.toString().trim());
         }
+    }
+
+    private static boolean hasCullableCube(BuiltModel.BakedBone bone) {
+        for (int c = 0, cn = bone.cubes.size(); c < cn; c++) {
+            if (bone.cubes.get(c).cullable) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Backface-culling test matching the GPU shaders for CPU/Java fallback draws (including
+     * previews and HUD dolls). Flipping by {@code detSign} (sign of the 3x3 determinant of
+     * {@code rootPose * boneTransform}) keeps culling accurate under mirrored preview poses
+     * (e.g. {@code scale(s, s, -s)}) and negative-scale bones so closed negative-size shells
+     * remain culled identically across world, HUD, and preview paths.
+     */
+    static boolean isBackfaceCulled(float x0, float y0, float z0,
+                                    float x1, float y1, float z1,
+                                    float x2, float y2, float z2,
+                                    float detSign, boolean isPreview) {
+        float e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+        float e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+        float cz = e1x * e2y - e1y * e2x;
+        if (isPreview) {
+            return detSign * cz < 0.0f;
+        }
+        float cx = e1y * e2z - e1z * e2y;
+        float cy = e1z * e2x - e1x * e2z;
+        return detSign * (cx * x0 + cy * y0 + cz * z0) > 0.0f;
     }
 
     /** 发光骨里「眼睛/瞳孔/星瞳」这类的名字；只用于诊断日志的定向输出。 */
