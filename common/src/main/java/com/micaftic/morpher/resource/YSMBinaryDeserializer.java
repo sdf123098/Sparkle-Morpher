@@ -9,7 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class YSMBinaryDeserializer implements AutoCloseable{
+    private static final Logger LOGGER = LoggerFactory.getLogger(YSMBinaryDeserializer.class);
 
     private final YSMByteBuf reader;
     private final int format;
@@ -31,7 +35,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
 
 
     private RawYsmModel deserializeInternal(boolean closeOnExit) {
-        System.out.println("deserializing format " + format + " file...");
+        LOGGER.debug("Deserializing YSM format {} file", format);
         if (format < 4) {
             deserializeLegacyV1();
         } else if (format <= 15) {
@@ -49,7 +53,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
         if (closeOnExit) {
             this.reader.close();
         }
-        System.out.println("end offset: 0x" + Integer.toHexString(offset));
+        LOGGER.debug("End offset: 0x{}", Integer.toHexString(offset));
         return model;
     }
 
@@ -85,8 +89,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             }
 
         } catch (Throwable t) {
-            System.out.println("ERROR");
-            t.printStackTrace(System.out);
+            LOGGER.error("[SM] Failed to deserialize YSM binary format {}", format, t);
         }
     }
 
@@ -403,7 +406,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             geoRef.sha256 = hash;
             geoRef.modelType = modelType;
             tempMainModels.add(geoRef);
-            System.out.println("Model Table Entry: ID=" + modelType + ", Hash=" + hash);
+            LOGGER.debug("Model Table Entry: ID={}, Hash={}", modelType, hash);
         }
         assignMainModels(tempMainModels);
 
