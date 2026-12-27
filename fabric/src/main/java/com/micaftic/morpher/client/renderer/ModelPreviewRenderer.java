@@ -66,6 +66,16 @@ public final class ModelPreviewRenderer {
         RenderSystem.runAsFancy(draw);
     }
 
+    /**
+     * Scales a GUI/HUD preview without invoking MC 1.20.1's {@code PoseStack.scale(s, s, -s)},
+     * which passes a negative product into {@code Mth.fastInvCubeRoot} and overflows the normal
+     * matrix to ~2.2e25, pinning shader diffuse lighting to the 0.4 ambient floor. Matches MC
+     * 1.20.1 {@code InventoryScreen.renderEntityInInventory}'s {@code mulPoseMatrix} behavior.
+     */
+    private static void scalePreview(PoseStack poseStack, float scale) {
+        poseStack.last().pose().scale(scale, scale, -scale);
+    }
+
 
     public static final float FRONT_FACING_YAW = 180.0f;
 
@@ -225,7 +235,7 @@ public final class ModelPreviewRenderer {
 
         PoseStack poseStack = new PoseStack();
         poseStack.translate(x, y, ANIMATION_PREVIEW_Z);
-        poseStack.scale(scale, scale, -scale);
+        scalePreview(poseStack, scale);
         poseStack.translate(0.0d, 0.8d, 0.0d);
 
         Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
@@ -318,7 +328,7 @@ public final class ModelPreviewRenderer {
     private static void renderBedPreview(float x, float y, float scale, float pitch, float yaw, MultiBufferSource.BufferSource bufferSource) {
         PoseStack poseStack = new PoseStack();
         poseStack.translate(x, y, ANIMATION_PREVIEW_Z);
-        poseStack.scale(scale, scale, -scale);
+        scalePreview(poseStack, scale);
         poseStack.translate(0.0d, 0.8d, 0.0d);
         Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
         rotationZ.mul(Axis.XP.rotationDegrees((-10.0f) + pitch));
@@ -331,7 +341,7 @@ public final class ModelPreviewRenderer {
     private static void renderGroundPreview(float x, float y, float scale, float pitch, float yaw, MultiBufferSource.BufferSource bufferSource) {
         PoseStack poseStack = new PoseStack();
         poseStack.translate(x, y, ANIMATION_PREVIEW_Z);
-        poseStack.scale(scale, scale, -scale);
+        scalePreview(poseStack, scale);
         poseStack.translate(0.0d, 0.8d, 0.0d);
         Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
         rotationZ.mul(Axis.XP.rotationDegrees((-10.0f) + pitch));
@@ -411,7 +421,7 @@ public final class ModelPreviewRenderer {
         PoseStack poseStack = new PoseStack();
         poseStack.translate(x, y, MODEL_PREVIEW_Z);
         poseStack.translate(0.0d, disablePreviewRotation ? 5.5d : 0.0d, 0.0d);
-        poseStack.scale(scale, scale, -scale);
+        scalePreview(poseStack, scale);
         Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
         Quaternionf rotationX = Axis.XP.rotationDegrees(disablePreviewRotation ? 0.0f : -10.0f + mouseRotation.pitch);
         rotationZ.mul(rotationX);
@@ -760,7 +770,7 @@ public final class ModelPreviewRenderer {
             // Anchor the actual model AABB to the padded FBO instead of assuming every
             // model is exactly one block wide and two blocks high.
             poseStack.translate(x + (modelBounds.maxX * scale), y + (modelBounds.maxY * scale), 0.0d);
-            poseStack.scale(scale, scale, -scale);
+            scalePreview(poseStack, scale);
 
             Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.1f);
             Quaternionf rotationY = Axis.YP.rotationDegrees(yawOffset - FRONT_FACING_YAW + 180.0f);
