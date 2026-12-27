@@ -17,7 +17,11 @@ import java.util.*;
 import static com.micaftic.morpher.util.DigestUtil.md5Hex;
 import static com.micaftic.morpher.util.DigestUtil.sha256Hex;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public class YSMFolderDeserializer implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger(YSMFolderDeserializer.class);
     private final Map<String, String> readFilesMd5Map = new TreeMap<>();
     private String finalFolderHash;
     private final ModelResourceContainer container;
@@ -82,7 +86,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
             }
             return data;
         } catch (Exception e) {
-            System.err.println("[SM] Warning: Failed to read resource: " + relativePath);
+            LOGGER.warn("[SM] Failed to read resource: {}", relativePath, e);
         }
         return null;
     }
@@ -99,7 +103,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
                 JsonObject ysmJson = JsonParser.parseString(jsonStr).getAsJsonObject();
                 parseYsmJson(ysmJson);
             } catch (Exception e) {
-                System.err.println("[SM] Warning: Failed to parse ysm.json, falling back to legacy model scan. " + e.getMessage());
+                LOGGER.warn("[SM] Failed to parse ysm.json, falling back to legacy model scan: {}", e.getMessage());
                 parseLegacyFormat();
             }
         } else parseLegacyFormat();
@@ -715,8 +719,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
                 JsonObject infoObj = JsonParser.parseString(new String(infoData, StandardCharsets.UTF_8)).getAsJsonObject();
                 parseLegacyMetadata(infoObj, true);
             } catch (Exception e) {
-                System.err.println("Failed to parse info.json");
-                e.printStackTrace();
+                LOGGER.warn("[SM] Failed to parse info.json", e);
             }
         }
 
