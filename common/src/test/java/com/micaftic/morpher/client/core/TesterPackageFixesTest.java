@@ -138,7 +138,8 @@ class TesterPackageFixesTest {
                 "common/src/main/java/com/micaftic/morpher/client/core/HostAnimationProcessor.java"),
                 StandardCharsets.UTF_8);
         assertTrue(processor.contains("private long droppedClockOffsetNanos;"));
-        assertTrue(processor.contains("this.droppedClockOffsetNanos += pendingDiscardedNanos;"));
+        assertTrue(processor.contains("this.droppedClockOffsetNanos += totalDropped;"));
+        assertTrue(processor.contains("this.previewClock.commitExecuted(requestedTargetNanos, executedNanos);"));
         assertTrue(processor.contains("nowNanos - this.mirrorClockLastNanos > 1_000_000_000L"));
     }
 

@@ -168,23 +168,11 @@ public final class GeometryBaker {
                     isZeroThickness = false;
                 }
 
-                if (ConfigPolicies.disableModelFaceCulling()) {
-                    bc.cullable = false;
-                } else if (hasNegativeSizedFace) {
-                    // Closed 3D negative-size cubes (e.g. Trissy's inverted-hull halo/gemstone shells)
-                    // rely on backface culling so only the intended inner hull renders; flat/thin
-                    // negative-size planes (e.g. emissive eyes, <5 faces or zero-thickness) remain
-                    // double-sided so winding inversion cannot make them vanish.
-                    bc.cullable = validFaceCount >= 5 && !isZeroThickness && !hasTranslucentFace;
-                } else if (hasTranslucentFace) {
-                    bc.cullable = false;
-                } else if (forceCull) {
-                    bc.cullable = true;
-                } else if (isZeroThickness && validFaceCount > 1) {
-                    bc.cullable = false;
+                boolean globalDisable = ConfigPolicies.disableModelFaceCulling();
+                bc.cullable = dev.spm.core.render.rules.FaceCullingPolicy.shouldCullCube(
+                        validFaceCount, isZeroThickness, hasNegativeSizedFace, hasTranslucentFace, forceCull, globalDisable);
+                if (!globalDisable && !hasNegativeSizedFace && !hasTranslucentFace && !forceCull && isZeroThickness && validFaceCount > 1) {
                     stats.zeroThicknessFaces += validFaceCount;
-                } else {
-                    bc.cullable = validFaceCount >= 5;
                 }
 
                 if (!bc.quads.isEmpty()) {
@@ -695,13 +683,7 @@ public final class GeometryBaker {
         float[] p2 = f.positions[2];
         float[] p3 = f.positions[3];
         if (p0 == null || p1 == null || p2 == null || p3 == null) return true;
-        double d1x = (double) p2[0] - p0[0], d1y = (double) p2[1] - p0[1], d1z = (double) p2[2] - p0[2];
-        double d2x = (double) p3[0] - p1[0], d2y = (double) p3[1] - p1[1], d2z = (double) p3[2] - p1[2];
-        double cx = d1y * d2z - d1z * d2y;
-        double cy = d1z * d2x - d1x * d2z;
-        double cz = d1x * d2y - d1y * d2x;
-        double doubledArea = Math.sqrt(cx * cx + cy * cy + cz * cz);
-        return !(doubledArea > 2.0e-9); // doubles: rejects NaN/infinity/zero-area
+        return dev.spm.core.render.rules.FaceCullingPolicy.isDegenerateQuad(p0, p1, p2, p3);
     }
 
     private static boolean isNegativeSizedFace(RawYsmModel.RawFace f) {

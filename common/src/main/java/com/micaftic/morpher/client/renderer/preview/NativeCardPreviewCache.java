@@ -1,5 +1,6 @@
 package com.micaftic.morpher.client.renderer.preview;
 
+import dev.spm.core.render.rules.RenderRuleVersion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.pip.GuiEntityRenderer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -11,24 +12,20 @@ public final class NativeCardPreviewCache {
     // Cap per-card physical render texture to 256px on each axis (matching 1.21.1) so 4K / high GUI scales
     // cannot exhaust the 8M-pixel cache pool and trigger LRU thrashing.
     static final int MAX_PHYSICAL_SIZE = 256;
-    // Per-frame hard wall-clock budget for card PIP redraws; ready cards beyond this deadline blit cached pixels.
-    static final long MAX_PREPARE_NANOS_PER_FRAME = 3_000_000L;
+    // Frame budgeting is owned solely by CardRefreshScheduler (no duplicate 3 ms cutoff here).
     // PIP owns an RGBA8 and a depth32 texture: 8M pixels bounds their storage to 64 MiB.
     private static final CardPreviewTexturePool<CachedRenderer> CACHE = new CardPreviewTexturePool<>(96, 8_388_608L);
     private static long pendingPrepareNanos;
-    private static long framePrepareNanos;
 
     private NativeCardPreviewCache() { }
 
     public static void beginFrame() {
         CACHE.beginFrame();
-        framePrepareNanos = 0L;
     }
 
     public static void clear() {
         CACHE.clear();
         pendingPrepareNanos = 0L;
-        framePrepareNanos = 0L;
     }
 
     public static long consumePrepareNanos() {
@@ -53,14 +50,14 @@ public final class NativeCardPreviewCache {
             return false;
         }
         int guiScale = effectiveScale(width, height, Minecraft.getInstance().getWindow().getGuiScale());
-        var key = new TextureKey(stableKey, width, height, guiScale);
+        var key = new TextureKey(stableKey, width, height, guiScale, RenderRuleVersion.SCHEMA_VERSION);
         CachedRenderer renderer = CACHE.get(key);
         return renderer == null || !renderer.ready || renderer.revision != revision;
     }
 
     public static Object reserve(Object stableKey, int width, int height, boolean refreshAllowed) {
         int guiScale = effectiveScale(width, height, Minecraft.getInstance().getWindow().getGuiScale());
-        var key = new TextureKey(stableKey, width, height, guiScale);
+        var key = new TextureKey(stableKey, width, height, guiScale, RenderRuleVersion.SCHEMA_VERSION);
         CachedRenderer renderer = CACHE.get(key);
         if (renderer == null && refreshAllowed) {
             renderer = CACHE.acquire(key, (long) width * height * guiScale * guiScale,
@@ -91,7 +88,7 @@ public final class NativeCardPreviewCache {
         return true;
     }
 
-    private record TextureKey(Object stableKey, int width, int height, int guiScale) { }
+    private record TextureKey(Object stableKey, int width, int height, int guiScale, int ruleSchemaVersion) { }
 
     private static final class CachedRenderer extends GuiEntityRenderer {
         private boolean ready;
@@ -106,16 +103,10 @@ public final class NativeCardPreviewCache {
                 blitTexture(state, gui);
                 return;
             }
-            if (ready && framePrepareNanos >= MAX_PREPARE_NANOS_PER_FRAME) {
-                // Per-frame hard deadline exceeded: composite cached pixels and defer refresh to next frame.
-                blitTexture(state, gui);
-                return;
-            }
             if (!request.refreshAllowed()) return;
             long started = System.nanoTime();
             super.prepare(state, gui, dispatcher, scale);
             long elapsed = Math.max(0L, System.nanoTime() - started);
-            framePrepareNanos += elapsed;
             pendingPrepareNanos += elapsed;
             revision = request.revision();
             ready = true;
