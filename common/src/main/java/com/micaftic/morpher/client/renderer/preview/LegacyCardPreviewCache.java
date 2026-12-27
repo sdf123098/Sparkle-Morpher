@@ -45,7 +45,7 @@ public final class LegacyCardPreviewCache {
     }
 
     private static final int MAX_PHYSICAL_SIZE = 256;
-    private static final long MAX_RENDER_NANOS_PER_FRAME = 3_000_000L;
+    // Frame budgeting is owned solely by CardRefreshScheduler (no duplicate 3 ms cutoff here).
     private final PreviewTexturePool<Key, Image> images = new PreviewTexturePool<>(
             32, 24L * 1024 * 1024, image -> image.target.destroyBuffers());
     // Persistent off-heap ByteBufferBuilders reused across card refreshes to avoid per-card malloc/free churn.
@@ -57,10 +57,8 @@ public final class LegacyCardPreviewCache {
         }
     };
     private long pendingRenderNanos;
-    private long frameRenderNanos;
 
     void beginFrame() {
-        frameRenderNanos = 0L;
     }
 
     long consumeRenderNanos() {
@@ -71,7 +69,6 @@ public final class LegacyCardPreviewCache {
 
     void resetRenderNanos() {
         pendingRenderNanos = 0L;
-        frameRenderNanos = 0L;
     }
 
     boolean needsRefresh(int left, int top, int right, int bottom,
@@ -96,11 +93,13 @@ public final class LegacyCardPreviewCache {
         int physicalWidth = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(width * density)));
         int physicalHeight = Math.max(1, Math.min(MAX_PHYSICAL_SIZE, (int) Math.ceil(height * density)));
         return new Key(identity, width, height, physicalWidth, physicalHeight,
-                originX - left, originY - top, scale, fixed, hide, yaw);
+                originX - left, originY - top, scale, fixed, hide, yaw,
+                dev.spm.core.render.rules.RenderRuleVersion.SCHEMA_VERSION);
     }
 
     private record Key(Object source, int width, int height, int physicalWidth, int physicalHeight,
-                       float originX, float originY, float scale, boolean fixed, boolean hide, float yaw) {}
+                       float originX, float originY, float scale, boolean fixed, boolean hide, float yaw,
+                       int ruleSchemaVersion) {}
 
     private static final class Image {
         final RenderTarget target;
@@ -122,8 +121,7 @@ public final class LegacyCardPreviewCache {
         Key key = buildKey(left, top, right, bottom, originX, originY, scale, fixed, hide, yaw, identity);
         Image image = images.get(key);
         boolean needsRefresh = image == null || !image.ready || image.revision != revision;
-        boolean withinDeadline = image == null || !image.ready || frameRenderNanos < MAX_RENDER_NANOS_PER_FRAME;
-        if (needsRefresh && refreshAllowed && withinDeadline && entity != null && renderer != null) {
+        if (needsRefresh && refreshAllowed && entity != null && renderer != null) {
             graphics.flush();
             TargetState previous = new TargetState();
             boolean isolated = AcceleratedRenderingCompat.enterVanillaPipeline();
@@ -148,7 +146,6 @@ public final class LegacyCardPreviewCache {
                 long startNanos = System.nanoTime();
                 renderLocal(graphics, key, tick, entity, renderer);
                 long elapsed = Math.max(0L, System.nanoTime() - startNanos);
-                frameRenderNanos += elapsed;
                 pendingRenderNanos += elapsed;
                 image.revision = revision;
                 image.ready = true;

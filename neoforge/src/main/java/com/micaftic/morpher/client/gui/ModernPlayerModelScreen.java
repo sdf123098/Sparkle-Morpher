@@ -152,6 +152,7 @@ public class ModernPlayerModelScreen extends Screen {
     private static final java.util.concurrent.atomic.AtomicLong VIEW_IDS=new java.util.concurrent.atomic.AtomicLong();
     private record CardPreviewKey(long view,int slot,String model,String texture,int assembly,int width,int height,String animation){}
     private final CardPreviewRefreshBudget cardRefreshBudget=new CardPreviewRefreshBudget();
+    private long cardRenderFrameId;
     private long cardFrameNanos;
     private int cardPageVisibleCount;
     private long nextLocalWarmup;
@@ -949,6 +950,8 @@ public class ModernPlayerModelScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         GuiModelRenderer.beginCardPreviewFrame();
+        cardRenderFrameId++;
+        cardFrameNanos=System.nanoTime();
         if (STATE.activeTab != ModelPanelState.Tab.RESOURCE || STATE.secondaryPanel != ModelPanelState.SecondaryPanel.NONE) this.controller.pauseResourcePreviews();
         this.hits.clear();frameModelEntries=null;extractingPage=true;previewHitW=0;cardPartialTick=partialTick;
         dragViewportValid=false;
@@ -1152,7 +1155,6 @@ public class ModernPlayerModelScreen extends Screen {
         if (assembly != null && assembly.getPresentationCapabilities().cardPreviewAvailable()
                 && com.micaftic.morpher.client.core.CardPreviewIsolationPolicy.liveCardPreviewEnabled()) {
             ensureCardPool(2);
-            cardRefreshBudget.beginFrame(System.nanoTime(),2,0);
             if (!renderCardFigure(g,1,appliedMaidId,assembly,ax,ay,avatar,avatar,false,true))
                 drawIconScaled(g,IconGlyph.USER,ax,ay,avatar);
         } else drawIconScaled(g,IconGlyph.USER,ax,ay,avatar);
@@ -1689,7 +1691,7 @@ public class ModernPlayerModelScreen extends Screen {
             ModelPickerLayout.Cards cards = ModelPickerLayout.cards(w, h, visible.size(), denseModelToolbar());
             ensureCardPool(cards.capacity());
             cardPageVisibleCount=page.end()-page.start();
-            cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,cardPageVisibleCount,GuiModelRenderer.consumeCardPreviewNanos());
+            cardRefreshBudget.beginFrame(cardRenderFrameId,cardFrameNanos,cardPageVisibleCount,GuiModelRenderer.consumeCardPreviewNanos(),ConfigPolicies.cardPreviewLimitMode());
             for (int i = page.start(); i < page.end(); i++) {
                 int slot = i - page.start();
                 int cx = x + cards.originX(w) + cards.columnX(w,slot % cards.cols());
@@ -2037,7 +2039,7 @@ public class ModernPlayerModelScreen extends Screen {
         Set<String> starred = starModels();
         ensureCardPool(m.capacity());
         cardPageVisibleCount=Math.min(m.capacity(),entries.size()-start);
-        cardFrameNanos=System.nanoTime();cardRefreshBudget.beginFrame(cardFrameNanos,cardPageVisibleCount,GuiModelRenderer.consumeCardPreviewNanos());
+        cardRefreshBudget.beginFrame(cardRenderFrameId,cardFrameNanos,cardPageVisibleCount,GuiModelRenderer.consumeCardPreviewNanos(),ConfigPolicies.cardPreviewLimitMode());
         warmLocalCards(entries, start, cardPageVisibleCount);
         int hoverIndex = -1;
         for (int i = 0; i < m.capacity() && start + i < entries.size(); i++) {
@@ -2242,8 +2244,9 @@ public class ModernPlayerModelScreen extends Screen {
                 case ALL->true;
                 case OFF->false;
             };
-            long interval=CardPreviewRefreshBudget.animationInterval(hover || selected);
-            long revision=shouldAnimate?CardPreviewRefreshBudget.animationRevision(cardFrameNanos,slot,interval):0L;
+            dev.spm.core.scene.PreviewLimitMode limitMode=ConfigPolicies.cardPreviewLimitMode();
+            long interval=CardPreviewRefreshBudget.animationInterval(hover || selected, limitMode);
+            long revision=shouldAnimate?CardPreviewRefreshBudget.animationRevision(cardRenderFrameId,cardFrameNanos,slot,interval):0L;
             int left=cx+UiElementLayout.CARD_RADIUS;
             int top=cy+UiElementLayout.CARD_RADIUS;
             int right=cx+cw-UiElementLayout.CARD_RADIUS;
@@ -2267,7 +2270,7 @@ public class ModernPlayerModelScreen extends Screen {
             boolean available=GuiModelRenderer.enqueueCachedLivingPreview(g,left,top,right,bottom,ox,oy,
                     scale,shouldAnimate?cardPartialTick:0.0f,entity,RendererManager.getPlayerRenderer(),
                     disableRotation,true,yaw,0.0f,false,GuiModelRenderer.DollOptions.GUI_PREVIEW,key,revision,refresh);
-            if(refresh)cardRefreshBudget.recordRefresh(slot,System.nanoTime()-started);
+            if(refresh)cardRefreshBudget.recordRefresh(slot,hover||selected,System.nanoTime()-started);
             return available;
         }catch(Exception failed){return false;}
     }
@@ -2578,8 +2581,7 @@ public class ModernPlayerModelScreen extends Screen {
         this.controller.requestResourcePreviews(visible, selectedResource());
         ensureCardPool(grid.capacity());
         cardPageVisibleCount = visible.size();
-        cardFrameNanos = System.nanoTime();
-        cardRefreshBudget.beginFrame(cardFrameNanos, cardPageVisibleCount, GuiModelRenderer.consumeCardPreviewNanos());
+        cardRefreshBudget.beginFrame(cardRenderFrameId, cardFrameNanos, cardPageVisibleCount, GuiModelRenderer.consumeCardPreviewNanos(), ConfigPolicies.cardPreviewLimitMode());
 
         drawText(g, Component.literal(trim(Component.translatable("gui.sparkle_morpher.resource_station.title").getString()
                 + " · " + (isMainlandResourceMode() ? resourceString("mode.mainland") : resourceString("mode.global")), layout.contentWidth)), layout.contentLeft, layout.top + 6);
@@ -4552,6 +4554,7 @@ public class ModernPlayerModelScreen extends Screen {
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.model_panel.setting.compatibility_renderer", GeneralConfig.USE_COMPATIBILITY_RENDERER));
         rows.add(bool(ModelPanelState.SettingGroup.PERFORMANCE, "gui.sparkle_morpher.config.animation_distance_lod", GeneralConfig.ANIMATION_DISTANCE_LOD));
         rows.add(cardAnimationModeRow(ModelPanelState.SettingGroup.PERFORMANCE));
+        rows.add(cardPreviewLimitModeRow(ModelPanelState.SettingGroup.PERFORMANCE));
         // ---- Format-specific options (grouped by ModelFormatSettingScope; extensible for future formats) ----
         java.util.EnumMap<ModelFormatSettingScope, List<SettingRow>> formatRows = new java.util.EnumMap<>(ModelFormatSettingScope.class);
         formatRows.computeIfAbsent(ModelFormatSettingScope.YSM_MXC, k -> new ArrayList<>()).addAll(List.of(
@@ -4668,6 +4671,17 @@ public class ModernPlayerModelScreen extends Screen {
             GeneralConfig.CardAnimationMode next = values[(current.ordinal() + 1) % values.length];
             GeneralConfig.CARD_ANIMATION_MODE.set(next);
             GeneralConfig.CARD_ANIMATION_MODE.save();
+        }, null, null, null, null);
+    }
+
+    private SettingRow cardPreviewLimitModeRow(ModelPanelState.SettingGroup group) {
+        dev.spm.core.scene.PreviewLimitMode current = ConfigPolicies.cardPreviewLimitMode();
+        String valueText = Component.translatable("gui.sparkle_morpher.model_panel.setting.card_preview_limit_mode.value." + current.name().toLowerCase(Locale.ROOT)).getString();
+        return new SettingRow(group, "gui.sparkle_morpher.model_panel.setting.card_preview_limit_mode", null, valueText, () -> {
+            dev.spm.core.scene.PreviewLimitMode[] values = dev.spm.core.scene.PreviewLimitMode.values();
+            dev.spm.core.scene.PreviewLimitMode next = values[(current.ordinal() + 1) % values.length];
+            GeneralConfig.CARD_PREVIEW_LIMIT_MODE.set(next);
+            GeneralConfig.CARD_PREVIEW_LIMIT_MODE.save();
         }, null, null, null, null);
     }
 

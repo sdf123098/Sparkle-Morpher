@@ -239,9 +239,9 @@ public final class GpuRenderPath {
         stateCache.useProgram(BoneSkinShader.program());
         if (BoneSkinShader.locProj() >= 0) GL20.glUniformMatrix4fv(BoneSkinShader.locProj(), false, projScratch);
         if (BoneSkinShader.locViewSign() >= 0) {
-            float projSign = (projMat.m00() * projMat.m11() < 0.0f) ? -1.0f : 1.0f;
-            float mvSign = (mvMat.determinant3x3() < 0.0f) ? -1.0f : 1.0f;
-            GL20.glUniform1f(BoneSkinShader.locViewSign(), projSign * mvSign);
+            GL20.glUniform1f(BoneSkinShader.locViewSign(),
+                    dev.spm.core.render.rules.WindingAndHandedness.viewSign(
+                            projMat.m00(), projMat.m11(), mvMat.determinant3x3()));
         }
         if (BoneSkinShader.locColor() >= 0) GL20.glUniform4f(BoneSkinShader.locColor(), r, g, b, a);
         if (BoneSkinShader.locOverlay() >= 0) GL20.glUniform1i(BoneSkinShader.locOverlay(), packedOverlay);

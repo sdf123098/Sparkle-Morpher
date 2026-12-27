@@ -99,6 +99,12 @@ public final class ConfigPolicies {
         return mode == null ? GeneralConfig.CardAnimationMode.HOVER_ONLY : mode;
     }
 
+    /** Controls card preview refresh and script budget limits (DEFAULT 60/30 Hz vs UNLIMITED). */
+    public static dev.spm.core.scene.PreviewLimitMode cardPreviewLimitMode() {
+        dev.spm.core.scene.PreviewLimitMode mode = value(GeneralConfig.CARD_PREVIEW_LIMIT_MODE, dev.spm.core.scene.PreviewLimitMode.DEFAULT);
+        return mode == null ? dev.spm.core.scene.PreviewLimitMode.DEFAULT : mode;
+    }
+
     public static boolean isAnimationDistanceLod() {
         return bool(GeneralConfig.ANIMATION_DISTANCE_LOD, false);
     }

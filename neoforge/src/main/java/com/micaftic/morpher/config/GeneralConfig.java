@@ -33,6 +33,8 @@ public class GeneralConfig {
 
     public static ConfigValue<CardAnimationMode> CARD_ANIMATION_MODE;
 
+    public static ConfigValue<dev.spm.core.scene.PreviewLimitMode> CARD_PREVIEW_LIMIT_MODE;
+
     public static ConfigValue<Boolean> SOPHISTICATEDBACKPACK;
 
     public static ConfigValue<Boolean> PARCOOL;
@@ -232,6 +234,8 @@ public class GeneralConfig {
         MODEL_PICKER_STYLE = builder.defineEnum("ModelPickerStyle", ModelPickerStyle.AUTO);
         builder.comment("Controls which visible 3D model cards animate in the model list. HOVER_ONLY animates only the hovered card while keeping other cards cached on their cover pose (default). SELECTED_AND_HOVER also animates the selected card. ALL animates all visible cards. OFF keeps all cards static.");
         CARD_ANIMATION_MODE = builder.defineEnum("CardAnimationMode", CardAnimationMode.HOVER_ONLY);
+        builder.comment("Card preview refresh limit mode. DEFAULT prioritizes focused cards at 60 Hz and unfocused cards at 30 Hz within bounded budgets. UNLIMITED removes interval, card-count, frame-time, and card-specific script/bone caps.");
+        CARD_PREVIEW_LIMIT_MODE = builder.defineEnum("CardPreviewLimitMode", dev.spm.core.scene.PreviewLimitMode.DEFAULT);
         builder.pop();
         builder.push("Integration");
         SOPHISTICATEDBACKPACK = builder.define("SophisticatedBackpack", true);

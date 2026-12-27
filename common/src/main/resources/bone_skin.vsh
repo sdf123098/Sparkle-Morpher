@@ -41,6 +41,8 @@ out float v_vertexDistance;
 flat out int v_packedLight;
 flat out float v_boneGlow;
 
+// @spm-include spm_handedness.glsl
+
 float fogDistance(vec3 pos, int shape) {
     if (shape == 0) {
         return length(pos);
@@ -88,6 +90,5 @@ void main() {
     v_cullable = a_cullable;
     // 综合投影 XY 手性/MV 行列式 (u_viewSign) 与骨骼变换行列式符号，片元阶段据此翻转正面判定，
     // 保证世界、镜像骨骼以及带 -Z 翻转的物品栏/HUD 预览背面剔除语义完全一致。
-    float viewSign = (u_viewSign < 0.0) ? -1.0 : 1.0;
-    v_facingSign = viewSign * ((determinant(mat3(b.transform)) < 0.0) ? -1.0 : 1.0);
+    v_facingSign = spm_facing_sign(u_viewSign, 1.0, determinant(mat3(b.transform)));
 }
