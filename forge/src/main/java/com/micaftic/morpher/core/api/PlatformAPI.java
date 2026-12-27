@@ -9,8 +9,8 @@ public final class PlatformAPI {
     private PlatformAPI() {}
     public static boolean isServer() { return FMLEnvironment.dist == Dist.DEDICATED_SERVER; }
     public static boolean isClient() { return FMLEnvironment.dist == Dist.CLIENT; }
-    public static String getPlatformName() { return "NeoForge"; }
-    public static LoaderKind loaderKind() { return LoaderKind.NEOFORGE; }
+    public static String getPlatformName() { return "Forge"; }
+    public static LoaderKind loaderKind() { return LoaderKind.FORGE; }
 
     public static String getModVersion() {
         return getModVersion("sparkle_morpher");
