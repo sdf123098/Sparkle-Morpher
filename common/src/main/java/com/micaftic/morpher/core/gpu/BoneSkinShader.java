@@ -10,6 +10,7 @@ public final class BoneSkinShader {
     public static final int ssbo = 0;
     private static int program = 0;
     private static int locProj = -1;
+    private static int locViewSign = -1;
     private static int locColor = -1;
     private static int locOverlay = -1;
     private static int locFogStart = -1;
@@ -44,6 +45,7 @@ public final class BoneSkinShader {
             }
 
             locProj = GL20.glGetUniformLocation(prog, "u_proj");
+            locViewSign = GL20.glGetUniformLocation(prog, "u_viewSign");
             locColor = GL20.glGetUniformLocation(prog, "u_color");
             locOverlay = GL20.glGetUniformLocation(prog, "u_packedOverlay");
             locFogStart = GL20.glGetUniformLocation(prog, "u_fogStart");
@@ -80,6 +82,10 @@ public final class BoneSkinShader {
 
     public static int locProj() {
         return locProj;
+    }
+
+    public static int locViewSign() {
+        return locViewSign;
     }
 
     public static int locColor() {
