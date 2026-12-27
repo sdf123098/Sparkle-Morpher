@@ -20,7 +20,7 @@ class CardPreviewRefreshBudgetTest {
                     budget.recordRefresh(slot, 100_000);
                 }
             }
-            assertTrue(updates <= 4, "full-model work must be bounded independently of page size");
+            assertTrue(updates <= CardPreviewRefreshBudget.MAX_REFRESHES, "full-model work must be bounded independently of page size");
         }
         assertEquals(27, seen.size(), "cards at the end of the page must not starve");
     }
@@ -142,5 +142,30 @@ class CardPreviewRefreshBudgetTest {
             revisions.add(CardPreviewRefreshBudget.animationRevision(t, slot));
         }
         assertTrue(revisions.size() > 1, "animation refreshes must not arrive as one page-wide burst");
+    }
+
+    @Test
+    void unlimitedModeRemovesIntervalAndCap() {
+        var budget = new CardPreviewRefreshBudget();
+        budget.beginFrame(1L, 0L, 27, 50_000_000L, dev.spm.core.scene.PreviewLimitMode.UNLIMITED);
+        assertEquals(0L, CardPreviewRefreshBudget.animationInterval(false, dev.spm.core.scene.PreviewLimitMode.UNLIMITED));
+        assertEquals(0L, CardPreviewRefreshBudget.animationInterval(true, dev.spm.core.scene.PreviewLimitMode.UNLIMITED));
+        for (int slot = 0; slot < 27; slot++) {
+            assertTrue(budget.mayRefreshDirty(slot, false));
+            budget.recordRefresh(slot, false, 10_000_000L);
+        }
+    }
+
+    @Test
+    void beginFrameIsIdempotentPerFrameId() {
+        var budget = new CardPreviewRefreshBudget();
+        budget.beginFrame(42L, 0L, 27, 0L, dev.spm.core.scene.PreviewLimitMode.DEFAULT);
+        for (int slot = 0; slot < 6; slot++) {
+            assertTrue(budget.mayRefreshDirty(slot, false));
+            budget.recordRefresh(slot, false, 100_000L);
+        }
+        assertFalse(budget.mayRefreshDirty(6, false));
+        budget.beginFrame(42L, 1_000L, 2, 0L, dev.spm.core.scene.PreviewLimitMode.DEFAULT);
+        assertFalse(budget.mayRefreshDirty(6, false), "re-entering beginFrame with same frameId must not reset budget");
     }
 }
