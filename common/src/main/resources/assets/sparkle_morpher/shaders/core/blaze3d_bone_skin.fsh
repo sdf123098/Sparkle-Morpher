@@ -20,8 +20,8 @@ flat in float boneGlow;
 out vec4 fragColor;
 
 void main() {
-    bool doCull = facingSign >= 0.0;
-    if (doCull && cullable != 0u && !gl_FrontFacing) {
+    bool isFront = (facingSign < 0.0) ? !gl_FrontFacing : gl_FrontFacing;
+    if (cullable != 0u && !isFront) {
         discard;
     }
 
