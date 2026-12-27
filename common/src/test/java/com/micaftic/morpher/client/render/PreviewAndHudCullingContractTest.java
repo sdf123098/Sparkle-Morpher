@@ -33,16 +33,17 @@ class PreviewAndHudCullingContractTest {
                 "common/src/main/java/com/micaftic/morpher/core/gpu/GpuRenderPath.java"));
 
         assertTrue(vsh.contains("uniform float u_viewSign;"), "vertex shader must declare u_viewSign");
-        assertTrue(vsh.contains("v_facingSign = viewSign *"), "vertex shader must combine viewSign and bone determinant");
+        assertTrue(vsh.contains("// @spm-include spm_handedness.glsl"), "vertex shader must include shared spm_handedness.glsl rule");
+        assertTrue(vsh.contains("spm_facing_sign(u_viewSign, 1.0, determinant(mat3(b.transform)))"),
+                "vertex shader must combine viewSign and bone determinant via spm_facing_sign");
         assertFalse(fsh.contains("bool doCull = v_facingSign >= 0.0;"),
                 "fragment shader must not disable culling on mirrored transforms");
-        assertTrue(fsh.contains("bool isFront = (v_facingSign < 0.0) ? !gl_FrontFacing : gl_FrontFacing;"),
-                "fragment shader must flip gl_FrontFacing when v_facingSign is negative");
-        assertTrue(fsh.contains("if (u_alphaMode != 2 && v_cullable > 0.5 && !isFront)"),
-                "fragment shader must cull based on flipped isFront");
+        assertTrue(fsh.contains("// @spm-include spm_culling.glsl"), "fragment shader must include shared spm_culling.glsl rule");
+        assertTrue(fsh.contains("spm_should_discard_backface(v_cullable > 0.5, gl_FrontFacing, v_facingSign)"),
+                "fragment shader must cull via spm_should_discard_backface");
         assertTrue(shader.contains("\"u_viewSign\""), "BoneSkinShader must look up u_viewSign uniform");
-        assertTrue(path.contains("projMat.m00() * projMat.m11()"),
-                "GpuRenderPath must include projection XY handedness in u_viewSign");
+        assertTrue(path.contains("WindingAndHandedness.viewSign("),
+                "GpuRenderPath must compute u_viewSign via WindingAndHandedness.viewSign");
         assertTrue(path.contains("mvMat.determinant3x3()"),
                 "GpuRenderPath must include model-view determinant in u_viewSign");
     }

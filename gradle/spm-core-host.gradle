@@ -89,6 +89,58 @@ def verifyCore = tasks.register('verifySpmCoreArtifacts') {
 }
 tasks.named('compileJava') { dependsOn verifyCore }
 tasks.named('check') { dependsOn verifyCore }
+// Auto-expand shared GLSL snippets from spm-core's render-cpu JAR during processResources so all
+// host shader shells consume the single-source culling/handedness/material rules without copying.
+def spmIncludePattern = java.util.regex.Pattern.compile('^\\s*//\\s*@spm-include\\s+([A-Za-z0-9_.\\-]+\\.glsl)\\s*$')
+tasks.named('processResources') {
+    dependsOn verifyCore
+    inputs.files(verificationArtifacts)
+    doLast {
+        def renderCpuJar = verificationArtifacts.files.find { it.name == "render-cpu-${coreVersion}.jar" }
+        if (renderCpuJar == null || !renderCpuJar.isFile()) {
+            throw new GradleException("Missing render-cpu-${coreVersion}.jar in spmCoreVerification for GLSL expansion")
+        }
+        def snippets = [:]
+        new java.util.zip.ZipFile(renderCpuJar).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (!entry.isDirectory() && entry.name.startsWith('spm/shaders/common/') && entry.name.endsWith('.glsl')) {
+                    def fileName = entry.name.substring('spm/shaders/common/'.length())
+                    snippets[fileName] = zip.getInputStream(entry).getText('UTF-8').replace('\r\n', '\n').trim()
+                }
+            }
+        }
+        def outDir = destinationDir
+        if (!outDir.isDirectory()) return
+        outDir.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+            if (!file.name.endsWith('.vsh') && !file.name.endsWith('.fsh')) return
+            def text = file.getText('UTF-8')
+            if (!text.contains('@spm-include')) return
+            def normalized = text.replace('\r\n', '\n')
+            def lines = normalized.split('\n', -1)
+            def expanded = new StringBuilder(normalized.length() + 512)
+            for (int i = 0; i < lines.length; i++) {
+                def m = spmIncludePattern.matcher(lines[i])
+                if (m.matches()) {
+                    def incName = m.group(1)
+                    def snippet = snippets[incName]
+                    if (snippet == null) {
+                        throw new GradleException("Missing spm-core GLSL snippet '${incName}' referenced by ${file.name}")
+                    }
+                    expanded.append('// [expanded from spm-core:spm/shaders/common/').append(incName).append(']\n')
+                    expanded.append(snippet)
+                } else {
+                    expanded.append(lines[i])
+                }
+                if (i + 1 < lines.length) expanded.append('\n')
+            }
+            def result = expanded.toString()
+            if (result.contains('@spm-include')) {
+                throw new GradleException("Unexpanded @spm-include directive remained in ${file.name}")
+            }
+            file.setText(result, 'UTF-8')
+        }
+    }
+}
 dependencies.add('implementation', 'io.airlift:aircompressor:0.27')
 dependencies.add(usesLoomInclude ? 'include' : 'jarJar', 'io.airlift:aircompressor:0.27') {
     transitive = false

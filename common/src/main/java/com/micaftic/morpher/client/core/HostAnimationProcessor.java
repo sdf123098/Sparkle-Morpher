@@ -210,6 +210,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
      * Separate from the animation mirror on purpose: the mirror follows the core's bookkeeping, while
      * the preview catch-up must follow real elapsed time exactly once.
      */
+    private final dev.spm.core.scene.PreviewClockController previewClock = new dev.spm.core.scene.PreviewClockController();
+    private long previewWallOriginNanos = -1L;
+    private long lastExecutedAttemptNanos;
     private long lastPreviewWallNanos = -1L;
     private boolean recoveringCard;
     private boolean largeAuthoredCard;
@@ -535,6 +538,8 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.mirrorClockLastNanos = 0L;
         this.mirrorClockPhase = 0L;
         this.droppedClockOffsetNanos = 0L;
+        this.previewClock.reset();
+        this.previewWallOriginNanos = -1L;
         this.cachedDrivenRotationBones.clear();
         // A rebuilt controller set is a new cost profile (the log shows 20 <-> 18 slots for 火花v1.0):
         // never carry a ceiling measured on the previous shape into the new one.
@@ -688,16 +693,29 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // than the mirrored clock: the mirror is moved by the core and by the cost policy, so an
         // evaluation that happens twice inside one refresh window could be handed the same catch-up
         // twice and play at double speed — which is what a wall-clock anchor cannot do.
-        long previewWallNanos = isPreviewAnimatable ? System.nanoTime() : 0L;
+        dev.spm.core.scene.PreviewLimitMode limitMode = isPreviewAnimatable
+                ? com.micaftic.morpher.core.config.ConfigPolicies.cardPreviewLimitMode()
+                : dev.spm.core.scene.PreviewLimitMode.DEFAULT;
         int maxStepsPerFrame;
+        long requestedTargetNanos;
         if (isPreviewAnimatable) {
-            long elapsed = !this.mirrorClockStarted || this.lastPreviewWallNanos <= 0L
-                    ? 0L : previewWallNanos - this.lastPreviewWallNanos;
-            this.lastPreviewWallNanos = previewWallNanos;
-            // A freshly switched/restored preview must not spend a stale wall gap on catch-up.
-            maxStepsPerFrame = this.mirrorClockStarted ? HostAnimationStepBudget.previewStepsForElapsed(elapsed) : 1;
+            long wallNow = this.phaseTickStartNanos;
+            if (this.previewWallOriginNanos < 0L || wallNow < this.previewWallOriginNanos) {
+                this.previewWallOriginNanos = wallNow;
+                this.previewClock.reset();
+            }
+            long relWallNanos = Math.max(0L, wallNow - this.previewWallOriginNanos);
+            this.lastPreviewWallNanos = wallNow;
+            var advance = this.previewClock.beginEvaluation(relWallNanos, limitMode);
+            nowNanos = advance.targetNanos();
+            requestedTargetNanos = advance.targetNanos();
+            maxStepsPerFrame = advance.maxSteps();
+            if (advance.reanchored()) {
+                this.stepBudget.reanchor(nowNanos, frameId);
+            }
         } else {
             maxStepsPerFrame = HostAnimatable.configuredAnimationStepBudget();
+            requestedTargetNanos = nowNanos;
         }
         if ((frameId & 63L) == 0L) {
             // The timeline ceiling is a global cost policy inside spm-core (TimelineBudget): read it a
@@ -709,7 +727,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         // NOT cap it: capping would take steps away from a clock that is otherwise on real time, which
         // is the "starts normal, then slows down" report (the cost estimate only settles after the
         // first frames). If a preview is too expensive, its own refresh budget lowers how often it runs.
-        if (this.mirrorClockStarted && maxStepsPerFrame <= 0) {
+        if (!isPreviewAnimatable && this.mirrorClockStarted && maxStepsPerFrame <= 0) {
             // No explicit setting: derive the ceiling from this animatable's measured cost per 60 Hz
             // step. A cheap model measures a small cost and keeps the full catch-up, so this changes
             // nothing for it; an expensive one (火花v1.0: ~5.7 ms/step) stops asking for 12 steps it
@@ -724,14 +742,14 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             // Window focus loss / pause / long stall: never replay >1s of accumulated tick time.
             maxStepsPerFrame = 1;
         }
-        if (!this.mirrorClockStarted) {
+        if (!isPreviewAnimatable && !this.mirrorClockStarted) {
             // First frame after model switch / rebuild: lastNanos=now, zero catch-up. The new core
             // collection anchors its FixedStepClock at this same value on its first evaluate().
             this.stepBudget.reanchor(nowNanos, frameId);
-        } else if (maxStepsPerFrame > 0) {
+        } else if (!isPreviewAnimatable && maxStepsPerFrame > 0) {
             HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
                     nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId,
-                    !isPreviewAnimatable);
+                    true);
             if (clamp.overBudget() && clamp.droppedSteps() > 0L && nowNanos > clamp.nanos()) {
                 pendingDiscardedNanos = nowNanos - clamp.nanos();
             }
@@ -739,6 +757,11 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             if (clamp.report()) {
                 reportDroppedAnimationSteps(clamp.droppedSteps());
             }
+        } else if (isPreviewAnimatable && this.mirrorClockStarted && maxStepsPerFrame > 0) {
+            HostAnimationStepBudget.Clamp clamp = this.stepBudget.clamp(
+                    nowNanos, this.mirrorClockLastNanos, this.mirrorClockPhase, maxStepsPerFrame, frameId,
+                    false);
+            nowNanos = clamp.nanos();
         }
 
         var attachment = this.animatable.getAnimation(com.micaftic.morpher.resource.bundle.KipfelCompatibility.HAIR);
@@ -853,7 +876,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         boolean advancedStep = false;
         if (active) {
             CodedPoseFrame frame = evaluateCodedWithRetry(frameId, nowNanos, event, baseInputs, baseInputsCallCount,
-                    sampledCalls, callCache, commands, hookArgs, isPreviewAnimatable);
+                    sampledCalls, callCache, commands, hookArgs, isPreviewAnimatable, maxStepsPerFrame, limitMode);
             long phaseCoreDone = System.nanoTime();
             // Feed the cost guard with what this frame really cost, so the next frame's ceiling is a
             // measurement instead of an assumption. `lastFrameBudgetUsed` is the same charge the
@@ -865,11 +888,16 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             logPhaseCosts(phaseCommandsDone, phaseInputsDone, phaseCoreDone, sampledCalls.size(), slots.size());
             if (frame != null) {
                 this.recoveryPolicy.onFrameSuccess();
-                advanceMirrorClock(nowNanos);
-                if (pendingDiscardedNanos > 0L) {
-                    // Permanently discard dropped catch-up time so seekTime never stays ahead of
-                    // mirrorClockLastNanos (which otherwise causes sustained fast-forward after alt-tab).
-                    this.droppedClockOffsetNanos += pendingDiscardedNanos;
+                long executedNanos = this.lastExecutedAttemptNanos;
+                advanceMirrorClock(executedNanos);
+                if (isPreviewAnimatable) {
+                    this.previewClock.commitExecuted(requestedTargetNanos, executedNanos);
+                } else {
+                    long retryDropped = Math.max(0L, nowNanos - executedNanos);
+                    long totalDropped = pendingDiscardedNanos + retryDropped;
+                    if (totalDropped > 0L) {
+                        this.droppedClockOffsetNanos += totalDropped;
+                    }
                 }
                 long previousStep = this.lastEvaluatedCodedStep;
                 advancedStep = frame.step() != previousStep;
@@ -1102,18 +1130,23 @@ public class HostAnimationProcessor<TEntity extends Entity> {
             HostMolangBindings.FrameCallCache callCache,
             Map<String, CodedControllerCommand> commands,
             Map<MolangHooks.Phase, List<MolangValue>> hookArgs,
-            boolean preview) {
+            boolean preview,
+            int expectedSteps,
+            dev.spm.core.scene.PreviewLimitMode limitMode) {
         // Lazily built: a frame that resolves everything costs no allocation here.
         Set<String> unresolved = null;
         // One retry at a single step: see the STEPS branch below. Never more, so a pack that cannot fit
         // one step into the whole frame budget fails once instead of burning the budget twice.
         boolean stepRetryUsed = false;
         long attemptNanos = nowNanos;
+        this.lastExecutedAttemptNanos = nowNanos;
         this.lastFrameBudgetUsed = 0L;
         int maxAttempts = HostAnimationRecoveryPolicy.maxAttempts(preview);
         boolean cardPreview = isCardPreview();
-        int frameBudgetSteps = largeAuthoredCard ? CardPreviewIsolationPolicy.LOCAL_AUTHORED_STEPS
-                : cardPreview && !recoveringCard ? CardPreviewIsolationPolicy.CARD_PREVIEW_BUDGET_STEPS : FRAME_BUDGET_STEPS;
+        int frameBudgetSteps = cardPreview && !recoveringCard
+                ? dev.spm.core.scene.CardScriptBudgetPolicy.resolveBudgetSteps(
+                        expectedSteps, !this.mirrorClockStarted, largeAuthoredCard, limitMode)
+                : FRAME_BUDGET_STEPS;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
             ScriptBudget budget = new ScriptBudget(frameBudgetSteps, FRAME_BUDGET_DEPTH, new CancellationToken());
             this.lastFrameAttempts = attempt + 1;
@@ -1123,6 +1156,7 @@ public class HostAnimationProcessor<TEntity extends Entity> {
                         ? baseInputs
                         : HostMolangBindings.buildInputs(event, sampledCalls, true, commands, hookArgs, callCache);
                 CodedPoseFrame evaluated = this.codedCollection.evaluate(frameId, attemptNanos, inputs, budget);
+                this.lastExecutedAttemptNanos = attemptNanos;
                 this.lastFrameBudgetUsed += frameBudgetSteps - budget.remainingSteps();
                 return evaluated;
             } catch (MolangException missing) {
@@ -1857,6 +1891,9 @@ public class HostAnimationProcessor<TEntity extends Entity> {
         this.recoveringCard = false;
         this.frameCost.reset();
         this.lastPreviewWallNanos = -1L;
+        this.previewWallOriginNanos = -1L;
+        this.previewClock.reset();
+        this.lastExecutedAttemptNanos = 0L;
         this.lastEvaluatedCodedStep = -1L;
         this.mirrorClockStarted = false;
         this.mirrorClockLastNanos = 0L;
