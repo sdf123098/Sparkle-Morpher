@@ -12,6 +12,8 @@ import java.util.function.*;
 
 /** Loader-independent room lifecycle and bounded control/asset scheduling. */
 public final class PeerRoomRuntime implements AutoCloseable {
+    public static final int DEFAULT_PORT = 26437;
+    public static final String DEFAULT_LOCAL_ENDPOINT = "127.0.0.1:" + DEFAULT_PORT;
     private final ScheduledExecutorService control = Executors.newSingleThreadScheduledExecutor(r -> worker(r, "SPM-Peer-Control"));
     private final ThreadPoolExecutor transfers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8), r -> worker(r, "SPM-Peer-Asset"));
     private final ThreadPoolExecutor completions = new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->worker(r,"SPM-Peer-Grant"));
@@ -74,7 +76,7 @@ public final class PeerRoomRuntime implements AutoCloseable {
         host(endpoint, false, player, approved, invitation);
     }
     public void hostAutomatic(UUID player, Collection<UUID> approved, Consumer<PeerInvitation> invitation) {
-        host(PeerEndpoint.parse("127.0.0.1:26437"), true, player, approved, invitation);
+        host(PeerEndpoint.parse(DEFAULT_LOCAL_ENDPOINT), true, player, approved, invitation);
     }
     private void host(PeerEndpoint endpoint, boolean automatic, UUID player, Collection<UUID> approved, Consumer<PeerInvitation> invitation) {
         var listeners=List.of(new PeerEndpoint(endpoint.host().contains(":")?"::":"0.0.0.0",endpoint.port()));

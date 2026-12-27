@@ -91,7 +91,7 @@ public final class ClientPeerRuntime {
     public static boolean running() { return runtime != null && !runtime.isClosed(); }
     public static boolean automatic() { return automatic; }
     public static Component probeStatusComponent(){return probeStatus;}
-    public static String configuredListeners(){try{return com.micaftic.morpher.config.GeneralConfig.PEER_LISTENERS.get();}catch(IllegalStateException unavailable){return "0.0.0.0:26437";}}
+    public static String configuredListeners(){try{return com.micaftic.morpher.config.GeneralConfig.PEER_LISTENERS.get();}catch(IllegalStateException unavailable){return "0.0.0.0:" + com.micaftic.morpher.peer.PeerRoomRuntime.DEFAULT_PORT;}}
     public static String configuredEntrances(){try{return com.micaftic.morpher.config.GeneralConfig.PEER_ENTRANCES.get();}catch(IllegalStateException unavailable){return "";}}
     public static String listenerCoverage(){var active=runtime;return active==null?"":active.listenerCoverage().stream().map(PeerEndpoint::authority).collect(java.util.stream.Collectors.joining(", "));}
     public static Component receiveStatusComponent() {
@@ -429,14 +429,14 @@ public final class ClientPeerRuntime {
     public static String suggestedEndpoint() {
         try {
             var adapters = NetworkInterfaces.addresses();
-            return adapters.isEmpty() ? "127.0.0.1:26437" : adapters.get(0) + ":26437";
-        } catch(Exception ignored) { return "127.0.0.1:26437"; }
+            return adapters.isEmpty() ? com.micaftic.morpher.peer.PeerRoomRuntime.DEFAULT_LOCAL_ENDPOINT : adapters.get(0) + ":" + com.micaftic.morpher.peer.PeerRoomRuntime.DEFAULT_PORT;
+        } catch(Exception ignored) { return com.micaftic.morpher.peer.PeerRoomRuntime.DEFAULT_LOCAL_ENDPOINT; }
     }
     public static String nextSuggestedEndpoint(String current) {
         try {
             var addresses = NetworkInterfaces.addresses();
             if(addresses.isEmpty()) return current;
-            int port = 26437;
+            int port = com.micaftic.morpher.peer.PeerRoomRuntime.DEFAULT_PORT;
             String host = "";
             try { var endpoint = PeerEndpoint.parse(current); host = endpoint.host(); port = endpoint.port(); }
             catch(IllegalArgumentException ignored) {}

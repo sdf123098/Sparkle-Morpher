@@ -20,7 +20,11 @@ import java.util.Base64;
  * 只负责"字节 → BufferedImage → PNG"这一段格式处理，不涉及模型装配策略。
  * 旧入口 {@code YSMClientMapper.toPng} 保留为 delegate（Facade First）。
  */
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 public final class TextureDecoder {
+    private static final Logger LOGGER = LoggerFactory.getLogger(TextureDecoder.class);
 
     private TextureDecoder() {
     }
@@ -69,7 +73,7 @@ public final class TextureDecoder {
         } catch (UncheckedIOException memoryLimit) {
             throw memoryLimit;
         } catch (Exception e) {
-            e.printStackTrace();
+            LOGGER.warn("[SM] Texture decode error", e);
         }
         return null;
     }
@@ -122,13 +126,13 @@ public final class TextureDecoder {
                     return baos.toByteArray();
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.warn("[SM] Texture decode error", e);
             }
         }
         if (isPng(fallbackData)) {
             return fallbackData;
         }
-        System.err.println("[SM] Warning: Texture decode failed; using transparent fallback PNG.");
+        LOGGER.warn("[SM] Texture decode failed; using transparent fallback PNG.");
         return TRANSPARENT_PIXEL_PNG;
     }
 
