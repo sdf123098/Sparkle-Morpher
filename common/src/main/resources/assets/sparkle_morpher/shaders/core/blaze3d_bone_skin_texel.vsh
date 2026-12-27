@@ -79,5 +79,7 @@ void main() {
     vertexColor = emissive ? ColorModulator : minecraft_mix_light(Light0_Direction, Light1_Direction, normal, ColorModulator);
     texCoord0 = UV0;
     cullable = Cullable;
-    facingSign = determinant(mat3(boneTransform)) < 0.0 ? -1.0 : 1.0;
+    float projSign = (ProjMat[0][0] * ProjMat[1][1] < 0.0) ? -1.0 : 1.0;
+    float mvSign = determinant(mat3(ModelViewMat) * mat3(boneTransform)) < 0.0 ? -1.0 : 1.0;
+    facingSign = projSign * mvSign;
 }
