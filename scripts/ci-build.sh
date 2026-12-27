@@ -8,8 +8,8 @@ set -euo pipefail
 # root with an explicit `:<loader>:<task>` path.
 BUILD_ROOT="${BUILD_ROOT:-fabric}"
 case "$BUILD_ROOT" in
-  fabric|neoforge) ;;
-  *) echo "Unsupported BUILD_ROOT='$BUILD_ROOT' (expected fabric or neoforge)" >&2; exit 2 ;;
+  fabric|forge|neoforge) ;;
+  *) echo "Unsupported BUILD_ROOT='$BUILD_ROOT' (expected fabric, forge or neoforge)" >&2; exit 2 ;;
 esac
 
 repo_root="$(pwd)"
