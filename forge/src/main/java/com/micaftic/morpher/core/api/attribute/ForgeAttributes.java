@@ -40,7 +40,7 @@ public final class ForgeAttributes {
     }
 
     public static double getValue(LivingEntity entity, @Nullable Attribute attribute, double defaultValue) {
-        if (attribute == null) {
+        if (attribute == null || !entity.getAttributes().hasAttribute(attribute)) {
             return defaultValue;
         }
         return entity.getAttributeValue(attribute);

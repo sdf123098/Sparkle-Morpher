@@ -704,12 +704,12 @@ public final class HostMolangBindings {
             values.put("ysm.right_shoulder_parrot_variant", MolangValue.text(parrotVariant(player.getShoulderEntityRight())));
             if (tickCache.attrTick != entityTick) {
                 tickCache.attrTick = entityTick;
-                tickCache.attackDamage = player.getAttributeValue(Attributes.ATTACK_DAMAGE);
-                tickCache.attackSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
-                tickCache.attackKnockback = player.getAttributeValue(Attributes.ATTACK_KNOCKBACK);
-                tickCache.movementSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
-                tickCache.knockbackResistance = player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
-                tickCache.luck = player.getAttributeValue(Attributes.LUCK);
+                tickCache.attackDamage = ForgeAttributes.getValue(player, Attributes.ATTACK_DAMAGE, 1.0D);
+                tickCache.attackSpeed = ForgeAttributes.getValue(player, Attributes.ATTACK_SPEED, 4.0D);
+                tickCache.attackKnockback = ForgeAttributes.getValue(player, Attributes.ATTACK_KNOCKBACK, 0.0D);
+                tickCache.movementSpeed = ForgeAttributes.getValue(player, Attributes.MOVEMENT_SPEED, 0.1D);
+                tickCache.knockbackResistance = ForgeAttributes.getValue(player, Attributes.KNOCKBACK_RESISTANCE, 0.0D);
+                tickCache.luck = ForgeAttributes.getValue(player, Attributes.LUCK, 0.0D);
                 tickCache.blockReach = ForgeAttributes.getValue(player, ForgeAttributes.blockReach(), 4.5D);
                 tickCache.entityReach = ForgeAttributes.getValue(player, ForgeAttributes.entityReach(), 3.0D);
                 tickCache.swimSpeed = ForgeAttributes.getValue(player, ForgeAttributes.swimSpeed(), 1.0D);

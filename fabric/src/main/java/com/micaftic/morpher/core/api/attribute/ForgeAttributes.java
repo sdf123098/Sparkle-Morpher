@@ -1,7 +1,5 @@
 package com.micaftic.morpher.core.api.attribute;
 
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import org.jetbrains.annotations.Nullable;
@@ -48,9 +46,9 @@ public final class ForgeAttributes {
     }
 
     public static double getValue(LivingEntity entity, @Nullable Attribute attribute, double defaultValue) {
-        if (attribute == null) {
+        if (attribute == null || !entity.getAttributes().hasAttribute(attribute)) {
             return defaultValue;
         }
-        return entity.getAttributeValue(BuiltInRegistries.ATTRIBUTE.wrapAsHolder(attribute));
+        return entity.getAttributeValue(attribute);
     }
 }
