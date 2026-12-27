@@ -5,7 +5,6 @@ import com.micaftic.morpher.client.renderer.ModelPreviewRenderer;
 import com.micaftic.morpher.config.GeneralConfig;
 import com.micaftic.morpher.core.acceleration.AccelerationCapability;
 import com.micaftic.morpher.core.compat.oculus.OculusCompat;
-import com.micaftic.morpher.core.compat.optifine.OptiFineDetector;
 import com.micaftic.morpher.core.config.ConfigPolicies;
 import com.micaftic.morpher.core.gpu.GpuCapability;
 import com.micaftic.morpher.core.render.RenderBackend;
@@ -118,7 +117,7 @@ public class ModelRendererBridge {
                 logPreviewSimdFallbackOnce();
             }
             renderModel(
-                    buffer, pose, projectionModelViewMatrix, OptiFineDetector.isOptifinePresent(),
+                    buffer, pose, projectionModelViewMatrix, false,
                     model, boneParams, stateBuffer, textureIndex, renderPartMask,
                     FULL_BRIGHT_LIGHT, packedOverlay, red, green, blue, alpha, true, boneRenderPass
             );
@@ -137,7 +136,7 @@ public class ModelRendererBridge {
                 buffer, pose, projectionModelViewMatrix, model, boneParams, stateBuffer,
                 textureIndex, renderPartMask, packedLight, packedOverlay,
                 red, green, blue, alpha, textureLocation, model.isTranslucentTexture(textureIndex),
-                isPreview, OptiFineDetector.isOptifinePresent(), boneRenderPass);
+                isPreview, false, boneRenderPass);
         if (useGpuRenderer) {
             if (!GpuCapability.isAvailable()) {
                 if (GPU_UNAVAILABLE_LOGGED.compareAndSet(false, true)) {
