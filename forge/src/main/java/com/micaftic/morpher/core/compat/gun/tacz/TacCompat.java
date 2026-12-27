@@ -25,7 +25,7 @@ import org.apache.commons.lang3.StringUtils;
 import java.util.Locale;
 import java.util.Optional;
 
-/** Compatibility with MUKSC's TaCZ 1.21.1 NeoForge port. */
+/** Compatibility with TaCZ 1.20.1 Forge. */
 public final class TacCompat {
     private static final String MOD_ID = "tacz";
     private static final boolean LOADED = detectLoaded();
