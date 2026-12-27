@@ -63,8 +63,7 @@ See spm-core's THIRD_PARTY_NOTICES.md for the complete split.
 
 3.2 org.gagravarr — Apache License 2.0
 
-  Paths: fabric/src/main/java/org/gagravarr/**
-         neoforge/src/main/java/com/micaftic/morpher/internal/vendor/gagravarr/**
+  Paths: common/src/main/java/com/micaftic/morpher/internal/vendor/gagravarr/**
 
   Ogg / Vorbis / Opus / Theora / FLAC container handling.
   Licensed under the Apache License, Version 2.0.
