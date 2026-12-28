@@ -1,9 +1,9 @@
 {
-  "sourceRevision": "665c4027f28ec5dda583d7a95444307508482eb7",
-  "version": "1.4.13",
-  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/008617bb09bf20fd6f1a9fe046de8fa8cf4d552d/",
-  "artifactCommit": "008617bb09bf20fd6f1a9fe046de8fa8cf4d552d",
-  "manifestSha256": "1ee7cf5bd61fd48432d824119be16e2beefe1e2ae1ecadf1042b43d52831fe60",
+  "sourceRevision": "d0b47b27d2df4a31a4889d2ca0b2964a7ec21dea",
+  "version": "1.4.14",
+  "repository": "https://raw.githubusercontent.com/AIH-Interactive/spm-core/19bac0f813c47a1ef7f94f68a07379d8cc9a5ea5/",
+  "artifactCommit": "19bac0f813c47a1ef7f94f68a07379d8cc9a5ea5",
+  "manifestSha256": "458a2db2090d5b12e46233ff5f928e949cf28d01b5a9131e653d5cc2441e69f2",
   "sha256": {
     "acceleration-api": "f9f1bb11a6d326d907b1986121577f29fd7cb080211a494579a638a9bf8988e3",
     "api": "7dab8a77a0297d937dc4fce302a3a41ec5caeaa058bd9e299e44e7743ed9c9f7",
@@ -16,7 +16,7 @@
     "format-gltf": "ac8ec8e24c2cfeeb07d0ded07f843444ab77762815dc5fcfd983b158afbd0f01",
     "format-mxc": "cf3666b52e011b991dbdb35ab392978956cfe34cb7bc273c86a2f8ec563f101a",
     "format-v3d": "0c103f754c8134d48062f00b0330a034ba0d571cabaf735e9288fbefa539b916",
-    "format-ysm": "0e229d9e33416867aba7a4ac9c236402255c3e94175a74f854a1a33994a3e549",
+    "format-ysm": "11f2262cb477df70738f826b6e50a4b8600d0b0ed65893a52ba0e07c8ef203d8",
     "native-jni": "4186f779ce3f89deef974f565e6c9f150abe4f6781fde2b6a3bc62d307d11570",
     "parser": "941c71dbdf85addb558268f80f085f05b110b62e3dc5f5e26eaca16de2108b14",
     "render-cpu": "6d60976207698d6c318bbd81c042a41659799853bd17e88a565aefd96d0844b3",
